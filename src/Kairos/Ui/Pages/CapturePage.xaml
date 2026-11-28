@@ -5,58 +5,63 @@
     <StackPanel>
         <TextBlock Style="{StaticResource Title}" Text="{l:T nav.capture}"/>
 
-        <UniformGrid Columns="3" Margin="0,0,-12,12">
-            <RadioButton Style="{StaticResource ChoiceCard}" GroupName="mode" AutomationProperties.Name="{l:T mode.screen}"
-                         IsChecked="{Binding Mode, Converter={StaticResource Eq}, ConverterParameter=Screen}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE7F4;" FontSize="22" Foreground="{DynamicResource Accent}"/>
-                    <TextBlock Text="{l:T mode.screen}" FontSize="15" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                </StackPanel>
-            </RadioButton>
-            <RadioButton Style="{StaticResource ChoiceCard}" GroupName="mode" AutomationProperties.Name="{l:T mode.window}"
-                         IsChecked="{Binding Mode, Converter={StaticResource Eq}, ConverterParameter=Window}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE737;" FontSize="22" Foreground="{DynamicResource Accent}"/>
-                    <TextBlock Text="{l:T mode.window}" FontSize="15" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                </StackPanel>
-            </RadioButton>
-            <RadioButton Style="{StaticResource ChoiceCard}" GroupName="mode" AutomationProperties.Name="{l:T mode.game}"
-                         IsChecked="{Binding Mode, Converter={StaticResource Eq}, ConverterParameter=Game}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE7FC;" FontSize="22" Foreground="{DynamicResource Accent}"/>
-                    <TextBlock Text="{l:T mode.game}" FontSize="15" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                </StackPanel>
-            </RadioButton>
-        </UniformGrid>
-
         <Border Style="{StaticResource Card}">
             <StackPanel>
-                <TextBlock Style="{StaticResource CardTitle}" Text="{l:T capture.cardWhat}"/>
-                <Grid Visibility="{Binding Mode, Converter={StaticResource EqVis}, ConverterParameter=Screen}">
+                <!-- What it records: Full screen or Apps side by side (like the replay's SSD/RAM); the rows below follow it -->
+                <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="340"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Style="{StaticResource Label}" Text="{l:T capture.monitor}"/>
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding Monitors}" DisplayMemberPath="Label" SelectedValuePath="Value"
-                              SelectedValue="{Binding MonitorId}" AutomationProperties.Name="{l:T capture.monitor}"/>
+                    <TextBlock Style="{StaticResource Section}" Text="{l:T capture.cardWhat}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                    <l:SegmentBar Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="{l:T capture.cardWhat}">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton Style="{StaticResource PillSide}" GroupName="captureMode" Content="{l:T mode.screen}"
+                                         IsChecked="{Binding Mode, Converter={StaticResource Eq}, ConverterParameter=Screen}"/>
+                            <RadioButton Style="{StaticResource PillSide}" GroupName="captureMode" Content="{l:T mode.window}"
+                                         IsChecked="{Binding Mode, Converter={StaticResource Eq}, ConverterParameter=Window}"/>
+                        </StackPanel>
+                    </l:SegmentBar>
                 </Grid>
+                <Border Style="{StaticResource Divider}"/>
+                <!-- Full screen: the screen recorded when no game gives a picture, and whether to wait for a game -->
+                <StackPanel Visibility="{Binding Mode, Converter={StaticResource EqVis}, ConverterParameter=Screen}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="340"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Label}" Text="{l:T capture.monitor}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding Monitors}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectedValue="{Binding MonitorId}" AutomationProperties.Name="{l:T capture.monitor}"/>
+                    </Grid>
+                    <Border Style="{StaticResource Divider}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Label}" Text="{l:T general.onlyGames}" Margin="0,0,16,0"/>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding OnlyWhenGaming}" VerticalAlignment="Center"
+                                  AutomationProperties.Name="{l:T general.onlyGames}"/>
+                    </Grid>
+                </StackPanel>
                 <!-- Apps: the chosen apps (the one in front is recorded), and an open app to add -->
                 <StackPanel Visibility="{Binding Mode, Converter={StaticResource EqVis}, ConverterParameter=Window}">
-                    <TextBlock Style="{StaticResource Label}" Text="{l:T capture.apps}"/>
-                    <TextBlock Style="{StaticResource Caption}" Text="{l:T capture.appsTip}"/>
-                    <TextBlock Style="{StaticResource Caption}" Text="{l:T capture.appsFrame}" Visibility="{Binding AppsYellowFrame, Converter={StaticResource Vis}}"/>
-                    <ItemsControl ItemsSource="{Binding ChosenApps}" Focusable="False" Margin="0,8,0,0">
+                    <TextBlock Style="{StaticResource Caption}" Text="{l:T capture.appsFrame}" Margin="0,0,0,8"
+                               Visibility="{Binding AppsYellowFrame, Converter={StaticResource Vis}}"/>
+                    <ItemsControl ItemsSource="{Binding ChosenApps}" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{DynamicResource Bg}" CornerRadius="8" Padding="14,4,4,4" Margin="0,0,0,6">
+                                <Border Background="{DynamicResource BoxFill}" CornerRadius="8" Padding="14,4,4,4" Margin="0,0,0,6">
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="10,8"
                                                 Command="{Binding DataContext.RemoveAppCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding Value}" ToolTip="{l:T capture.removeApp}" AutomationProperties.Name="{l:T capture.removeApp}">
-                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="11"/>
+                                            <l:PhIcon Kind="x" Size="14"/>
                                         </Button>
-                                        <TextBlock Text="{Binding Label}" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <l:PhIcon DockPanel.Dock="Left" Kind="app-window" Size="16" Foreground="{DynamicResource AccentText}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Label}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                     </DockPanel>
                                 </Border>
                             </DataTemplate>
@@ -73,18 +78,10 @@
                                   SelectedValue="{Binding AppToAdd}" AutomationProperties.Name="{l:T capture.addApp}"/>
                         <Button Grid.Column="2" Style="{StaticResource Ghost}" Command="{Binding RefreshCapsCommand}" Padding="10,8" Margin="8,0,0,0"
                                 ToolTip="{l:T capture.refresh}" AutomationProperties.Name="{l:T capture.refresh}">
-                            <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="13"/>
+                            <l:PhIcon Kind="arrows-clockwise" Size="16"/>
                         </Button>
                     </Grid>
                 </StackPanel>
-                <Grid Visibility="{Binding Mode, Converter={StaticResource EqVis}, ConverterParameter=Game}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Style="{StaticResource Label}" Text="{l:T capture.fallback}"/>
-                    <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding GameFallback}" AutomationProperties.Name="{l:T capture.fallback}"/>
-                </Grid>
                 <Border Style="{StaticResource Divider}"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -94,19 +91,6 @@
                     <TextBlock Style="{StaticResource Label}" Text="{l:T capture.cursor}"/>
                     <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding CaptureCursor}" AutomationProperties.Name="{l:T capture.cursor}"/>
                 </Grid>
-                <!-- Full screen only: Games has its own choice for when no game runs (above), and Apps records its apps -->
-                <StackPanel Visibility="{Binding Mode, Converter={StaticResource EqVis}, ConverterParameter=Screen}">
-                    <Border Style="{StaticResource Divider}"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource Label}" Text="{l:T general.onlyGames}" Margin="0,0,16,0"/>
-                        <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding OnlyWhenGaming}" VerticalAlignment="Center"
-                                  AutomationProperties.Name="{l:T general.onlyGames}"/>
-                    </Grid>
-                </StackPanel>
             </StackPanel>
         </Border>
 
@@ -119,11 +103,8 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE714;" FontSize="18" Foreground="{DynamicResource Accent}" Margin="0,2,12,0" VerticalAlignment="Top"/>
-                    <StackPanel Grid.Column="1" Margin="0,0,16,0">
-                        <TextBlock Style="{StaticResource Section}" Text="{l:T capture.camera}"/>
-                        <TextBlock Style="{StaticResource Caption}" Text="{l:T capture.cameraTip}" Margin="0,3,0,0"/>
-                    </StackPanel>
+                    <l:PhIcon Kind="video-camera" Size="20" Foreground="{DynamicResource AccentText}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource Section}" Text="{l:T capture.camera}" Margin="0,0,16,0" VerticalAlignment="Center"/>
                     <CheckBox Grid.Column="2" Style="{StaticResource Switch}" IsChecked="{Binding CameraEnabled}" VerticalAlignment="Center"
                               AutomationProperties.Name="{l:T capture.camera}"/>
                 </Grid>
@@ -147,11 +128,11 @@
                                      AutomationProperties.Name="{l:T capture.layoutCorner}">
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="48" Height="27" FlowDirection="LeftToRight">
-                                    <Border BorderBrush="{StaticResource StrokeStrong}" BorderThickness="1.5" CornerRadius="3"/>
-                                    <Border Width="15" Height="9" Background="{DynamicResource Accent}" CornerRadius="2" HorizontalAlignment="Right"
+                                    <Border BorderBrush="{DynamicResource StrokeStrong}" BorderThickness="1.5" CornerRadius="3"/>
+                                    <Border Width="15" Height="9" Background="{DynamicResource AccentText}" CornerRadius="2" HorizontalAlignment="Right"
                                             VerticalAlignment="Bottom" Margin="0,0,4,4"/>
                                 </Grid>
-                                <TextBlock Text="{l:T capture.layoutCorner}" FontSize="14" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{l:T capture.layoutCorner}" FontSize="13" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
                         <RadioButton Style="{StaticResource ChoiceCard}" GroupName="cameraLayout"
@@ -159,10 +140,10 @@
                                      AutomationProperties.Name="{l:T capture.layoutVertical}">
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="20" Height="34" FlowDirection="LeftToRight">
-                                    <Border BorderBrush="{StaticResource StrokeStrong}" BorderThickness="1.5" CornerRadius="3"/>
-                                    <Border Height="11" Background="{DynamicResource Accent}" CornerRadius="3,3,0,0" VerticalAlignment="Top" Margin="1.5,1.5,1.5,0"/>
+                                    <Border BorderBrush="{DynamicResource StrokeStrong}" BorderThickness="1.5" CornerRadius="3"/>
+                                    <Border Height="11" Background="{DynamicResource AccentText}" CornerRadius="3,3,0,0" VerticalAlignment="Top" Margin="1.5,1.5,1.5,0"/>
                                 </Grid>
-                                <TextBlock Text="{l:T capture.layoutVertical}" FontSize="14" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{l:T capture.layoutVertical}" FontSize="13" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
                     </UniformGrid>
@@ -176,8 +157,7 @@
                                 <ColumnDefinition Width="260"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Margin="0,0,16,0">
-                                <TextBlock Style="{StaticResource Label}" Text="{l:T capture.cameraPlace}"/>
-                                <TextBlock Style="{StaticResource Caption}" Text="{l:T capture.cameraPlaceTip}" TextWrapping="Wrap" Margin="0,3,0,12"/>
+                                <TextBlock Style="{StaticResource Label}" Text="{l:T capture.cameraPlace}" Margin="0,0,0,12"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -195,6 +175,21 @@
                                             VerticalAlignment="Top" AutomationProperties.Name="{l:T capture.cameraPlace}"/>
                         </Grid>
                     </StackPanel>
+                    <!-- Green screen: the background behind the person taken out, in the colour picked -->
+                    <Border Style="{StaticResource Divider}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Label}" Text="{l:T capture.cameraKey}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Column="1" Width="150" Margin="0,0,16,0" VerticalAlignment="Center" ItemsSource="{Binding CameraKeyColors}"
+                                  DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding CameraKeyColor}"
+                                  Visibility="{Binding CameraGreenScreen, Converter={StaticResource Vis}}" AutomationProperties.Name="{l:T capture.cameraKey}"/>
+                        <CheckBox Grid.Column="2" Style="{StaticResource Switch}" IsChecked="{Binding CameraGreenScreen}" VerticalAlignment="Center"
+                                  AutomationProperties.Name="{l:T capture.cameraKey}"/>
+                    </Grid>
                     <Border Style="{StaticResource Divider}"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -237,8 +232,7 @@
                             <ComboBox ItemsSource="{Binding DiskDrives}" DisplayMemberPath="Label" SelectedValuePath="Value"
                                       SelectedValue="{Binding DiskDrive}" MinWidth="230" Margin="0,3,12,3" VerticalAlignment="Center"
                                       AutomationProperties.Name="{l:T capture.onDisk}" Visibility="{Binding ReplayOnDisk, Converter={StaticResource Vis}}"/>
-                            <Border Background="{StaticResource FieldFill}" BorderBrush="{StaticResource StrokeStrong}" BorderThickness="1"
-                                    CornerRadius="17" Padding="3" Margin="0,3" VerticalAlignment="Center">
+                            <l:SegmentBar Margin="0,3" VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton Style="{StaticResource PillSide}" GroupName="replayPlace" Content="{Binding DiskKind}" FlowDirection="LeftToRight"
                                                  IsChecked="{Binding ReplayOnDisk, Converter={StaticResource Eq}, ConverterParameter=True}"
@@ -247,10 +241,10 @@
                                                  IsChecked="{Binding ReplayOnDisk, Converter={StaticResource Eq}, ConverterParameter=False}"
                                                  AutomationProperties.Name="RAM"/>
                                 </StackPanel>
-                            </Border>
+                            </l:SegmentBar>
                         </WrapPanel>
                     </DockPanel>
-                    <TextBlock Style="{StaticResource Caption}" Text="{l:T capture.diskHdd}" Foreground="{StaticResource Warning}" Margin="0,6,0,0"
+                    <TextBlock Style="{StaticResource Caption}" Text="{l:T capture.diskHdd}" Foreground="{DynamicResource Warning}" Margin="0,6,0,0"
                                Visibility="{Binding DiskDriveIsHdd, Converter={StaticResource Vis}}"/>
                 </StackPanel>
                 <Border Style="{StaticResource Divider}"/>
@@ -260,11 +254,13 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Style="{StaticResource Section}" Text="{l:T capture.length}" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" Text="{Binding BufferLength}" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"
+                    <TextBlock Grid.Column="1" Text="{Binding BufferLength}" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource AccentText}"
                                FlowDirection="LeftToRight" VerticalAlignment="Center"/>
                 </Grid>
                 <Slider Minimum="0" Maximum="{Binding SecondsMaxIndex}" Value="{Binding SecondsIndex}" TickFrequency="1" IsEnabled="{Binding ReplayEnabled}"
                         IsSnapToTickEnabled="True" TickPlacement="BottomRight" Margin="0,10,0,0" AutomationProperties.Name="{l:T capture.length}"/>
+                <!-- What that length takes, about (from the quality and the picture's size) -->
+                <TextBlock Style="{StaticResource Caption}" Text="{Binding LengthCost}" Margin="0,6,0,0" IsEnabled="{Binding ReplayEnabled}"/>
                 <Border Style="{StaticResource Divider}"/>
                 <Grid IsEnabled="{Binding ReplayEnabled}">
                     <Grid.ColumnDefinitions>
@@ -289,10 +285,7 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Margin="0,0,16,0">
-                        <TextBlock Style="{StaticResource Label}" Text="{l:T capture.fresh}"/>
-                        <TextBlock Style="{StaticResource Caption}" Text="{l:T capture.freshTip}"/>
-                    </StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="{l:T capture.fresh}" Margin="0,0,16,0" VerticalAlignment="Center"/>
                     <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding FreshAfterSave}" AutomationProperties.Name="{l:T capture.fresh}"/>
                 </Grid>
             </StackPanel>

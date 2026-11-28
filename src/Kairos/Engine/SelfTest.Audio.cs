@@ -18,17 +18,26 @@ public static partial class SelfTest
     /// Kairos.exe --tone &lt;seconds&gt; [device id]: a hidden helper with no window that plays the self-test's tone on the
     /// default output device (or the one given), so its process can be captured by id.
     /// </summary>
-    public static unsafe int Tone(string[] args)
+    public static int Tone(string[] args)
     {
         double seconds = args.Length > 1 && double.TryParse(args[1], System.Globalization.CultureInfo.InvariantCulture, out double s) ? s : 6;
+        int at = Array.IndexOf(args, "--hz");
+        double hz = at > 0 && at + 1 < args.Length && double.TryParse(args[at + 1], System.Globalization.CultureInfo.InvariantCulture, out double h) ? h : ToneHz;
+        PlayTone(seconds, args.Length > 2 && args[2] != "--hz" ? args[2] : null, hz);
+        return 0;
+    }
+
+    /// <summary>The self-test's tone at <paramref name="hz"/> for <paramref name="seconds"/>, on the default output device or the one given.</summary>
+    static unsafe void PlayTone(double seconds, string? deviceId, double hz)
+    {
         const int rate = 48000;
         float amplitude = (float)Math.Pow(10, ToneDbfs / 20);
         // Its own audio session that Windows does not remember (a mixer setting saved for this exe can't mute it), as an
         // app plays sound (PlaySound would play as "System sounds", which people often mute).
         var enumerator = (CoreAudio.IMMDeviceEnumerator)new CoreAudio.MMDeviceEnumerator();
         CoreAudio.IMMDevice device;
-        Marshal.ThrowExceptionForHR(args.Length > 2
-            ? enumerator.GetDevice(args[2], out device)
+        Marshal.ThrowExceptionForHR(deviceId != null
+            ? enumerator.GetDevice(deviceId, out device)
             : enumerator.GetDefaultAudioEndpoint(CoreAudio.Render, CoreAudio.Multimedia, out device));
         Guid iid = typeof(CoreAudio.IAudioClient).GUID;
         Marshal.ThrowExceptionForHR(device.Activate(ref iid, CoreAudio.ClsctxAll, IntPtr.Zero, out object activated));
@@ -57,7 +66,7 @@ public static partial class SelfTest
             {
                 float* f = (float*)data;
                 for (uint i = 0; i < free; i++)
-                    f[2 * i] = f[2 * i + 1] = amplitude * (float)Math.Sin(2 * Math.PI * ToneHz * (written + i) / rate);
+                    f[2 * i] = f[2 * i + 1] = amplitude * (float)Math.Sin(2 * Math.PI * hz * (written + i) / rate);
                 render.ReleaseBuffer(free, 0);
                 written += free;
             }
@@ -67,7 +76,6 @@ public static partial class SelfTest
         client.Stop();
         Marshal.FreeHGlobal(format);
         Marshal.FreeHGlobal(session);
-        return 0;
     }
 
     /// <summary>
@@ -84,6 +92,11 @@ public static partial class SelfTest
         string? toneExe = null;
         try
         {
+            // Windows' lists only (no names, no microphone opened): the interop the microphone's Default choice reads.
+            var mics = CoreAudio.Mics();
+            output.WriteLine(mics == null ? "microphones: Windows could not be asked"
+                : $"microphones: {mics.Real.Count} real, {mics.HandsFree.Count} Bluetooth hands-free; default hands-free: " +
+                  (mics.CommsDefault != null && mics.HandsFree.Contains(mics.CommsDefault) ? "yes" : "no"));
             (helper, toneExe) = StartTone(7);
             var tone = new ToneMeter(ToneHz);
             sources.Add(Listen(helper.Id, "tone", 10, tone));
@@ -92,8 +105,34 @@ public static partial class SelfTest
             output.WriteLine(FormattableString.Invariant(
                 $"tone: {rate:F0} frames/s in {blocks} blocks, {ToneHz / 1000:F0} kHz at {level:F1} dBFS (played at {ToneDbfs}), off-tone {other:F1} dBFS"));
 
+            // A process's tree: a child started after its parent's capture began (a game's voice helper that starts with
+            // a match) is heard in the parent's capture, or Windows fixed the tree when the capture started.
+            StopTone(helper, toneExe);
+            helper = null;
+            var tree = new ToneMeter(ToneHz);
+            sources.Add(Listen(Environment.ProcessId, "tree", 11, tree));
+            Thread.Sleep(1500);
+            (helper, toneExe) = StartTone(5);
+            Thread.Sleep(3500);
+            double late = tree.Result().Tone;
+            output.WriteLine(FormattableString.Invariant($"tree: a child started after the capture: {late:F1} dBFS ({(late > ToneDbfs - 10 ? "heard" : "NOT heard")})"));
+
+            // A process playing on a playback device that is not the default one (a game's voice chat on a headset).
+            if (OtherRenderDevice() is { } elsewhere)
+            {
+                StopTone(helper, toneExe);
+                (helper, toneExe) = StartTone(5, elsewhere);
+                var away = new ToneMeter(ToneHz);
+                sources.Add(Listen(helper.Id, "elsewhere", 12, away));
+                Thread.Sleep(3500);
+                double heard = away.Result().Tone;
+                output.WriteLine(FormattableString.Invariant($"another device: {heard:F1} dBFS ({(heard > ToneDbfs - 10 ? "heard" : "NOT heard")})"));
+            }
+            else
+                output.WriteLine("another device: none to try");
+
             // Other apps, from their process id: one in the tray needs no window.
-            uint channel = 11;
+            uint channel = 10 + (uint)sources.Count;
             var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
             var clock = Stopwatch.StartNew();
             foreach (string name in new[] { "Discord", "brave", "explorer", "Spotify", "steam" })
@@ -107,7 +146,7 @@ public static partial class SelfTest
             Thread.Sleep(10000);
             double cpu = (Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalMilliseconds / clock.Elapsed.TotalMilliseconds * 100;
             output.WriteLine(FormattableString.Invariant($"cpu with {sources.Count} process captures: {cpu:F1}% of one core"));
-            bool ok = rate > 46000 && rate < 50000 && level > ToneDbfs - 10 && level < ToneDbfs + 6 && level > other + 20;
+            bool ok = rate > 46000 && rate < 50000 && level > ToneDbfs - 10 && level < ToneDbfs + 6 && level > other + 20 && late > ToneDbfs - 10;
             output.WriteLine(ok ? "process audio ok" : "process audio: FAIL");
             return ok ? 0 : 1;
         }
@@ -135,20 +174,179 @@ public static partial class SelfTest
     }
 
     /// <summary>
+    /// Kairos.exe --selftest-limiter: a process-audio source with no process, limited as the pipeline limits it and at
+    /// 200 %, handed a 1 kHz sine that peaks at +9.9 dBFS (a 7.1 game folded to stereo reached that) for 3 s: the mix must
+    /// stay near -1 dBFS (0.80..0.90), never at the clip. The sound goes straight into libobs: no device plays it.
+    /// </summary>
+    public static unsafe int Limiter(TextWriter output)
+    {
+        ObsHost.Start(AppContext.BaseDirectory, SettingsStore.AppDataDir, LogDir, new VideoConfig(1920, 1080, 1920, 1080, 30));
+        IntPtr audio = Obs.obs_get_audio(), source = IntPtr.Zero;
+        var gate = new object();
+        float peak = 0;
+        AudioOutputCallback mix = (_, _, data) =>
+        {
+            var d = (ObsAudioData*)data;
+            float* left = (float*)d->Data0, right = (float*)d->Data1; // the mix is stereo
+            float loudest = 0;
+            for (int i = 0; left != null && right != null && i < d->Frames; i++)
+                loudest = Math.Max(loudest, Math.Max(Math.Abs(left[i]), Math.Abs(right[i])));
+            lock (gate)
+                peak = Math.Max(peak, loudest);
+        };
+        try
+        {
+            using (var d = new ObsData().Set("pid", 0L))
+                source = Obs.obs_source_create(ProcessAudioSource.Id, "Limiter test", d.Handle, IntPtr.Zero);
+            CapturePipeline.Limit(source);
+            CapturePipeline.SetVolume(source, 2.0);
+            Obs.obs_source_set_audio_mixers(source, 1);
+            Obs.obs_set_output_source(10, source);
+            Obs.audio_output_connect(audio, 0, IntPtr.Zero, mix, IntPtr.Zero);
+            PushSine(source, 3, 1000, (float)Math.Pow(10, 9.9 / 20));
+            Thread.Sleep(500); // the mix runs a moment behind
+            float heard;
+            lock (gate)
+                heard = peak;
+            bool ok = heard is >= 0.80f and <= 0.90f;
+            output.WriteLine(FormattableString.Invariant($"limiter: +9.9 dBFS at 200 % gave a mix peak of {heard:F3} ({20 * Math.Log10(Math.Max(heard, 1e-9)):F1} dBFS)"));
+            output.WriteLine(ok ? "limiter ok" : "limiter: FAIL");
+            return ok ? 0 : 1;
+        }
+        catch (Exception e)
+        {
+            output.WriteLine($"FAIL {e.GetType().Name}: {e.Message}");
+            return 4;
+        }
+        finally
+        {
+            Obs.audio_output_disconnect(audio, 0, mix, IntPtr.Zero);
+            Obs.obs_set_output_source(10, IntPtr.Zero);
+            if (source != IntPtr.Zero)
+            {
+                Obs.obs_source_remove(source);
+                Obs.obs_source_release(source);
+            }
+            ObsHost.DrainDestroyQueue();
+            ObsHost.Shutdown();
+        }
+    }
+
+    /// <summary>A stereo sine handed to <paramref name="source"/> in real time, 10 ms at a time, timed on libobs's clock.</summary>
+    static unsafe void PushSine(IntPtr source, double seconds, double hz, float amplitude)
+    {
+        const int rate = 48000, block = 480;
+        float* data = stackalloc float[block * 2];
+        ulong start = Obs.os_gettime_ns();
+        var clock = Stopwatch.StartNew();
+        for (long sent = 0; sent < rate * seconds; sent += block)
+        {
+            while (clock.Elapsed.TotalSeconds * rate < sent)
+                Thread.Sleep(2);
+            for (int i = 0; i < block; i++)
+                data[2 * i] = data[2 * i + 1] = amplitude * (float)Math.Sin(2 * Math.PI * hz * (sent + i) / rate);
+            ProcessAudioSource.Push(source, (IntPtr)data, block, start + (ulong)(sent * 1_000_000_000L / rate));
+        }
+    }
+
+    /// <summary>
     /// The tone helper, hidden, under its own name (a mixer rule for "Kairos", such as a Stream Deck dial, can't mute it),
     /// playing for <paramref name="seconds"/>; give it a moment to start.
     /// </summary>
-    static (Process Helper, string Exe) StartTone(double seconds, string? device = null)
+    static (Process Helper, string Exe) StartTone(double seconds, string? device = null, double hz = ToneHz, string name = "KairosTone")
     {
-        string exe = Path.Combine(AppContext.BaseDirectory, "KairosTone.exe");
+        string exe = Path.Combine(AppContext.BaseDirectory, name + ".exe");
         File.Copy(Environment.ProcessPath!, exe, overwrite: true);
         var start = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true };
-        foreach (string arg in new[] { "--tone", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), device ?? "" }.Where(a => a.Length > 0))
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (string arg in new[] { "--tone", seconds.ToString(invariant), device ?? "", "--hz", hz.ToString(invariant) }.Where(a => a.Length > 0))
             start.ArgumentList.Add(arg);
         var helper = Process.Start(start)!;
         helper.PriorityClass = ProcessPriorityClass.BelowNormal;
         Thread.Sleep(700);
         return (helper, exe);
+    }
+
+    /// <summary>
+    /// Kairos.exe --selftest-exclude-audio: Windows's "every process but one tree" capture (process loopback's exclude
+    /// mode), which records All PC sound without Kairos. Hidden helpers play inaudible tones: A (7 kHz) and B (5 kHz) on
+    /// the default device, C (6 kHz) on another device when there is one; X excludes A's process and must hear B but
+    /// not A; Y excludes this process while it plays 4 kHz itself and must hear neither that nor its child helpers.
+    /// Then what one look at where apps play costs (<see cref="CoreAudio.OthersPlayOffDefault"/>, on the 5 s tick).
+    /// </summary>
+    public static int ExcludeAudio(TextWriter output)
+    {
+        ObsHost.Start(AppContext.BaseDirectory, SettingsStore.AppDataDir, LogDir, new VideoConfig(1920, 1080, 1920, 1080, 30));
+        ProcessAudioSource.Register();
+        var sources = new List<(IntPtr Source, ObsAudioCaptureCallback Callback)>();
+        var helpers = new List<(Process Helper, string Exe)>();
+        try
+        {
+            output.WriteLine($"windows build {Environment.OSVersion.Version.Build} (exclude mode documented from {ProcessAudioSupport.ExcludeFirstBuild})");
+            string? other = OtherRenderDevice();
+            helpers.Add(StartTone(9, null, 7000, "KairosToneA"));
+            helpers.Add(StartTone(9, null, 5000, "KairosToneB"));
+            if (other != null)
+                helpers.Add(StartTone(9, other, 6000, "KairosToneC"));
+            ToneMeter xa = new(7000), xb = new(5000), xc = new(6000), y4 = new(4000), ya = new(7000), yb = new(5000);
+            sources.Add(Listen(helpers[0].Helper.Id, "exclude A", 10, true, xa, xb, xc));
+            sources.Add(Listen(Environment.ProcessId, "exclude self", 11, true, y4, ya, yb));
+            var own = Task.Run(() => PlayTone(6, null, 4000));
+            Thread.Sleep(6000);
+            own.Wait();
+            double Level(ToneMeter m) => m.Result().Tone;
+            bool Heard(ToneMeter m) => Level(m) > ToneDbfs - 6 && Level(m) < ToneDbfs + 6;
+            bool Silent(ToneMeter m) => Level(m) <= -110;
+            output.WriteLine(FormattableString.Invariant(
+                $"X (all but A): A {Level(xa):F1}, B {Level(xb):F1}, C {(other == null ? "-" : Level(xc).ToString("F1"))} dBFS"));
+            output.WriteLine(FormattableString.Invariant(
+                $"Y (all but Kairos): own tone {Level(y4):F1}, child A {Level(ya):F1}, child B {Level(yb):F1} dBFS"));
+            output.WriteLine($"exclude spans other devices: {(other == null ? "no second device" : Level(xc) > ToneDbfs - 10 ? "yes" : "no")}");
+            CoreAudio.OthersPlayOffDefault(); // the first look starts COM
+            var clock = Stopwatch.StartNew();
+            bool off = false;
+            for (int i = 0; i < 20; i++)
+                off = CoreAudio.OthersPlayOffDefault();
+            output.WriteLine(FormattableString.Invariant(
+                $"a look at where apps play: {clock.Elapsed.TotalMilliseconds / 20:F2} ms ({clock.Elapsed.TotalMilliseconds / 20 / 5000 * 100:F3}% of a core at one look per 5 s); an app plays on another device now: {(off ? "yes" : "no")}"));
+            bool ok = Heard(xb) && Silent(xa) && Silent(y4) && Silent(ya) && Silent(yb);
+            output.WriteLine(ok ? "exclude audio ok" : "exclude audio: FAIL");
+            return ok ? 0 : 1;
+        }
+        catch (Exception e)
+        {
+            output.WriteLine($"FAIL {e.GetType().Name}: {e.Message}");
+            return 4;
+        }
+        finally
+        {
+            for (uint c = 10; c < 10 + (uint)sources.Count; c++)
+                Obs.obs_set_output_source(c, IntPtr.Zero);
+            foreach (var (source, callback) in sources)
+            {
+                Obs.obs_source_remove_audio_capture_callback(source, callback, IntPtr.Zero);
+                Obs.obs_source_remove(source);
+                Obs.obs_source_release(source);
+            }
+            ObsHost.DrainDestroyQueue();
+            ObsHost.Shutdown();
+            foreach (var (helper, exe) in helpers)
+                StopTone(helper, exe);
+        }
+    }
+
+    /// <summary>An active playback device other than the default one, or null.</summary>
+    static string? OtherRenderDevice()
+    {
+        var enumerator = (CoreAudio.IMMDeviceEnumerator)new CoreAudio.MMDeviceEnumerator();
+        if (enumerator.EnumAudioEndpoints(CoreAudio.Render, CoreAudio.Active, out var devices) != 0)
+            return null;
+        string? main = CoreAudio.DefaultRenderId();
+        devices.GetCount(out uint count);
+        for (uint i = 0; i < count; i++)
+            if (devices.Item(i, out var device) == 0 && device.GetId(out string id) == 0 && id != main)
+                return id;
+        return null;
     }
 
     static void StopTone(Process? helper, string? exe)
@@ -183,7 +381,8 @@ public static partial class SelfTest
             string playsOn = ToneDevice ?? CoreAudio.DefaultRenderId() ?? "";
             bool anyOutput = s.Audio.Sources.Any(r => r.Kind == AudioSourceKind.Output);
             var toneRow = s.Audio.Sources.FirstOrDefault(r => r.Kind == AudioSourceKind.Output && r.Target == playsOn);
-            var (withSound, onOutputs) = CoreAudio.Sound(s.Audio.Sources);
+            var (withSound, onRows, _) = CoreAudio.Sound(s.Audio.Sources);
+            var onOutputs = new DeviceRowPlayers().Update(onRows?.Playing, onRows?.Idle, onRows?.PlayingElsewhere, onRows?.PlayingOnMain);
             var assignment = AudioPartition.Assign(App.ProcessList.All(), withSound, new PartitionInput(0, s.Audio.Sources, App.ProcessList.SelfName, onOutputs));
             // A row's live mute and volume reach a source made after them (Other sounds gains processes any time).
             pipeline.ApplyLive(new LiveAudio(1, 1, [new("other", 0.3, true)]));
@@ -258,16 +457,23 @@ public static partial class SelfTest
     static void AddOutputRow(AppSettings s, string device)
     {
         int n = s.Audio.Sources.Count(r => r.Kind == AudioSourceKind.Output) + 1;
-        s.Audio.Sources.Add(new AudioSource { Id = $"output:test{n}", Kind = AudioSourceKind.Output, Target = device, Label = $"Output {n}", OwnTrack = true });
+        s.Audio.Sources.Add(new AudioSource { Id = $"output:test{n}", Kind = AudioSourceKind.Output, Target = device, Label = $"Output {n}" });
     }
 
-    static (IntPtr, ObsAudioCaptureCallback) Listen(int pid, string name, uint channel, ToneMeter meter)
+    static (IntPtr, ObsAudioCaptureCallback) Listen(int pid, string name, uint channel, ToneMeter meter) => Listen(pid, name, channel, false, meter);
+
+    /// <param name="exclude">Every process's sound but <paramref name="pid"/>'s tree.</param>
+    static (IntPtr, ObsAudioCaptureCallback) Listen(int pid, string name, uint channel, bool exclude, params ToneMeter[] meters)
     {
-        using var d = new ObsData().Set("pid", (long)pid);
+        using var d = new ObsData().Set("pid", (long)pid).Set("exclude", exclude);
         IntPtr source = Obs.obs_source_create(ProcessAudioSource.Id, name, d.Handle, IntPtr.Zero);
         if (source == IntPtr.Zero)
             throw new InvalidOperationException($"could not create the process audio source for {name}");
-        ObsAudioCaptureCallback callback = (_, _, audio, _) => meter.Add(audio);
+        ObsAudioCaptureCallback callback = (_, _, audio, _) =>
+        {
+            foreach (var meter in meters)
+                meter.Add(audio);
+        };
         Obs.obs_source_add_audio_capture_callback(source, callback, IntPtr.Zero);
         Obs.obs_set_output_source(channel, source);
         return (source, callback);

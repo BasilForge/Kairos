@@ -10,6 +10,11 @@ public static class SettingsStore
         ? dev
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppInfo.Name);
 
+    /// <summary>For big working files: stays on this PC, not carried with the roaming profile.</summary>
+    public static string LocalDataDir { get; } = Environment.GetEnvironmentVariable("KAIROS_DATA") is { Length: > 0 } local
+        ? local
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name);
+
     public static string DefaultPath { get; } = Path.Combine(AppDataDir, "settings.json");
 
     /// <summary>
@@ -40,30 +45,37 @@ public static class SettingsStore
     public static AppSettings Load(string path)
     {
         AppSettings settings;
+        // The other process saving swaps the files (settings.json to .bak, the new one in): the name is gone for a moment.
+        // Read then, a new install's choices would be merged with an edit and saved over everything the user chose.
+        if (!File.Exists(path) && File.Exists(path + ".bak"))
+            for (int i = 0; i < 10 && !File.Exists(path); i++)
+                Thread.Sleep(50);
         if (!File.Exists(path))
         {
-            settings = new AppSettings();
-            settings.General.Language = AppSettings.DefaultLanguage(System.Globalization.CultureInfo.CurrentUICulture);
-            settings.Audio.Layout = AudioLayout.Separate; // a new install: every source on its own row and track
-            settings.Video.Auto = true; // and what the hardware records best with
-            settings.Output.FreeLocalCopies = true; // in a cloud folder, the disk keeps only what is not uploaded yet
+            settings = NewInstall();
         }
         else
         {
             string json = ReadShared(path);
-            try
+            if (Parse(json) is { } read)
+                settings = read;
+            else
             {
-                settings = Deserialize(json); // with what an older Kairos's file needs (its one app)
-                // 1.0.1 wrote no version: its file is version 1 (the property starts at the current one for settings made
-                // here, so a 1.0.1 file read as current was never brought up to date).
-                if (!Holds(json, "Version"))
-                    settings.Version = 1;
-                settings.Upgrade(autoInFile: Holds(json, "Video", "Auto"));
-            }
-            catch (JsonException)
-            {
+                // Broken (a power cut during a save, a hand edit): its last good copy, quietly, else a new install's
+                // choices. Copied back as it is: a save here would rotate the broken file into the backup.
                 File.WriteAllText(Path.Combine(Path.GetDirectoryName(path)!, "settings.bad.json"), json);
-                settings = new AppSettings();
+                string backup = path + ".bak";
+                if (File.Exists(backup) && Parse(ReadShared(backup)) is { } good)
+                {
+                    try { File.Copy(backup, path, overwrite: true); } catch (IOException) { } // the next save writes it then
+                    Engine.ObsLog.Warn("settings: settings.json could not be read: its last good copy was loaded");
+                    settings = good;
+                }
+                else
+                {
+                    Engine.ObsLog.Warn("settings: settings.json could not be read and has no good copy: a new install's settings");
+                    settings = NewInstall();
+                }
             }
         }
 
@@ -72,23 +84,64 @@ public static class SettingsStore
     }
 
     /// <summary>
+    /// A new install's settings: the Windows language and the choices made for new installs (also what a broken file
+    /// without a good copy becomes). Every new-install default goes here.
+    /// </summary>
+    public static AppSettings NewInstall()
+    {
+        var settings = new AppSettings();
+        settings.General.Language = AppSettings.DefaultLanguage(System.Globalization.CultureInfo.CurrentUICulture);
+        settings.Audio.Layout = AudioLayout.Separate; // every source on its own row and track
+        settings.Video.Quality = QualityPreset.High; // H.264 at 1440p60 (Automatic's old picks; owner, 2026-11-26)
+        settings.Output.FreeLocalCopies = true; // in a cloud folder, the disk keeps only what is not uploaded yet
+        settings.General.WelcomeSince = DateTime.UtcNow; // its first clip gets the Status page's "first clip ready" card
+        settings.Share.VerticalFor = [Engine.Share.SharePlatform.TikTok, Engine.Share.SharePlatform.Instagram]; // TikTok and Reels fill the phone
+        settings.Share.VerticalBackground = true; // and nothing of the picture is cut
+        settings.General.OnlyWhenGaming = true; // records only while a game is played (the desktop too on request)
+        return settings;
+    }
+
+    /// <summary>A settings file's text brought up to date; null when it is no settings file (broken).</summary>
+    static AppSettings? Parse(string json)
+    {
+        try
+        {
+            var settings = Deserialize(json); // with what an older Kairos's file needs (its one app)
+            // 1.0.1 wrote no version: its file is version 1 (the property starts at the current one for settings made
+            // here, so a 1.0.1 file read as current was never brought up to date).
+            if (!Holds(json, "Version"))
+                settings.Version = 1;
+            Enum.TryParse(Said(json, "Capture", "Mode"), ignoreCase: true, out CaptureMode mode); // none or unknown: Full screen, as read
+            settings.Upgrade(autoInFile: Holds(json, "Video", "Auto"), modeInFile: mode);
+            return settings;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Whether a settings file says <paramref name="path"/> at all, any case ("Version"; "Video", "Auto"): 1.0.1's says
     /// neither.
     /// </summary>
-    static bool Holds(string json, params string[] path)
+    static bool Holds(string json, params string[] path) => Said(json, path) != null;
+
+    /// <summary>What a settings file says at <paramref name="path"/> (any case), as text; null when it says nothing there.</summary>
+    static string? Said(string json, params string[] path)
     {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
         var at = doc.RootElement;
         foreach (string name in path)
         {
             if (at.ValueKind != JsonValueKind.Object)
-                return false;
+                return null;
             var found = at.EnumerateObject().FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             if (found.Value.ValueKind == JsonValueKind.Undefined)
-                return false;
+                return null;
             at = found.Value;
         }
-        return true;
+        return at.ToString();
     }
 
     /// <summary>
@@ -113,12 +166,39 @@ public static class SettingsStore
         }
     }
 
+    /// <summary>
+    /// Writes the settings whole (on the disk itself before they replace the file: a power cut leaves the old file or the
+    /// new one, never half of one) and keeps the file they replace as settings.json.bak, its last good copy.
+    /// </summary>
     public static void Save(string path, AppSettings settings)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
-        File.Move(tmp, path, overwrite: true);
+        string tmp = $"{path}.{Environment.ProcessId}.tmp"; // the engine and the window each save: a name of its own
+        try
+        {
+            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, settings, Options);
+                stream.Flush(flushToDisk: true);
+            }
+            if (!File.Exists(path))
+                File.Move(tmp, path, overwrite: true);
+            else
+            {
+                try
+                {
+                    Engine.HeldFile.Retry(() => File.Replace(tmp, path, path + ".bak", ignoreMetadataErrors: true));
+                }
+                catch (IOException)
+                {
+                    File.Move(tmp, path, overwrite: true); // a backup that cannot be written: the settings still are
+                }
+            }
+        }
+        finally
+        {
+            try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>
@@ -150,7 +230,7 @@ public static class SettingsStore
     }
 
     /// <summary>Reads enums as strings and maps unknown names to the enum's first member.</summary>
-    sealed class TolerantEnumConverterFactory : JsonConverterFactory
+    internal sealed class TolerantEnumConverterFactory : JsonConverterFactory
     {
         public override bool CanConvert(Type t) => t.IsEnum;
 

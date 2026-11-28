@@ -129,6 +129,17 @@ public static class SaveFeedbackTests
         }
     }
 
+    /// <summary>The pipe's "renamed" moves the tray's delete-last only for a Library rename: same folder, same kind of file.</summary>
+    [Test]
+    public static void Delete_last_follows_only_a_rename_in_place()
+    {
+        Assert.True(EngineApp.RenamedInPlace(@"D:\C\V\A 1.mp4", @"D:\C\V\Ace 1.mp4"), "the Library's rename: followed");
+        Assert.True(!EngineApp.RenamedInPlace(@"D:\C\A.mp4", @"C:\Users\x\tax.pdf"), "a file elsewhere: never");
+        Assert.True(!EngineApp.RenamedInPlace(@"D:\C\A.mp4", @"D:\C\A.pdf"), "another kind of file: never");
+        Assert.True(!EngineApp.RenamedInPlace(@"D:\C\A.mp4", @"D:\C\..\W\A.mp4"), "climbing out: never");
+        Assert.True(!EngineApp.RenamedInPlace("A.mp4", "B.mp4"), "not a full path: never");
+    }
+
     [Test]
     public static void A_replay_that_could_not_start_says_so_with_the_hint()
     {
@@ -151,12 +162,22 @@ public static class SaveFeedbackTests
             yield return (Text.Get("toast.recordResumed"), "12:34 • 1.2 GB");
             yield return (Text.Get("toast.recordSaved"), "Apex Legends • 12:34 • 1.2 GB");
             yield return EngineApp.RecordFailedToast();
-            foreach (string reason in new[] { "off", "paused", "waiting", "starting", "write", "disk", "failed" })
+            foreach (string reason in new[] { "off", "paused", "waiting", "starting", "write", "behind", "disk", "failed" })
                 yield return EngineApp.NotSavedToast("toast.notSaved." + reason);
+            yield return EngineApp.NotSavedToast("toast.notSaved.paused", new HotkeySettings { ToggleBuffer = "Alt+F6" });
+            yield return EngineApp.NotSavedToast("toast.notSaved.protected", new HotkeySettings { Save = "Alt+F8" });
+            yield return EngineApp.NotSavedToast("toast.notSaved.protected", new HotkeySettings { Save = "" });
             yield return (Text.Get("toast.lowDisk"), Text.Format("toast.lowDiskBody", "8.2 GB", "C:"));
             yield return (Text.Format("toast.update", "1.1.0"), Text.Get("toast.updateDetail"));
             yield return EngineApp.BorderlessToast("Wuthering Waves");
             yield return EngineApp.BorderlessToast("Arknights: Endfield");
+            yield return EngineApp.LowDiskToast(8_800_000_000, "C:", 147_000_000_000);
+            yield return (Text.Get("toast.recovered"), EngineApp.RecoveredDetail("Call of Duty: Black Ops 6", 1199));
+            yield return EngineApp.OtherRecorderToast("SteelSeries Moments");
+            yield return EngineApp.OtherRecorderToast("Xbox Game Bar");
+            yield return EngineApp.DesktopOffer();
+            yield return EngineApp.LeavingToast(restart: false);
+            yield return EngineApp.LeavingToast(restart: true);
         }
         var cut = new List<string>();
         foreach (var language in Text.Languages)
@@ -171,12 +192,114 @@ public static class SaveFeedbackTests
     }
 
     [Test]
-    public static void A_long_line_makes_the_card_taller_not_shorter_text()
+    public static void A_long_line_widens_the_card_then_wraps_never_cuts() => LanguageTests.WithLanguage("en", () =>
     {
         using var shortCard = SaveToast.Paint("Clip not saved", "The disk is full", rtl: false, scale: 1f, ToastIcon.Warning);
-        using var longCard = SaveToast.Paint("Clip not saved", "Instant replay is starting, try again in a moment", rtl: false, scale: 1f, ToastIcon.Warning);
-        Assert.Equal(64, shortCard.Height, "one line: the usual card");
-        Assert.True(longCard.Height > shortCard.Height && longCard.Width == shortCard.Width, $"two lines: taller ({longCard.Height}), same width");
+        using var wider = SaveToast.Paint("Clip not saved", "Instant replay is starting: try again in a moment", rtl: false, scale: 1f, ToastIcon.Warning);
+        using var longCard = SaveToast.Paint("Clip not saved", "Instant replay is starting, try again in a moment, the encoder is warming up", rtl: false, scale: 1f, ToastIcon.Warning);
+        Assert.True(shortCard.Width == SaveToast.BaseWidth && shortCard.Height == 64, $"a short line: the usual card ({shortCard.Width}x{shortCard.Height})");
+        Assert.True(wider.Width > SaveToast.BaseWidth && wider.Width <= SaveToast.MaxWidth && wider.Height == 64,
+            $"too long for 300, not for 360: wider, one line ({wider.Width}x{wider.Height})");
+        Assert.True(longCard.Width == SaveToast.MaxWidth && longCard.Height > 64, $"longer: the widest card on two lines ({longCard.Width}x{longCard.Height})");
+        Assert.True(SaveToast.Fits("Clip not saved", "Instant replay is starting, try again in a moment, the encoder is warming up"), "and it shows whole");
+    });
+
+    /// <summary>
+    /// Exit waits for the clip being written (a disk save a game starves can take minutes): said at once, so the tray's
+    /// Exit does not look dead and Kairos is not killed from Task Manager, which loses that clip.
+    /// </summary>
+    [Test]
+    public static void An_exit_that_waits_for_a_clip_says_so()
+    {
+        foreach (var language in Text.Languages)
+            LanguageTests.WithLanguage(language.Code, () =>
+            {
+                var (title, close) = EngineApp.LeavingToast(restart: false);
+                var (_, restart) = EngineApp.LeavingToast(restart: true);
+                Assert.True(title != "toast.leaving" && close != "toast.leaving.close" && restart != "toast.leaving.restart", $"{language.Code}: written");
+                Assert.True(close != restart, $"{language.Code}: closing and restarting each say which");
+            });
+    }
+
+    [Test]
+    public static void Saving_while_waiting_for_a_game_offers_the_desktop()
+    {
+        string waiting = Kairos.Engine.SaveWatch.OffReason(enabled: true, paused: false, waiting: true);
+        Assert.True(EngineApp.OffersDesktop(waiting, canAct: true), "waiting for a game, on the desktop: the offer");
+        Assert.True(!EngineApp.OffersDesktop(waiting, canAct: false), "a card that cannot take a click never says click");
+        Assert.True(!EngineApp.OffersDesktop(Kairos.Engine.SaveWatch.OffReason(enabled: true, paused: true, waiting: true), canAct: true), "paused by the user: the pause");
+        Assert.True(!EngineApp.OffersDesktop(Kairos.Engine.SaveWatch.OffReason(enabled: false, paused: false, waiting: true), canAct: true), "replay off: off");
+        var apps = new AppSettings();
+        apps.Capture.Mode = CaptureMode.Window;
+        apps.General.OnlyWhenGaming = true;
+        Assert.True(!Kairos.Engine.SceneRules.PausesWithoutGame(apps), "Apps never waits for a game, so never offers");
+        LanguageTests.WithLanguage("en", () =>
+            Assert.True(EngineApp.DesktopOffer().Detail.Contains("Click", StringComparison.Ordinal), "its line says what the click does"));
+    }
+
+    [Test]
+    public static void A_toast_is_click_through_unless_it_takes_the_pointer()
+    {
+        const int Transparent = 0x20, NoActivate = 0x08000000, Layered = 0x80000, TopMost = 0x8;
+        int plain = SaveToast.ExStyle(interactive: false), acting = SaveToast.ExStyle(interactive: true);
+        Assert.True((plain & Transparent) != 0, "a plain card: the mouse goes through it");
+        Assert.True((acting & Transparent) == 0, "a card with a click or a drag takes the pointer");
+        foreach (int style in new[] { plain, acting })
+            Assert.True((style & NoActivate) != 0 && (style & Layered) != 0 && (style & TopMost) != 0, "never the focus, always layered and on top");
+    }
+
+    [Test]
+    public static void A_toast_over_a_game_never_takes_the_pointer()
+    {
+        Assert.True(SaveToast.CanAct(fullScreenBusy: false, gameInFront: false), "on the desktop: it may");
+        Assert.True(!SaveToast.CanAct(fullScreenBusy: false, gameInFront: true), "a game in front (borderless): its click is the game's");
+        Assert.True(!SaveToast.CanAct(fullScreenBusy: true, gameInFront: false), "full screen or a presentation: never");
+    }
+
+    [Test]
+    public static void The_card_holds_while_the_pointer_moves_and_fades_after()
+    {
+        var timing = ToastTiming.Usual;
+        Assert.Equal(0.05, SaveToast.Held(0.05, timing), "still fading in: it goes on");
+        foreach (double t in new[] { 1.0, timing.FadeIn + timing.Hold + timing.FadeOut / 2 })
+        {
+            double held = SaveToast.Held(t, timing);
+            Assert.Equal(1.0, SaveToast.Opacity(held, timing), $"the pointer on it at {t} s: fully seen");
+            Assert.Equal(1.0, SaveToast.Opacity(held + timing.Hold - 0.01, timing), "for a whole hold after");
+            Assert.True(SaveToast.Opacity(held + timing.Hold + timing.FadeOut / 2, timing) < 1, "then it fades");
+        }
+    }
+
+    [Test]
+    public static void A_drag_starts_past_the_windows_drag_distance()
+    {
+        var size = new Size(4, 4);
+        Assert.True(!SaveToast.DragStarted(new Point(10, 10), new Point(12, 12), size), "a shaking click stays a click");
+        Assert.True(SaveToast.DragStarted(new Point(10, 10), new Point(13, 10), size), "further: a drag");
+        Assert.True(SaveToast.DragStarted(new Point(10, 10), new Point(10, 7), size), "up too");
+    }
+
+    [Test]
+    public static void The_card_and_the_menu_write_in_the_window_fonts()
+    {
+        LanguageTests.WithLanguage("en", () =>
+        {
+            Assert.Equal("Inter SemiBold", AppFonts.CardFamily("Clip saved", strong: true), "an English title");
+            Assert.Equal("Inter", AppFonts.CardFamily("Apex Legends • 0:30", strong: false), "an English line");
+            Assert.Equal("Inter", AppFonts.CardFamily("Мир танков • 0:30", strong: false), "Cyrillic in Inter");
+            Assert.Equal("Segoe UI", AppFonts.CardFamily("原神 • 0:30", strong: false), "a name Inter cannot write: Segoe UI");
+            Assert.Equal("Inter Medium", AppFonts.Menu("en", strong: false).FontFamily.Name, "the menu (Medium: GDI draws Regular too thin there)");
+        });
+        LanguageTests.WithLanguage("ar", () =>
+        {
+            Assert.Equal("IBM Plex Sans Arabic", AppFonts.CardFamily("Valorant • 0:30", strong: false), "Latin in an Arabic card stays Plex");
+            Assert.Equal("IBM Plex Sans Arabic SemiBold", AppFonts.CardFamily("تم حفظ المقطع", strong: true), "an Arabic title");
+            using var font = AppFonts.Card("تم حفظ المقطع", 10, strong: false);
+            Assert.True(Math.Abs(font.SizeInPoints - 11) < 0.01, $"Arabic a tenth larger ({font.SizeInPoints} pt)");
+            Assert.Equal("IBM Plex Sans Arabic SemiBold", AppFonts.Menu("ar", strong: true).FontFamily.Name, "the menu's update item");
+        });
+        LanguageTests.WithLanguage("zh-Hans", () =>
+            Assert.Equal("Segoe UI", AppFonts.CardFamily("已保存片段", strong: false), "Chinese keeps Segoe UI"));
     }
 
     [Test]
@@ -195,4 +318,41 @@ public static class SaveFeedbackTests
             Text.Language = "en";
         }
     }
+
+    /// <summary>A Recycle Bin of 1 GB or more on the full drive is named: emptying it is what frees the space (the folder limit only recycles).</summary>
+    [Test]
+    public static void The_low_disk_card_names_a_full_recycle_bin()
+    {
+        LanguageTests.WithLanguage("en", () =>
+        {
+            Assert.Equal(Text.Get("toast.lowDisk"), EngineApp.LowDiskToast(8_800_000_000, "C:", 1L << 30).Title, "the same title");
+            Assert.True(EngineApp.LowDiskToast(8_800_000_000, "C:", 1L << 30).Detail.Contains("Recycle"), "1 GB in the bin: said");
+            Assert.True(!EngineApp.LowDiskToast(8_800_000_000, "C:", (1L << 30) - 1).Detail.Contains("Recycle"), "less: the free space only");
+            Assert.Equal(Text.Format("toast.lowDiskBody", Ui.SettingsViewModel.FormatSize(8_800_000_000), "C:"),
+                EngineApp.LowDiskToast(8_800_000_000, "C:", -1).Detail, "the bin not known: as before");
+        });
+    }
+
+    /// <summary>A clip a security app kept out of its folder: the replay still holds it, and the card names the key that saves it elsewhere.</summary>
+    [Test]
+    public static void A_folder_a_security_app_guards_says_which_key_saves_elsewhere() => LanguageTests.WithLanguage("en", () =>
+    {
+        var (title, detail) = EngineApp.NotSavedToast("toast.notSaved.protected", new HotkeySettings { Save = "Alt+F8" });
+        Assert.Equal("Clip not saved", title, "title");
+        Assert.Equal("Blocked by a security app. Press Alt+F8 again to save elsewhere", detail, "the key");
+        Assert.Equal("Blocked by a security app. Save again to put it elsewhere",
+            EngineApp.NotSavedToast("toast.notSaved.protected", new HotkeySettings { Save = "" }).Detail, "no key: the tray or the window saves");
+    });
+
+    /// <summary>A save while the replay is paused: the card says the key that resumes it, or the tray icon without one.</summary>
+    [Test]
+    public static void A_paused_replay_says_which_key_resumes_it() => LanguageTests.WithLanguage("en", () =>
+    {
+        var (title, detail) = EngineApp.NotSavedToast("toast.notSaved.paused", new HotkeySettings { ToggleBuffer = "Alt+F6" });
+        Assert.Equal("Clip not saved", title, "title");
+        Assert.Equal("Instant replay is paused: press Alt+F6 to resume it", detail, "the key");
+        Assert.Equal("Instant replay is paused: resume it from the Kairos icon by the clock",
+            EngineApp.NotSavedToast("toast.notSaved.paused", new HotkeySettings { ToggleBuffer = "" }).Detail, "no key: the tray icon");
+        Assert.Equal(Text.Get("toast.notSaved.paused"), EngineApp.NotSavedToast("toast.notSaved.paused").Detail, "no keys given: the tray icon");
+    });
 }

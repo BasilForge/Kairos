@@ -23,12 +23,10 @@ $pluginBin = Join-Path $Dest 'obs-plugins\64bit'
 $dataRoot = Join-Path $Dest 'data'
 New-Item -ItemType Directory -Force $Dest, $pluginBin, "$dataRoot\obs-plugins" | Out-Null
 
-Get-ChildItem "$Obs\bin\64bit" -Filter *.dll |
-    Where-Object { $_.Name -notmatch $skipDlls } |
-    Copy-Item -Destination $Dest -Force
-foreach ($exe in $helperExes) {
-    if (Test-Path "$Obs\bin\64bit\$exe") { Copy-Item "$Obs\bin\64bit\$exe" $Dest -Force }
-}
+$dlls = @(Get-ChildItem "$Obs\bin\64bit" -Filter *.dll | Where-Object { $_.Name -notmatch $skipDlls })
+$dlls | Copy-Item -Destination $Dest -Force
+$helpers = @($helperExes | Where-Object { Test-Path "$Obs\bin\64bit\$_" })
+foreach ($exe in $helpers) { Copy-Item "$Obs\bin\64bit\$exe" $Dest -Force }
 
 function Copy-Tree($from, $to) {
     robocopy $from $to /E /XF *.pdb @args /NFL /NDL /NJH /NJS /NP | Out-Null
@@ -49,6 +47,13 @@ foreach ($p in $plugins) {
         }
     }
 }
+
+# Only OBS's own signed files go in: a changed, unsigned or foreign DLL or helper stops here.
+$copied = @(@($dlls.Name) + $helpers | ForEach-Object { Join-Path $Dest $_ }) + @($plugins | ForEach-Object { Join-Path $pluginBin "$_.dll" }) +
+    @(Get-ChildItem $dataRoot -Recurse -File -Include *.dll, *.exe | ForEach-Object FullName)
+$unsigned = @($copied | Where-Object { $s = Get-AuthenticodeSignature $_; $s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch '\bOBS Project\b' })
+if ($unsigned) { throw "Not validly signed by OBS Project: $($unsigned -join ', ')" }
+Write-Output "$($copied.Count) files signed by OBS Project"
 
 $version = (Get-Item "$Obs\bin\64bit\obs.dll").VersionInfo.ProductVersion
 Set-Content -Path (Join-Path $Dest 'libobs-version.txt') -Value $version -Encoding ascii

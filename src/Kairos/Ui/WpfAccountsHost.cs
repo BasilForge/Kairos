@@ -16,4 +16,5 @@ public sealed class WpfAccountsHost(Window owner) : IAccountsHost
     public Task SignOutAll() => ShareSites.SignOut();
     public IReadOnlyDictionary<SharePlatform, bool>? LastKnown() => ShareSites.LastKnown();
     public void Remember(IReadOnlyDictionary<SharePlatform, bool> state) => ShareSites.Remember(state);
+    public bool AskedToSignInAgain(SharePlatform platform) => ShareSites.AskedToSignIn.Contains(platform);
 }

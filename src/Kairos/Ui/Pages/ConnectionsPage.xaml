@@ -24,10 +24,10 @@
                                     <Ellipse Width="8" Height="8" VerticalAlignment="Center" Margin="0,0,7,0">
                                         <Ellipse.Style>
                                             <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="{StaticResource StrokeStrong}"/>
+                                                <Setter Property="Fill" Value="{DynamicResource StrokeStrong}"/>
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsConnected}" Value="True">
-                                                        <Setter Property="Fill" Value="{StaticResource Success}"/>
+                                                        <Setter Property="Fill" Value="{DynamicResource Success}"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -38,7 +38,7 @@
                             </StackPanel>
                             <!-- Sign in stands out; sign out is the quieter action; while still checking, neither -->
                             <Grid Grid.Column="2" VerticalAlignment="Center" MinWidth="130">
-                                <Button Style="{StaticResource Primary}" Command="{Binding ActionCommand}" MinWidth="130" Content="{Binding ActionText}"
+                                <Button Style="{StaticResource AccentGhost}" Command="{Binding ActionCommand}" MinWidth="130" Content="{Binding ActionText}"
                                         AutomationProperties.Name="{Binding ActionText}"
                                         Visibility="{Binding ShowSignIn, Converter={StaticResource Vis}}"/>
                                 <Button Style="{StaticResource Ghost}" Command="{Binding ActionCommand}" MinWidth="130" Content="{Binding ActionText}"
@@ -54,7 +54,7 @@
         <Button Style="{StaticResource Ghost}" Command="{Binding SignOutAllCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
                 Visibility="{Binding Available, Converter={StaticResource Vis}}">
             <StackPanel Orientation="Horizontal">
-                <TextBlock Style="{StaticResource Icon}" Text="&#xF3B1;" FontSize="13" Margin="0,0,8,0"/>
+                <l:PhIcon Kind="sign-out" Size="16" Margin="0,0,8,0"/>
                 <TextBlock Text="{l:T accounts.signOutAll}"/>
             </StackPanel>
         </Button>

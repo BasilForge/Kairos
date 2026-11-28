@@ -19,7 +19,7 @@
     <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))=/_/</PathMap>
     <AssemblyName>Kairos</AssemblyName>
     <RootNamespace>Kairos</RootNamespace>
-    <Version>1.1.2</Version>
+    <Version>1.2.0</Version>
     <Product>Kairos</Product>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ApplicationIcon>app.ico</ApplicationIcon>
@@ -36,22 +36,54 @@
 
   <ItemGroup>
     <!-- Smart Save: openWakeWord feature models (Apache-2.0) and Silero VAD (MIT), loaded from the program folder's models\ -->
-    <Content Include="Models\*.onnx" Link="models\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
+    <Content Include="Models\*.onnx" Link="models\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />  </ItemGroup>
 
   <ItemGroup>
     <!-- Platform marks on the share panel's tiles (supplied by the project owner) and the caption picker's emoji -->
     <Resource Include="Ui\Assets\**\*.png" />
+    <!-- The window's own fonts (SIL Open Font License): Inter for Latin, IBM Plex Sans Arabic for Arabic, Geist Mono for times -->
+    <Resource Include="Ui\Assets\UiFonts\GeistMono-*.ttf" />
+    <!-- Inter and Plex Arabic beside the program with the window's composite font (UiFonts; WPF reads a .CompositeFont
+         from a folder, not from the program's resources); the engine's card and menu read them there too (AppFonts) -->
+    <Content Include="Ui\Assets\UiFonts\*.CompositeFont;Ui\Assets\UiFonts\Inter-*.ttf;Ui\Assets\UiFonts\IBMPlexSansArabic-*.ttf"
+             Link="fonts\ui\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="App\Lang\*.json" LogicalName="Lang.%(Filename).json" />
     <!-- The text tool's fonts (SIL Open Font License), loaded from the program folder's fonts\ -->
     <Content Include="Ui\Assets\Fonts\*.ttf" Link="fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Kairos's own sound effects for the editor (made by tools\make-sounds.py, nothing of anyone else's), loaded from the program folder's sounds\ -->
+    <Content Include="Assets\Sounds\*.wav" Link="sounds\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The editor's stickers and their names.json (brought by tools\fetch-stickers.ps1), loaded from the program folder's
+         stickers\ -->
+    <Content Include="Assets\Stickers\*.png;Assets\Stickers\*.json" Link="stickers\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The game filters: our ReShade build (tools\game-filters\build-filters.ps1) and Kairos.fx, copied beside a game when
+         the user turns its filters on (App\GameFilters.cs), from the program folder's filters\ -->
+    <Content Include="Assets\GameFilters\*.dll;Assets\GameFilters\*.fx" Link="filters\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="FFmpeg.AutoGen" Version="8.1.0" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.30.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Engine\Gpu\Picture.hlsl" LogicalName="Picture.hlsl" />
+  </ItemGroup>
+
+  <!-- The development tools (self-tests, measures, renders: DEV_TOOLS) are in every build, the tests' and
+       tools\check-all.ps1's stage included, but never in a published one: `dotnet publish` (tools\release.ps1) leaves
+       them out unless asked (-p:KairosDevTools=true, release.ps1 -DevTools: a local test package, never released). -->
+  <PropertyGroup>
+    <KairosDevTools Condition="'$(KairosDevTools)' == '' and '$(_IsPublishing)' != 'true'">true</KairosDevTools>
+    <DefineConstants Condition="'$(KairosDevTools)' == 'true'">$(DefineConstants);DEV_TOOLS</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(KairosDevTools)' != 'true'">
+    <Compile Remove="Ui\SettingsApp.Render.cs;Ui\SettingsApp.Walk.cs;Ui\SettingsApp.Mouse.cs;Ui\SettingsApp.Perf.cs;Ui\SettingsApp.Perf.Startup.cs;Ui\PublishMocks.cs;Engine\SelfTest.cs;Engine\SelfTest.Audio.cs;Engine\SelfTest.Games.cs" />
+  </ItemGroup>
 </Project>

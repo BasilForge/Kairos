@@ -11,26 +11,6 @@ namespace Kairos.Tests;
 /// </summary>
 public static class LevelBarTests
 {
-    static void OnSta(Action test)
-    {
-        string? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                test();
-            }
-            catch (Exception e)
-            {
-                error = e.ToString();
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        Assert.True(error == null, error ?? "");
-    }
-
     static void Pump()
     {
         var frame = new DispatcherFrame();
@@ -111,6 +91,41 @@ public static class LevelBarTests
             Pump();
             Assert.Near(-20, bar.BarDb, 1e-9, "and it wakes the meter on its own thread");
             bar.Detach();
+        }
+        finally
+        {
+            LevelBar.StreamFactory = () => new LevelStream();
+        }
+    });
+
+    /// <summary>A 279 Hz screen gives a frame every 3.6 ms: the meter is drawn about 70 times a second, not 279, and falls as fast.</summary>
+    [Test]
+    public static void A_meter_draws_at_most_about_eighty_times_a_second() => OnSta(() =>
+    {
+        // From -12 dB to silence, frames this far apart: how often it was drawn, and when both the bar and its peak mark were down.
+        static (int Drawn, double SilentAfterMs) Fall(double frameMs)
+        {
+            var stream = new LevelStream(connect: false);
+            LevelBar.StreamFactory = () => stream;
+            var bar = new LevelBar { Channel = "system" };
+            bar.Attach();
+            stream.Push([("system", -12)]);
+            double ms = 1e7, start = ms;
+            bar.Frame(TimeSpan.FromMilliseconds(ms)); // a rise is instant
+            int before = bar.Drawn;
+            stream.Push([("system", LevelMeter.Silent)]);
+            while ((bar.BarDb > LevelMeter.Silent || bar.HoldDb > LevelMeter.Silent) && ms - start < 10_000)
+                bar.Frame(TimeSpan.FromMilliseconds(ms += frameMs));
+            bar.Detach();
+            return (bar.Drawn - before, ms - start);
+        }
+        try
+        {
+            var fast = Fall(3.6);
+            var usual = Fall(16);
+            double perSecond = fast.Drawn / (fast.SilentAfterMs / 1000);
+            Assert.True(perSecond <= 85, $"drawn {perSecond:F0} times a second on a 279 Hz screen");
+            Assert.Near(usual.SilentAfterMs, fast.SilentAfterMs, 20, "silent when it is on a 60 Hz screen");
         }
         finally
         {

@@ -29,7 +29,7 @@ public static class WizardLanguage
         Registry.CurrentUser.DeleteSubKeyTree(keyPath ?? DefaultKey, throwOnMissingSubKey: false);
 
     /// <summary>Velopack's id for this install (a test install has its own), or Kairos's name when it has none (a dev run).</summary>
-    static string PackageId()
+    internal static string PackageId()
     {
         try
         {

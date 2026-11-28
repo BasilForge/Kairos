@@ -3,8 +3,15 @@ using FFmpeg.AutoGen;
 
 namespace Kairos.Engine.Share;
 
-/// <summary>A clip could not be prepared; the message says why (shown to the user as detail).</summary>
-public class ShareException(string message) : Exception(message);
+/// <summary>A clip could not be prepared; the message says why (for the log), <see cref="Key"/> what the user reads (<see cref="App.UserErrors"/>).</summary>
+public class ShareException(string message, string key = ShareException.Failed) : Exception(message)
+{
+    /// <summary>No cause of its own: the caller's line says it.</summary>
+    public const string Failed = "share.err.failed";
+
+    /// <summary>The text key of the line that tells the user what happened and what mends it.</summary>
+    public string Key { get; } = key;
+}
 
 /// <summary>The H.264 encoder itself failed: the next encoder in the list gets a turn.</summary>
 sealed class EncoderFailedException(string message) : ShareException(message);
@@ -14,10 +21,12 @@ sealed class HardwareDecodeFailedException(string message) : ShareException(mess
 
 /// <param name="Bytes">Size of the clip's file.</param>
 /// <param name="AudioNames">Each sound track's name in the file (Kairos writes them: <see cref="Audio.Mp4TrackNames"/>).</param>
+/// <param name="Hdr">The video is HDR10 (PQ): shared, copied and sent to phones as SDR (<see cref="HdrVideo"/>).</param>
 public sealed record MediaInfo(double Duration, int Width, int Height, double Fps, string VideoCodec, string? AudioCodec,
-    long AudioBitrate, int AudioStreams, long Bytes = 0, IReadOnlyList<string>? AudioNames = null);
+    long AudioBitrate, int AudioStreams, long Bytes = 0, IReadOnlyList<string>? AudioNames = null, bool Hdr = false);
 
-public sealed record ShareResult(string Path, long Bytes, string Encoder);
+/// <param name="Passes">How many times the clip was written to fit its size (1, or 2 after <see cref="ClipTranscoder.SizeRetry"/>).</param>
+public sealed record ShareResult(string Path, long Bytes, string Encoder, int Passes = 1);
 
 /// <summary>
 /// Converts a clip to H.264 + AAC MP4 with the FFmpeg that OBS ships (already next to Kairos), so sharing adds
@@ -30,7 +39,9 @@ public static unsafe class ClipTranscoder
     /// <summary>Hardware encoders first (seconds, no CPU load), then Media Foundation (Intel and others), then x264.</summary>
     public static readonly string[] DefaultEncoders = ["h264_nvenc", "h264_amf", "h264_mf", "libx264"];
 
-    const int MaxSizeRetries = 3;
+    /// <summary>The MP4 tag "hvc1": iPhones refuse the "hev1" FFmpeg writes by default.</summary>
+    public const uint Hvc1Tag = 0x31637668;
+
     static readonly AVRational Microseconds = new() { num = 1, den = ffmpeg.AV_TIME_BASE };
     static readonly object LoadLock = new();
     static bool _loaded;
@@ -43,12 +54,98 @@ public static unsafe class ClipTranscoder
             if (_loaded)
                 return;
             if (!File.Exists(Path.Combine(libraryDir, "avcodec-62.dll")))
-                throw new ShareException($"FFmpeg was not found in {libraryDir}");
+                throw new ShareException($"FFmpeg was not found in {libraryDir}", "share.err.reinstall");
             ffmpeg.RootPath = libraryDir;
             DynamicallyLoadedBindings.FunctionResolver = new FolderResolver(libraryDir);
             DynamicallyLoadedBindings.Initialize();
             ffmpeg.av_log_set_level(ffmpeg.AV_LOG_QUIET);
             _loaded = true;
+        }
+    }
+
+    /// <summary>
+    /// avformat_find_stream_info, with an AV1 video looked at by FFmpeg's own AV1 decoder, which takes the picture's format from
+    /// the stream's header. Left to itself FFmpeg picked libaom, which decoded the whole first picture on the processor: about
+    /// 85 ms on a 1440p clip each time one was opened, and the editor's Play opens one for every sound track (0.6 s for six). The
+    /// fields it fills come out the same (measured 2026-11-08: start, duration, frame rate, picture format, sound).
+    /// </summary>
+    internal static int ReadStreams(AVFormatContext* format)
+    {
+        // FFmpeg takes the forced decoder for every video stream: only when each one is AV1 (a cover picture would get it too).
+        bool av1 = false, other = false;
+        for (int i = 0; i < format->nb_streams; i++)
+        {
+            AVCodecParameters* p = format->streams[i]->codecpar;
+            if (p->codec_type == AVMediaType.AVMEDIA_TYPE_VIDEO)
+            {
+                av1 |= p->codec_id == AVCodecID.AV_CODEC_ID_AV1;
+                other |= p->codec_id != AVCodecID.AV_CODEC_ID_AV1;
+            }
+        }
+        if (av1 && !other)
+            format->video_codec = ffmpeg.avcodec_find_decoder_by_name("av1"); // none (an FFmpeg without it): FFmpeg's own choice
+        return ffmpeg.avformat_find_stream_info(format, null);
+    }
+
+    /// <summary>
+    /// What Kairos opens: its clips and the editor's videos, sounds and pictures (the pickers' kinds), from files only. Left
+    /// to itself FFmpeg takes any of its hundreds of formats by a file's content, whatever its name: a playlist, a stream
+    /// description or a text named like a clip in the clips folder (Windows' Videos, downloads in it) would be read.
+    /// </summary>
+    const string Formats = "mov,matroska,avi,wav,mp3,ogg,flac,aac,image2,png_pipe,jpeg_pipe,gif";
+
+    /// <summary>avformat_open_input with only <see cref="Formats"/>, by the file protocol only (never a URL); every reader opens through it.</summary>
+    internal static int OpenInput(AVFormatContext** format, string path)
+    {
+        AVDictionary* options = null;
+        ffmpeg.av_dict_set(&options, "format_whitelist", Formats, 0);
+        ffmpeg.av_dict_set(&options, "protocol_whitelist", "file", 0);
+        try
+        {
+            return ffmpeg.avformat_open_input(format, path, null, &options);
+        }
+        finally
+        {
+            ffmpeg.av_dict_free(&options);
+        }
+    }
+
+    /// <summary>How long a file's sound lasts (any file with sound, a picture or not).</summary>
+    public static double SoundSeconds(string path)
+    {
+        RequireLoaded();
+        AVFormatContext* input = null;
+        Check(OpenInput(&input, path), "Opening the file");
+        try
+        {
+            Check(ReadStreams(input), "Reading the file");
+            if (ffmpeg.av_find_best_stream(input, AVMediaType.AVMEDIA_TYPE_AUDIO, -1, -1, null, 0) < 0)
+                throw new ShareException("This file has no sound.", "share.err.clip");
+            return input->duration > 0 ? input->duration / (double)ffmpeg.AV_TIME_BASE : 0;
+        }
+        finally
+        {
+            ffmpeg.avformat_close_input(&input);
+        }
+    }
+
+    /// <summary>The stream index of a file's <paramref name="track"/>th sound track (0-based among its sound).</summary>
+    public static int AudioStreamIndex(string path, int track)
+    {
+        RequireLoaded();
+        AVFormatContext* input = null;
+        Check(OpenInput(&input, path), "Opening the clip");
+        try
+        {
+            int seen = 0;
+            for (int i = 0; i < input->nb_streams; i++)
+                if (input->streams[i]->codecpar->codec_type == AVMediaType.AVMEDIA_TYPE_AUDIO && seen++ == track)
+                    return i;
+            throw new ShareException("The clip has no such sound track.", "share.err.clip");
+        }
+        finally
+        {
+            ffmpeg.avformat_close_input(&input);
         }
     }
 
@@ -65,15 +162,51 @@ public static unsafe class ClipTranscoder
         return new MediaInfo(duration, v->codecpar->width, v->codecpar->height, Fps(v),
             ffmpeg.avcodec_get_name(v->codecpar->codec_id),
             a == null ? null : ffmpeg.avcodec_get_name(a->codecpar->codec_id),
-            a == null ? 0 : a->codecpar->bit_rate, input.AudioStreams, new FileInfo(path).Length, input.AudioNames);
+            a == null ? 0 : a->codecpar->bit_rate, input.AudioStreams, new FileInfo(path).Length, input.AudioNames, HdrVideo.IsPq(v->codecpar->color_trc));
     }
 
     /// <summary>NVENC runs on the decoder's D3D11 device (tests turn it off to compare the files).</summary>
     internal static bool UseDecoderDevice = true;
 
+    /// <summary>An encoder's settings, filled in before it opens (<see cref="OpenVideoEncoder"/>).</summary>
+    internal delegate void EncoderFill(AVCodecContext* enc);
+
+    /// <summary>
+    /// The video encoder <paramref name="name"/>, as <paramref name="fill"/> sets it up, for the share copy and the editor's
+    /// save alike: NVENC on the decoder's own D3D11 device first (<paramref name="device"/>: no second CUDA context on the
+    /// card, a quarter to half a gigabyte less), then without; <paramref name="tuned"/> options first, plain defaults if an
+    /// older card or driver refuses them. Throws the last refusal.
+    /// </summary>
+    internal static AVCodecContext* OpenVideoEncoder(string name, AVBufferRef* device, EncoderFill fill, (string, string)[] tuned)
+    {
+        AVCodec* codec = ffmpeg.avcodec_find_encoder_by_name(name);
+        Exception? last = null;
+        bool[] onDevice = UseDecoderDevice && device != null && name.EndsWith("_nvenc", StringComparison.Ordinal) ? [true, false] : [false];
+        foreach (bool shared in onDevice)
+        foreach (bool withOptions in new[] { true, false })
+        {
+            AVCodecContext* enc = ffmpeg.avcodec_alloc_context3(codec);
+            if (shared)
+                enc->hw_device_ctx = ffmpeg.av_buffer_ref(device);
+            fill(enc);
+            enc->flags |= ffmpeg.AV_CODEC_FLAG_GLOBAL_HEADER; // MP4 keeps SPS/PPS in the header
+            AVDictionary* options = null;
+            if (withOptions)
+                foreach (var (key, value) in tuned)
+                    ffmpeg.av_dict_set(&options, key, value, 0);
+            int result = ffmpeg.avcodec_open2(enc, codec, &options);
+            ffmpeg.av_dict_free(&options);
+            if (result >= 0)
+                return enc;
+            last = new EncoderFailedException(ErrorText(result));
+            ffmpeg.avcodec_free_context(&enc);
+        }
+        throw last!;
+    }
+
     /// <summary>
     /// Writes <paramref name="target"/> (via a .part file, so a half file never appears). When the result is over
-    /// <paramref name="maxBytes"/>, the video bitrate is lowered by the measured overshoot and the pass runs again.
+    /// <paramref name="maxBytes"/>, it is written once more by <see cref="SizeRetry"/>'s rule (a strict buffer, never a third time).
     /// </summary>
     public static ShareResult Transcode(string source, string target, SharePlan plan, long maxBytes, IProgress<double>? progress,
         CancellationToken ct, string[]? encoders = null, bool gpuDecode = true)
@@ -97,7 +230,7 @@ public static unsafe class ClipTranscoder
                         PassStats stats;
                         try
                         {
-                            stats = Pass.Run(source, temp, plan with { VideoBitrate = bitrate }, encoder, hardwareDecode, progress, ct);
+                            stats = Pass.Run(source, temp, plan with { VideoBitrate = bitrate }, encoder, hardwareDecode, progress, ct, strict: attempt > 0);
                         }
                         catch (HardwareDecodeFailedException) when (hardwareDecode)
                         {
@@ -110,13 +243,9 @@ public static unsafe class ClipTranscoder
                         {
                             string final = Place(temp, target);
                             progress?.Report(1);
-                            return new ShareResult(final, size, encoder);
+                            return new ShareResult(final, size, encoder, attempt + 1);
                         }
-                        long videoBudget = maxBytes - (size - stats.VideoBytes);
-                        double scale = 0.95 * videoBudget / Math.Max(1, stats.VideoBytes);
-                        bitrate = (long)(bitrate * Math.Min(scale, 0.9));
-                        if (attempt >= MaxSizeRetries || videoBudget <= 0 || bitrate < 50_000)
-                            throw new ShareException($"The clip does not fit in {maxBytes / 1_000_000.0:0.#} MB, even at a low quality. Choose a shorter length.");
+                        bitrate = SizeRetry(encoder, bitrate, size, stats.VideoBytes, maxBytes, attempt, plan.Duration);
                     }
                 }
                 catch (EncoderFailedException e)
@@ -124,12 +253,55 @@ public static unsafe class ClipTranscoder
                     failures.Add($"{encoder}: {e.Message}");
                 }
             }
-            throw new ShareException("No H.264 encoder could be started. " + string.Join("; ", failures));
+            throw new ShareException("No H.264 encoder could be started. " + string.Join("; ", failures), "share.err.encoder");
         }
         finally
         {
             TryDelete(temp);
         }
+    }
+
+    /// <summary>A share copy's H.264 options at its bitrate (the editor's size target writes with them too).</summary>
+    internal static (string, string)[] ShareEncoderOptions(string name) => name switch
+    {
+        "h264_nvenc" => [("preset", "p6"), ("tune", "hq"), ("rc", "vbr"), ("multipass", "qres"), ("spatial-aq", "1"),
+            ("rc-lookahead", "20"), ("profile", "high")],
+        "h264_amf" => [("usage", "transcoding"), ("quality", "quality"), ("rc", "vbr_peak"), ("profile", "high")],
+        "h264_mf" => [("hw_encoding", "1"), ("rate_control", "pc_vbr")],
+        "libx264" => [("preset", "faster"), ("profile", "high")],
+        // An edit written at a rate the user picked, in the page's own format (EditExporter).
+        "hevc_nvenc" or "av1_nvenc" => [("preset", "p6"), ("tune", "hq"), ("rc", "vbr"), ("multipass", "qres"), ("spatial-aq", "1"), ("rc-lookahead", "20")],
+        "hevc_amf" or "av1_amf" => [("usage", "transcoding"), ("quality", "quality"), ("rc", "vbr_peak")],
+        "hevc_mf" or "av1_mf" => [("hw_encoding", "1"), ("rate_control", "pc_vbr")],
+        _ => [],
+    };
+
+    /// <summary>
+    /// The peak rate and buffer a file written to a size gets: the first pass a loose 1.5x peak over 2 s; a retry
+    /// (<paramref name="strict"/>) one second at the bitrate itself, so it cannot overshoot again.
+    /// </summary>
+    internal static (long MaxRate, int Buffer) SizeVbv(long bitrate, bool strict) =>
+        strict ? (bitrate, (int)Math.Min(int.MaxValue, bitrate)) : (bitrate * 3 / 2, (int)Math.Min(int.MaxValue, bitrate * 2));
+
+    /// <summary>
+    /// The one rule for a file over its size (the editor's size target and every share conversion):
+    /// written once more at the bitrate the overshoot measured, with <see cref="SizeVbv"/>'s strict buffer, never a third
+    /// time. Media Foundation does not hold to a buffer, so it gets up to three more tries.
+    /// </summary>
+    /// <param name="attempt">The pass just written, from 0.</param>
+    /// <returns>The next pass's bitrate.</returns>
+    /// <exception cref="ShareException">No pass is left, or the size leaves no room for the picture.</exception>
+    /// <param name="seconds">The part's length, when known: an encoder that stayed under its asked bitrate (a calm picture)
+    /// is then given the budget's own rate, not a cut of the rate it did not use.</param>
+    internal static long SizeRetry(string encoder, long bitrate, long bytes, long videoBytes, long maxBytes, int attempt, double seconds = 0)
+    {
+        long videoBudget = maxBytes - (bytes - videoBytes);
+        long next = (long)(bitrate * Math.Min(0.95 * videoBudget / Math.Max(1, videoBytes), 0.9));
+        if (seconds > 0)
+            next = Math.Min(next, (long)(0.95 * videoBudget * 8 / (seconds + 1))); // + the strict buffer's second, which a pass may also fill
+        if (attempt >= (encoder == "h264_mf" ? 3 : 1) || videoBudget <= 0 || next < 50_000)
+            throw new ShareException($"The clip does not fit in {maxBytes / 1_000_000.0:0.#} MB, even at a low quality. Choose a shorter length.", "share.err.tooLong");
+        return next;
     }
 
     /// <summary>
@@ -208,6 +380,48 @@ public static unsafe class ClipTranscoder
         return fps > 0 && double.IsFinite(fps) ? fps : ffmpeg.av_q2d(v->r_frame_rate);
     }
 
+    /// <summary>
+    /// The clip's time 0 in microseconds: its first picture, as the player and the editor count it. An imported file's
+    /// sound can start before its pictures, or both well past 0; an edit's times are from this point.
+    /// </summary>
+    internal static long VideoOrigin(AVStream* video) =>
+        video->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : ffmpeg.av_rescale_q(video->start_time, video->time_base, Microseconds);
+
+    /// <summary>A stream of <paramref name="output"/> copied as it is from <paramref name="from"/> (with its track name when <paramref name="named"/>); its index.</summary>
+    internal static int CopyStream(AVFormatContext* output, AVStream* from, bool named)
+    {
+        AVStream* to = ffmpeg.avformat_new_stream(output, null);
+        Check(ffmpeg.avcodec_parameters_copy(to->codecpar, from->codecpar), "Preparing the file");
+        to->codecpar->codec_tag = to->codecpar->codec_id == AVCodecID.AV_CODEC_ID_HEVC ? Hvc1Tag : 0;
+        to->time_base = from->time_base;
+        if (named)
+            ffmpeg.av_dict_copy(&to->metadata, from->metadata, 0);
+        return to->index;
+    }
+
+    /// <summary>The MP4 at <paramref name="path"/> opened for <paramref name="output"/> and its header written, laid out by <paramref name="movflags"/>.</summary>
+    internal static void WriteHeader(AVFormatContext* output, string path, string movflags)
+    {
+        Check(ffmpeg.avio_open(&output->pb, path, ffmpeg.AVIO_FLAG_WRITE), "Creating the file");
+        AVDictionary* options = null;
+        ffmpeg.av_dict_set(&options, "movflags", movflags, 0);
+        try
+        {
+            Check(ffmpeg.avformat_write_header(output, &options), "Writing the file");
+        }
+        finally
+        {
+            ffmpeg.av_dict_free(&options);
+        }
+    }
+
+    /// <summary>The next packet; false at the file's end. A read that fails throws: a copy cut short would look whole.</summary>
+    internal static bool Next(AVFormatContext* input, AVPacket* packet)
+    {
+        int read = ffmpeg.av_read_frame(input, packet);
+        return read != ffmpeg.AVERROR_EOF && Check(read, "Reading the clip") >= 0;
+    }
+
     internal static int Check(int result, string what)
     {
         if (result < 0)
@@ -236,13 +450,13 @@ public static unsafe class ClipTranscoder
         public Input(string path)
         {
             if (!File.Exists(path))
-                throw new ShareException($"The clip was not found: {path}");
+                throw new ShareException($"The clip was not found: {path}", "share.err.gone");
             AVFormatContext* format = null;
-            Check(ffmpeg.avformat_open_input(&format, path, null, null), "Opening the clip");
+            Check(OpenInput(&format, path), "Opening the clip");
             _format = format;
             try
             {
-                Check(ffmpeg.avformat_find_stream_info(format, null), "Reading the clip");
+                Check(ReadStreams(format), "Reading the clip");
                 for (int i = 0; i < format->nb_streams; i++)
                 {
                     AVStream* s = format->streams[i];
@@ -258,7 +472,7 @@ public static unsafe class ClipTranscoder
                     }
                 }
                 if (Video == null)
-                    throw new ShareException("The clip has no video.");
+                    throw new ShareException("The clip has no video.", "share.err.clip");
             }
             catch
             {
@@ -309,6 +523,9 @@ public static unsafe class ClipTranscoder
         long _videoBytes, _audioBytes, _framesOut, _framesDecoded;
         int _lastPercent = -1;
 
+        /// <summary>The clip is HDR10: its copy is made SDR.</summary>
+        bool Hdr => HdrVideo.IsPq(_input.Video->codecpar->color_trc);
+
         Pass(string source, SharePlan plan)
         {
             _plan = plan;
@@ -317,11 +534,11 @@ public static unsafe class ClipTranscoder
         }
 
         public static PassStats Run(string source, string temp, SharePlan plan, string encoder, bool hardwareDecode,
-            IProgress<double>? progress, CancellationToken ct)
+            IProgress<double>? progress, CancellationToken ct, bool strict)
         {
             using var pass = new Pass(source, plan);
             pass.OpenDecoder(hardwareDecode);
-            pass.OpenEncoder(encoder);
+            pass.OpenEncoder(encoder, strict);
             pass.OpenOutput(temp);
             pass.Convert(progress, ct);
             return new PassStats(pass._videoBytes, pass._audioBytes);
@@ -338,8 +555,7 @@ public static unsafe class ClipTranscoder
             _packet = ffmpeg.av_packet_alloc();
 
             // One time origin for both streams keeps them in sync after the cut.
-            long origin = _input.Format->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : _input.Format->start_time;
-            long startUs = origin + (long)(_plan.Start * 1_000_000);
+            long startUs = VideoOrigin(v) + (long)(_plan.Start * 1_000_000);
             long endUs = startUs + (long)(_plan.Duration * 1_000_000);
             _videoStart = ffmpeg.av_rescale_q(startUs, Microseconds, v->time_base);
             _videoEnd = ffmpeg.av_rescale_q(endUs, Microseconds, v->time_base);
@@ -363,20 +579,11 @@ public static unsafe class ClipTranscoder
             return Check(result, "Decoding the video");
         }
 
-        void OpenEncoder(string name)
+        void OpenEncoder(string name, bool strict)
         {
-            AVCodec* codec = ffmpeg.avcodec_find_encoder_by_name(name);
-            Exception? last = null;
-            // NVENC on the decoder's own D3D11 device: no second (CUDA) context for this conversion (about a quarter of a
-            // gigabyte less), the same encoder and settings, the same file. Without it (or if it will not open) as before.
-            bool[] onDevice = UseDecoderDevice && _device != null && name.EndsWith("_nvenc", StringComparison.Ordinal) ? [true, false] : [false];
-            // Tuned options first; plain defaults if an older GPU or driver rejects them.
-            foreach (bool shared in onDevice)
-            foreach (bool tuned in new[] { true, false })
+            var (range, space, primaries, trc) = (_decoder->color_range, _decoder->colorspace, _decoder->color_primaries, _decoder->color_trc);
+            _encoder = OpenVideoEncoder(name, _device, enc =>
             {
-                AVCodecContext* enc = ffmpeg.avcodec_alloc_context3(codec);
-                if (shared)
-                    enc->hw_device_ctx = ffmpeg.av_buffer_ref(_device);
                 enc->width = _plan.Width;
                 enc->height = _plan.Height;
                 enc->pix_fmt = AVPixelFormat.AV_PIX_FMT_NV12;
@@ -384,43 +591,13 @@ public static unsafe class ClipTranscoder
                 enc->framerate = _rate;
                 enc->time_base = new AVRational { num = _rate.den, den = _rate.num };
                 enc->bit_rate = _plan.VideoBitrate;
-                enc->rc_max_rate = _plan.VideoBitrate * 3 / 2;
-                enc->rc_buffer_size = (int)Math.Min(int.MaxValue, _plan.VideoBitrate * 2);
+                (enc->rc_max_rate, enc->rc_buffer_size) = SizeVbv(_plan.VideoBitrate, strict);
                 enc->gop_size = Math.Max(1, (int)Math.Round(_plan.Fps * 2));
-                enc->color_range = _decoder->color_range;
-                enc->colorspace = _decoder->colorspace;
-                enc->color_primaries = _decoder->color_primaries;
-                enc->color_trc = _decoder->color_trc;
-                enc->flags |= ffmpeg.AV_CODEC_FLAG_GLOBAL_HEADER; // MP4 keeps SPS/PPS in the header
-
-                AVDictionary* options = null;
-                if (tuned)
-                {
-                    foreach (var (key, value) in EncoderOptions(name))
-                        ffmpeg.av_dict_set(&options, key, value, 0);
-                }
-                int result = ffmpeg.avcodec_open2(enc, codec, &options);
-                ffmpeg.av_dict_free(&options);
-                if (result >= 0)
-                {
-                    _encoder = enc;
-                    return;
-                }
-                last = new EncoderFailedException(ErrorText(result));
-                ffmpeg.avcodec_free_context(&enc);
-            }
-            throw last!;
+                (enc->color_range, enc->colorspace, enc->color_primaries, enc->color_trc) = (range, space, primaries, trc);
+                if (Hdr)
+                    HdrVideo.TagSdr(enc); // the copy is SDR (OpenFilter)
+            }, ShareEncoderOptions(name));
         }
-
-        static (string, string)[] EncoderOptions(string name) => name switch
-        {
-            "h264_nvenc" => [("preset", "p6"), ("tune", "hq"), ("rc", "vbr"), ("multipass", "qres"), ("spatial-aq", "1"),
-                ("rc-lookahead", "20"), ("profile", "high")],
-            "h264_amf" => [("usage", "transcoding"), ("quality", "quality"), ("rc", "vbr_peak"), ("profile", "high")],
-            "h264_mf" => [("hw_encoding", "1"), ("rate_control", "pc_vbr")],
-            "libx264" => [("preset", "faster"), ("profile", "high")],
-            _ => [],
-        };
 
         void OpenOutput(string path)
         {
@@ -465,7 +642,7 @@ public static unsafe class ClipTranscoder
             _soundDecoder = SoundCodecs.OpenDecoder(a);
             _soundEncoder = SoundCodecs.OpenAac(_plan.AudioBitrate);
             _soundGraph = ffmpeg.avfilter_graph_alloc();
-            FilterChain.Build(_soundGraph, sound: true, SoundCodecs.BufferArgs(_soundDecoder, a->time_base), SoundCodecs.AacFormat,
+            FilterChain.Build(_soundGraph, sound: true, SoundCodecs.BufferArgs(_soundDecoder, a->time_base), SoundCodecs.LimitedAac,
                 "Sound filters", out _soundSource, out _soundSink);
             ffmpeg.av_buffersink_set_frame_size(_soundSink, (uint)_soundEncoder->frame_size);
             _sound = ffmpeg.av_frame_alloc();
@@ -576,7 +753,10 @@ public static unsafe class ClipTranscoder
                 chain.Add($"crop={c.Width}:{c.Height}:{c.X}:{c.Y}:exact=1");
             // Enlarging (a 4K copy) uses Lanczos, which keeps edges sharper than bicubic; shrinking stays bicubic.
             int sourceWidth = _plan.Crop?.Width ?? first->width;
-            chain.Add($"scale={_plan.Width}:{_plan.Height}:flags={(_plan.Width > sourceWidth ? "lanczos" : "bicubic")}");
+            chain.Add(_plan.Background ? SharePlanner.BackgroundGraph(_plan.Width, _plan.Height)
+                : $"scale={_plan.Width}:{_plan.Height}:flags={(_plan.Width > sourceWidth ? "lanczos" : "bicubic")}");
+            if (Hdr)
+                chain.Add(HdrVideo.SdrFilter); // an HDR clip's copy in SDR: uploads never look washed out
             chain.Add("format=nv12");
             chain.Add("setsar=1");
 

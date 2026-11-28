@@ -29,22 +29,18 @@ public static partial class SelfTest
     }
 
     /// <summary>
-    /// Games with "fall back to the screen" and the test "game" (ffplay parked off-screen by tools/test-game-layer.ps1):
-    /// with no game the screen is copied; the game hooked, it is not; the game closed, it is again (<see cref="HookedGame"/>).
-    /// An off-screen window is never fullscreen, so the game capture is pointed at it; the rest is the engine's own
-    /// once-a-second look and libobs's signal.
+    /// Games and screen with the test "game" (ffplay parked off-screen by tools/check-all.ps1): with no game the
+    /// screen is copied; the game hooked, it is not; the game closed, it is again (<see cref="HookedGame"/>). An off-screen
+    /// window is never fullscreen, so the game capture is pointed at it; the rest is the engine's own once-a-second look
+    /// and libobs's signal. <paramref name="compare"/>: --compare-copy's seconds, the game's picture showing.
     /// </summary>
-    static int GamesGameScene(CapturePipeline pipeline, string folder, TextWriter output, string? window)
+    static int GamesGameScene(CapturePipeline pipeline, string folder, TextWriter output, string window, int compare)
     {
-        if (window == null)
-        {
-            output.WriteLine("scene: FAIL a game window is needed");
-            return 2;
-        }
         Thread.Sleep(1000);
         double? screenLit = ScreenLit(pipeline);
         bool copiedAlone = pipeline.ScreenCopied;
-        pipeline.TargetGameForTest(window);
+        using var helpers = new HelperCount();
+        pipeline.TargetGameForTest(window, GamePid(window));
         bool hooked = false;
         for (int i = 0; i < 20 && !hooked; i++)
         {
@@ -52,10 +48,13 @@ public static partial class SelfTest
             pipeline.WatchGame(); // the engine's once-a-second look
             hooked = pipeline.GameHooked;
         }
+        if (hooked && compare > 0)
+            CompareCopy(pipeline, () => pipeline.WatchGame(), () => pipeline.ScreenCopied, compare, output);
         int colours = CanvasColours(pipeline, folder);
-        output.WriteLine($"scene games-game: the screen copied with no game {copiedAlone}, the game hooked {hooked}, {colours} colours");
+        output.WriteLine($"scene screen-game: the screen copied with no game {copiedAlone}, the game hooked {hooked}, {colours} colours, {helpers.Started} helper(s)");
         string? why = !copiedAlone ? "no game: the screen it falls back to is not copied"
             : !hooked ? "the game was never hooked"
+            : helpers.Started != 1 ? $"{helpers.Started} helpers for a game that takes the hook"
             : colours <= 1 ? "the canvas is black"
             : HookedGame(pipeline, folder, output, window, screenLit);
         pipeline.WatchGame();
@@ -64,12 +63,145 @@ public static partial class SelfTest
         return why == null ? 0 : 1;
     }
 
+    /// <summary>Counts Kairos's inject helpers while it lives, as they come and go (a helper lives 4 s).</summary>
+    sealed class HelperCount : IDisposable
+    {
+        readonly HashSet<uint> _seen = [];
+        readonly CancellationTokenSource _stop = new();
+        readonly Task _watch;
+
+        public HelperCount() => _watch = Task.Run(async () =>
+        {
+            while (!_stop.IsCancellationRequested)
+            {
+                var now = ProcessList.All().Where(p => p.Name.StartsWith("inject-helper", StringComparison.OrdinalIgnoreCase)).ToList();
+                lock (_seen)
+                {
+                    MostAtOnce = Math.Max(MostAtOnce, now.Count);
+                    _seen.UnionWith(now.Select(p => p.Pid));
+                }
+                await Task.Delay(50);
+            }
+        });
+
+        public int MostAtOnce { get; private set; }
+
+        public int Started
+        {
+            get
+            {
+                lock (_seen)
+                    return _seen.Count;
+            }
+        }
+
+        public void Dispose()
+        {
+            _stop.Cancel();
+            _watch.Wait();
+            _stop.Dispose();
+        }
+    }
+
     /// <summary>
-    /// Games with "show the screen when no game runs" off, and a game in front Kairos cannot hook (Apex, guarded by its
-    /// anti-cheat): it recorded black (no hook, no screen). The screen is copied under it while it is in front, and let
-    /// go once it is left (with no game nothing is copied, as the user chose).
+    /// Games and screen with a game in front that refuses the hook (League of Legends on a user's PC, Roblox; here a window that never
+    /// reads its messages, from tools/check-all.ps1): libobs started a helper every 2 s for as long as it ran. Now three
+    /// helpers at most, one at a time, then the game capture lets it go and the screen records it. The second helper is
+    /// ended as a hung one would be. <paramref name="tries"/>: the helpers it gets (<see cref="GameDetect.HookTries"/>),
+    /// one when it is not known as a game.
     /// </summary>
-    static int GamesUnhookableScene(CapturePipeline pipeline, string folder, TextWriter output)
+    static int GamesRefusedScene(CapturePipeline pipeline, string folder, TextWriter output, string? window, int tries)
+    {
+        // Its window there: a test game that did not start (ended at once) would leave this process as "the game", and pass on nothing
+        if (window == null || GamePid(window) == (uint)Environment.ProcessId)
+        {
+            output.WriteLine("scene: FAIL a game window is needed (the test game's is not there)");
+            return 2;
+        }
+        var game = new FullscreenApp(window, GamePid(window), WindowTarget.ExeName(window) ?? "", pipeline.CaptureDevice ?? "");
+        using var helpers = new HelperCount();
+        bool seenByKairos = false;
+        int ended = 0;
+        for (int i = 0; i < 70; i++)
+        {
+            pipeline.WatchGame(game); // the engine's once-a-second look
+            Thread.Sleep(1000);
+            bool running = GameHook.HelperRunning();
+            seenByKairos |= running;
+            if (running && helpers.Started == 2 && ended == 0)
+                ended = GameHook.EndHelpers();
+        }
+        bool letGo = pipeline.GameTargetNow.Length == 0;
+        Thread.Sleep(1500);
+        int colours = CanvasColours(pipeline, folder);
+        output.WriteLine($"scene games-refused: {helpers.Started} helper(s) in 70 s, {helpers.MostAtOnce} at once, seen {seenByKairos}, ended {ended}, " +
+                         $"let go {letGo}, the screen copied {pipeline.ScreenCopied}, {colours} colours");
+        string? why = helpers.Started == 0 ? "no helper was started (it cannot refuse)"
+            : helpers.Started > tries ? $"{helpers.Started} helpers for one game (at most {tries})"
+            : helpers.MostAtOnce > 1 ? $"{helpers.MostAtOnce} helpers at once"
+            : !seenByKairos ? "Kairos does not see its own helpers"
+            : tries > 1 && ended != 1 ? "a helper could not be ended"
+            : pipeline.GameHooked ? "it took the hook: not a game that refuses"
+            : !letGo ? "the game capture still has the game"
+            : !pipeline.ScreenCopied ? "the screen does not record it"
+            : colours <= 1 ? "the canvas is black" : null;
+        output.WriteLine(why == null ? "scene ok" : $"scene: FAIL {why}");
+        return why == null ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Under Windows HDR (said by the test) a game's 10-bit picture goes to the screen copy, and an 8-bit one stays with
+    /// its hook (both from tools/check-all.ps1).
+    /// </summary>
+    /// <param name="realHdr">Windows's own answer for the screen (the PC's HDR turned on by hand), not the test's.</param>
+    static int ScreenHdrScene(CapturePipeline pipeline, TextWriter output, string? window, bool tenBit, bool realHdr = false)
+    {
+        // Its window there: a test game that did not start (ended at once) would leave this process as "the game", and pass on nothing
+        if (window == null || GamePid(window) == (uint)Environment.ProcessId)
+        {
+            output.WriteLine("scene: FAIL a game window is needed (the test game's is not there)");
+            return 2;
+        }
+        pipeline.HdrForTest = realHdr ? null : true;
+        var game = new FullscreenApp(window, GamePid(window), WindowTarget.ExeName(window) ?? "", pipeline.CaptureDevice ?? Displays.For(null)?.Device ?? "");
+        bool hookedOnce = false;
+        for (int i = 0; i < 25; i++)
+        {
+            pipeline.WatchGame(game);
+            Thread.Sleep(1000);
+            hookedOnce |= pipeline.GameHooked;
+        }
+        bool shown = pipeline.GameHooked, copied = pipeline.ScreenCopied;
+        output.WriteLine($"scene screen-hdr: hooked at a look {hookedOnce}, the layer shows {shown}, the screen copied {copied}");
+        string? why = tenBit
+            ? shown ? "a 10-bit picture under HDR stays with the hook" : !copied ? "the screen does not record it" : null
+            : !shown ? "an 8-bit picture under HDR left its hook" : null;
+        if (why == null && !tenBit)
+        {
+            // A hook silent past the limit is let go and taken again, with no new helper (a user's Overwatch kept a frozen picture).
+            ObsLog.HookSilentSince = DateTime.UtcNow.AddSeconds(-11);
+            bool wentAway = false, back = false;
+            for (int i = 0; i < 15 && !(wentAway && back); i++)
+            {
+                pipeline.WatchGame(game);
+                Thread.Sleep(1000);
+                bool now = pipeline.GameHooked;
+                wentAway |= !now;
+                back |= wentAway && now;
+            }
+            output.WriteLine($"scene silent hook: let go {wentAway}, taken again {back}");
+            why = !wentAway ? "a silent hook was not let go" : !back ? "a silent hook was not taken again" : null;
+        }
+        output.WriteLine(why == null ? "scene ok" : $"scene: FAIL {why}");
+        return why == null ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Games and screen with a game in front Kairos cannot hook (Apex, guarded by its anti-cheat): Games mode with the screen
+    /// off recorded it black (no hook, no screen). The screen is copied under it and the game capture never tries it; with
+    /// no game the screen is copied too ("Only record while gaming" makes the engine's replay wait, never the scene black).
+    /// </summary>
+    static int UnhookableScene(CapturePipeline pipeline, string folder, TextWriter output)
     {
         pipeline.NoHookForTest = true;
         var game = new FullscreenApp("Protected test game:none:protected-test.exe", (uint)Environment.ProcessId, "protected-test",
@@ -81,30 +213,31 @@ public static partial class SelfTest
         pipeline.WatchGame(game);
         Thread.Sleep(1500);
         bool under = pipeline.ScreenCopied;
-        string modeUnder = pipeline.GameCaptureModeNow;
+        string targetUnder = pipeline.GameTargetNow;
         int colours = CanvasColours(pipeline, folder);
         pipeline.WatchGame();
         Thread.Sleep(1500);
         bool after = pipeline.ScreenCopied;
-        string modeAfter = pipeline.GameCaptureModeNow;
-        output.WriteLine($"scene games-unhookable: the screen copied with no game {alone}, under the game {under} ({colours} colours), after it {after}; " +
-                         $"game capture {modeUnder} then {modeAfter}");
-        string? why = alone ? "the screen is copied with no game, which the user turned off"
+        string targetAfter = pipeline.GameTargetNow;
+        output.WriteLine($"scene screen-unhookable: the screen copied with no game {alone}, under the game {under} ({colours} colours), after it {after}; " +
+                         $"game capture on \"{targetUnder}\" then \"{targetAfter}\"");
+        string? why = !alone ? "no game: the screen is not copied (black)"
             : !under ? "the game Kairos cannot hook is not recorded from the screen (black)"
             : colours <= 1 ? "the canvas is black"
-            : after ? "the screen is still copied after the game was left"
-            : modeUnder != "window" ? "the game capture still tries to open the game it cannot open"
-            : modeAfter != "any_fullscreen" ? "the game capture does not look for games again after it" : null;
+            : !after ? "the screen is not copied after the game was left"
+            : targetUnder.Length > 0 || targetAfter.Length > 0 ? "the game capture tries to open the game it cannot open" : null;
         output.WriteLine(why == null ? "scene ok" : $"scene: FAIL {why}");
         return why == null ? 0 : 1;
     }
 
     /// <summary>
-    /// One app with the test game as the chosen app (tools/test-game-layer.ps1 -Scene apps-game): the window capture shows
+    /// One app with the test game as the chosen app (tools/check-all.ps1): the window capture shows
     /// it; with the game fullscreen in front (as the engine's look would see it) the game layer hooks it and the window
     /// is not copied under it; leaving the game (an alt-tab, recorded) shows no black frame, and a look later the window
     /// is copied again with the layer gone. Back in the game, its hook lost while it stays open (a new resolution): the
-    /// "unhooked" signal alone brings the window back, black only while Windows starts its capture.
+    /// "unhooked" signal alone brings the window back, black only while Windows starts its capture. A sure game (the
+    /// test game marked as one, <see cref="GameDetect.ForTest"/>) is hooked in its window once in front, and stays hooked
+    /// when it is left.
     /// </summary>
     static int AppsGameScene(CapturePipeline pipeline, string folder, TextWriter output, string? window, int compare)
     {
@@ -114,39 +247,47 @@ public static partial class SelfTest
             return 2;
         }
         var game = new FullscreenApp(window!, GamePid(window), exe, pipeline.CaptureDevice ?? "");
-        // The engine's once-a-second looks, the game fullscreen in front or another app, until the condition holds.
-        bool Look(FullscreenApp? front, Func<bool> until, int looks)
+        bool sureGame = GameDetect.Kind(exe, null) == AppKind.Game;
+        var inFront = sureGame ? null : game; // a sure game in its window, any other app full screen
+        // The engine's once-a-second looks, the game (full screen or not) or another app in front, until the condition holds.
+        bool Look(FullscreenApp? front, string frontExe, Func<bool> until, int looks)
         {
             for (int i = 0; i < looks; i++)
             {
-                pipeline.WatchWindow(front, front?.Exe ?? "explorer");
+                pipeline.WatchWindow(front, frontExe);
                 Thread.Sleep(1000);
                 if (until())
                     return true;
             }
             return false;
         }
-        Look(null, () => false, 3);
+        Look(null, "explorer", () => false, 3);
         bool copiedAlone = pipeline.WindowCopied, noticeAlone = pipeline.CaptureNotice == null;
-        bool hooked = Look(game, () => pipeline.GameLayerShown, 20);
+        bool hooked = Look(inFront, exe, () => pipeline.GameLayerShown, 20);
         if (hooked && compare > 0)
-            CompareCopy(pipeline, () => pipeline.WatchWindow(game, exe), () => pipeline.WindowCopied, compare, output);
+            CompareCopy(pipeline, () => pipeline.WatchWindow(inFront, exe), () => pipeline.WindowCopied, compare, output);
         Thread.Sleep(1500); // the window capture lets go on its next frame
         bool copiedUnder = pipeline.WindowCopied;
         int colours = CanvasColours(pipeline, folder);
-        output.WriteLine($"scene apps-game: the window copied alone {copiedAlone} (picture {noticeAlone}), the game layer shown {hooked}, " +
+        output.WriteLine($"scene apps-game: sure game {sureGame}, the window copied alone {copiedAlone} (picture {noticeAlone}), the game layer shown {hooked}, " +
                          $"the window copied under it {copiedUnder}, {colours} colours");
         string? why = !copiedAlone || !noticeAlone ? "the chosen window alone is not recorded"
             : !hooked ? "the game layer never hooked the game"
             : copiedUnder ? "the window is still copied under the game's picture"
             : colours <= 1 ? "the canvas is black"
             : null;
-        if (why == null)
+        if (why == null && sureGame)
+        {
+            bool stays = !Look(null, "explorer", () => !pipeline.GameLayerShown || pipeline.WindowCopied, 3);
+            output.WriteLine($"left the game: its hook still gives the picture {stays}");
+            why = stays ? null : "a sure game left: its window capture came back under its hook";
+        }
+        else if (why == null)
         {
             pipeline.SetBufferActive(true);
             var (lit, back) = RecordAround(pipeline, folder, "alt-tab", () => pipeline.WatchWindow(null, "explorer"), () => pipeline.WindowCopied);
             why = Judge("alt-tab", lit, back, maxBlack: 0, screenDark: false, output);
-            bool layerGone = Look(null, () => !pipeline.GameLayerShown, 3);
+            bool layerGone = Look(null, "explorer", () => !pipeline.GameLayerShown, 3);
             int after = CanvasColours(pipeline, folder);
             output.WriteLine($"left the game: the layer gone {layerGone}, the window copied {pipeline.WindowCopied}, {after} colours, notice {pipeline.CaptureNotice ?? "none"}");
             why ??= !layerGone ? "the game layer stayed after the game was left"
@@ -154,12 +295,13 @@ public static partial class SelfTest
         }
         if (why == null)
         {
-            bool backIn = Look(game, () => pipeline.GameLayerShown, 20);
+            bool backIn = Look(inFront, exe, () => pipeline.GameLayerShown, 20);
             Thread.Sleep(1500);
             if (!backIn || pipeline.WindowCopied)
                 why = "back in the game: the window is still copied under it";
             else
             {
+                pipeline.SetBufferActive(true);
                 var (lit, back) = RecordAround(pipeline, folder, "hook-lost", pipeline.DropGameLayerHookForTest, () => pipeline.WindowCopied);
                 why = Judge("hook lost", lit, back, maxBlack: WindowStartFrames, screenDark: false, output);
             }
@@ -202,7 +344,6 @@ public static partial class SelfTest
         }
         pipeline.KeepCaptureUnder = false;
         look();
-        pipeline.SetBufferActive(false);
     }
 
     /// <summary>The screen's lit share before any game (<see cref="ScreenCheck.LitShare"/>): a dark one cannot show a black frame.</summary>
@@ -214,14 +355,11 @@ public static partial class SelfTest
 
     /// <summary>
     /// A hooked test game whose picture shows: the screen under it must not be copied (libobs lets its duplication go).
-    /// Then, each while recording: with <paramref name="altTab"/> (Screen) the user leaves the game, which goes on running:
-    /// the screen must come back with no black frame (the layer leaves once the screen gives a picture), and is back in
-    /// the game after; then the game closes: libobs's "unhooked" signal alone (no once-a-second look runs) must bring the
+    /// Then, while recording, the game closes: libobs's "unhooked" signal alone (no once-a-second look runs) must bring the
     /// screen back, black only while the screen copy starts: one frame, a few when starting it holds libobs's graphics
     /// thread (the game's picture is gone at once; OBS's game capture stays black). Null when all hold, else why not.
     /// </summary>
-    static string? HookedGame(CapturePipeline pipeline, string folder, TextWriter output, string window, double? screenLit,
-        (Action Leave, Func<bool> BackIn)? altTab = null)
+    static string? HookedGame(CapturePipeline pipeline, string folder, TextWriter output, string window, double? screenLit)
     {
         Thread.Sleep(1500); // the screen capture lets its duplication go on its next frame
         bool copiedUnder = pipeline.ScreenCopied;
@@ -233,17 +371,6 @@ public static partial class SelfTest
         bool screenDark = screenLit is not { } seen || seen < 0.05;
         if (screenDark)
             output.WriteLine($"the screen alone is dark ({screenLit:P1}): a black frame cannot be told from it");
-        if (altTab is var (leave, backIn))
-        {
-            var (lit, back) = RecordAround(pipeline, folder, "alt-tab", leave, () => pipeline.ScreenCopied);
-            if (Judge("alt-tab", lit, back, maxBlack: 0, screenDark, output) is { } why)
-                return why;
-            if (!backIn())
-                return "the game layer did not show the game again";
-            Thread.Sleep(1500);
-            if (pipeline.ScreenCopied)
-                return "back in the game: the screen is still copied";
-        }
         IntPtr game = FindWindowW(WindowTarget.ClassName(window), WindowTarget.Title(window));
         if (game == IntPtr.Zero)
             return "the game window is not found";

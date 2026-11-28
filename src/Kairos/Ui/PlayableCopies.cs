@@ -17,8 +17,11 @@ public sealed class PlayableCopies(IShareHost host)
     /// </summary>
     public string? FileFor(string clip)
     {
+        // Kept online only: dragged as it is; Windows fetches it for the app it lands in, and reading it here would hold the window.
+        if (!host.IsLocal(clip))
+            return clip;
         var info = Info(clip);
-        if (SharePlanner.PlaysEverywhere(info.VideoCodec))
+        if (SharePlanner.PlaysEverywhere(info.VideoCodec, info.Hdr))
             return clip;
         string target = Target(clip, info);
         return File.Exists(target) && File.GetLastWriteTimeUtc(target) >= File.GetLastWriteTimeUtc(clip) ? target : null;

@@ -1,4 +1,6 @@
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 
 namespace Kairos.Engine.Captions;
@@ -7,8 +9,9 @@ namespace Kairos.Engine.Captions;
 static class VerifiedDownload
 {
     /// <summary>
-    /// Fetches <paramref name="source"/> (an https address, or a local file for testing) into <paramref name="part"/>;
-    /// throws <see cref="IOException"/> when it is not exactly the expected file. The caller removes the part file.
+    /// Fetches <paramref name="source"/> (an https address, or a local file for testing) into <paramref name="part"/>, carrying
+    /// on from what an earlier try left there; throws <see cref="IOException"/> when it is not exactly the expected file. A
+    /// part cut short stays for the next try; a damaged one is deleted, so the next try starts again.
     /// </summary>
     /// <param name="name">What it is, for the error ("captions model").</param>
     public static async Task To(string part, string source, long bytes, string sha256, string name, IProgress<double>? progress,
@@ -16,27 +19,56 @@ static class VerifiedDownload
     {
         if (App.SideEffects.Held($"download {name}"))
             throw new IOException($"The {name} download was held (walk check).");
-        await using (var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true))
+        await using (var output = new FileStream(part, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true))
         {
-            if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+            long have = output.Length;
+            if (have > bytes)
             {
-                using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-                using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
-                await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                await Copy(input, output, bytes, progress, ct).ConfigureAwait(false);
+                output.SetLength(0); // longer than the file: not a part of it
+                have = 0;
             }
-            else
+            output.Position = have;
+            if (have < bytes)
             {
-                await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, useAsync: true);
-                await Copy(input, output, bytes, progress, ct).ConfigureAwait(false);
+                if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+                {
+                    using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+                    using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                    if (have > 0)
+                        request.Headers.Range = new RangeHeaderValue(have, null);
+                    using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                    response.EnsureSuccessStatusCode();
+                    if (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != have)
+                    {
+                        // The whole file again (a server that does not carry on): written over from the start.
+                        output.SetLength(0);
+                        output.Position = have = 0;
+                    }
+                    await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                    await Copy(input, output, have, bytes, progress, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, useAsync: true);
+                    input.Position = have;
+                    await Copy(input, output, have, bytes, progress, ct).ConfigureAwait(false);
+                }
             }
         }
-        if (new FileInfo(part).Length != bytes)
+        long length = new FileInfo(part).Length;
+        if (length < bytes)
             throw new IOException($"The {name} did not download completely.");
-        await using var check = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, useAsync: true);
-        if (Convert.ToHexStringLower(await SHA256.HashDataAsync(check, ct).ConfigureAwait(false)) != sha256)
+        bool whole = length == bytes;
+        if (whole)
+        {
+            await using var check = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, useAsync: true);
+            whole = Convert.ToHexStringLower(await SHA256.HashDataAsync(check, ct).ConfigureAwait(false)) == sha256;
+        }
+        if (!whole)
+        {
+            File.Delete(part);
             throw new IOException($"The downloaded {name} is damaged.");
+        }
     }
 
     /// <summary>Clears a leftover; one still in use (a download running in this window) is cleared next time.</summary>
@@ -51,13 +83,29 @@ static class VerifiedDownload
         }
     }
 
-    static async Task Copy(Stream input, Stream output, long bytes, IProgress<double>? progress, CancellationToken ct)
+    static readonly TimeSpan StallAfter = TimeSpan.FromMinutes(1);
+
+    /// <param name="done">What the part already holds (the progress starts there).</param>
+    static async Task Copy(Stream input, Stream output, long done, long bytes, IProgress<double>? progress, CancellationToken ct)
     {
         var buffer = new byte[1 << 20];
-        long done = 0;
         int read, percent = -1;
-        while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        // A connection gone quiet (Wi-Fi dropped with no reset) ends the try after a minute with nothing: the part stays
+        // for the next one, instead of a bar that never moves again
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        while (true)
         {
+            stall.CancelAfter(StallAfter);
+            try
+            {
+                read = await input.ReadAsync(buffer, stall.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new IOException("The download stopped (no data for a minute).");
+            }
+            if (read <= 0)
+                break;
             await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
             done += read;
             if (done > bytes)

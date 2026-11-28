@@ -11,6 +11,13 @@ public partial class PictureViewer : UserControl
 {
     readonly DispatcherTimer _copiedFor = new() { Interval = TimeSpan.FromSeconds(1.6) };
     ClipItem? _item;
+    /// <summary>Counts the pictures shown: one read after Next, Previous or a close is let go.</summary>
+    int _run;
+    /// <summary>The full picture being read (the file is open meanwhile): a delete waits for it.</summary>
+    Task? _load;
+
+    /// <summary>The full picture is shown, or there is none to read (the harness waits for it).</summary>
+    internal bool Ready { get; private set; }
 
     public PictureViewer()
     {
@@ -28,14 +35,26 @@ public partial class PictureViewer : UserControl
     public void Show(ClipItem item)
     {
         _item = item;
-        Picture.Source = PictureClipboard.TryLoad(item.Path); // gone or unreadable: the viewer still opens, with its buttons
-        Heading.Text = item.App;
+        // The card's picture at once; the full picture is read on another thread (a large screenshot held this one) and replaces it.
+        Picture.Source = item.Thumbnail;
+        Ready = false;
+        int run = ++_run;
+        string path = item.Path;
+        _load = Task.Run(() =>
+        {
+            var full = PictureClipboard.TryLoad(path); // gone or unreadable: the viewer still opens, with its buttons
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (run != _run)
+                    return;
+                if (full != null)
+                    Picture.Source = full;
+                Ready = true;
+            });
+        });
+        Heading.Text = item.TitleText;
         Meta.Text = item.Meta;
         ShowCopied(false);
-        // Each chevron points the way its button goes: in Arabic "next" sits on the left and points left.
-        bool rtl = FlowDirection == FlowDirection.RightToLeft;
-        PrevIcon.Text = rtl ? "" : "";
-        NextIcon.Text = rtl ? "" : "";
         PrevButton.IsEnabled = Neighbor?.Invoke(item, -1) != null;
         NextButton.IsEnabled = Neighbor?.Invoke(item, +1) != null;
         Visibility = Visibility.Visible;
@@ -44,6 +63,7 @@ public partial class PictureViewer : UserControl
 
     public void Hide()
     {
+        _run++; // a picture still being read is not shown
         _item = null;
         Picture.Source = null; // lets go of the picture (it may be deleted next)
         Visibility = Visibility.Collapsed;
@@ -53,7 +73,7 @@ public partial class PictureViewer : UserControl
     {
         _copiedFor.Stop();
         CopyLabel.Text = Text.Get(copied ? "viewer.copied" : "viewer.copy");
-        CopyIcon.Text = copied ? "" : "";
+        CopyIcon.Kind = copied ? "check" : "copy";
         if (copied)
             _copiedFor.Start();
     }
@@ -105,7 +125,12 @@ public partial class PictureViewer : UserControl
 
     void OnShow(object sender, RoutedEventArgs e) => Act(ShowRequested, close: false);
 
-    void OnDelete(object sender, RoutedEventArgs e) => Act(DeleteRequested, close: true);
+    void OnDelete(object sender, RoutedEventArgs e)
+    {
+        if (_load is { } load)
+            Task.WaitAny([load], Edit.VideoViewer.LetGoWithin); // read on its thread: the file is let go of first
+        Act(DeleteRequested, close: true);
+    }
 
     void OnEdit(object sender, RoutedEventArgs e) => Act(EditRequested, close: true);
 

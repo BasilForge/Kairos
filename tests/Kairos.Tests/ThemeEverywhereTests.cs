@@ -12,26 +12,6 @@ namespace Kairos.Tests;
 /// </summary>
 public static class ThemeEverywhereTests
 {
-    static void OnSta(Action test)
-    {
-        string? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                test();
-            }
-            catch (Exception e)
-            {
-                error = e.ToString();
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        Assert.True(error == null, error ?? "");
-    }
-
     static System.Windows.Media.Color Rgb(uint rgb) => System.Windows.Media.Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
     [Test]
@@ -58,31 +38,42 @@ public static class ThemeEverywhereTests
     [Test]
     public static void The_tray_menu_is_drawn_in_the_app_theme_not_white() => OnSta(() =>
     {
-        using var menu = TrayMenu.Create(rightToLeft: false);
-        menu.Items.Add("Save clip");
-        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        menu.Items.Add("Exit");
-        var size = menu.GetPreferredSize(System.Drawing.Size.Empty);
-        menu.Size = size;
-        using var bmp = new Bitmap(size.Width, size.Height);
-        menu.DrawToBitmap(bmp, new Rectangle(System.Drawing.Point.Empty, size));
-
-        var counts = new Dictionary<int, int>();
-        int light = 0, white = 0;
-        for (int x = 0; x < bmp.Width; x++)
-            for (int y = 0; y < bmp.Height; y++)
+        try
+        {
+            foreach (string id in new[] { "kairos", "custom" })
             {
-                var p = bmp.GetPixel(x, y);
-                counts[p.ToArgb() & 0xFFFFFF] = counts.GetValueOrDefault(p.ToArgb() & 0xFFFFFF) + 1;
-                if (p.R > 0xE0 && p.G > 0xD0)
-                    light++;
-                if (p.R > 0xF8 && p.G > 0xF8 && p.B > 0xF8)
-                    white++;
+                ThemeColors.Use(id == "kairos" ? ThemePalette.From(ThemePalette.KairosSeed) : ThemePalette.Discord(0x3366CC, null));
+                using var menu = TrayMenu.Create(rightToLeft: false);
+                menu.Items.Add("Save clip");
+                menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+                menu.Items.Add("Exit");
+                var size = menu.GetPreferredSize(System.Drawing.Size.Empty);
+                menu.Size = size;
+                using var bmp = new Bitmap(size.Width, size.Height);
+                menu.DrawToBitmap(bmp, new Rectangle(System.Drawing.Point.Empty, size));
+
+                var counts = new Dictionary<int, int>();
+                int light = 0, white = 0;
+                for (int x = 0; x < bmp.Width; x++)
+                    for (int y = 0; y < bmp.Height; y++)
+                    {
+                        var p = bmp.GetPixel(x, y);
+                        counts[p.ToArgb() & 0xFFFFFF] = counts.GetValueOrDefault(p.ToArgb() & 0xFFFFFF) + 1;
+                        if (p.R > 0xC0 && p.G > 0xC0) // Mocha's text is #CDD6F4
+                            light++;
+                        if (p.R > 0xF8 && p.G > 0xF8 && p.B > 0xF8)
+                            white++;
+                    }
+                int background = counts.MaxBy(c => c.Value).Key;
+                Assert.Equal(ThemeColors.Background, (uint)background, $"{id}: the menu's fill is the window's colour, not #{background:X6}");
+                Assert.True(light > 20, $"{id}: with light text on it");
+                Assert.True(white < light / 4, $"{id}: nothing white-on-white Windows look ({white} pure white pixels)");
             }
-        int background = counts.MaxBy(c => c.Value).Key;
-        Assert.Equal(ThemeColors.Background, (uint)background, $"the menu's fill is the window's brown, not #{background:X6}");
-        Assert.True(light > 20, "with light text on it");
-        Assert.True(white < light / 4, $"nothing white-on-white Windows look ({white} pure white pixels)");
+        }
+        finally
+        {
+            ThemeColors.Use(ThemePalette.From(ThemePalette.KairosSeed));
+        }
     });
 
     [Test]
@@ -114,8 +105,25 @@ public static class ThemeEverywhereTests
         Assert.Equal(Text.Get("audio.default"), vm.Speakers[0].Label, "the default device");
         Assert.True(vm.Resolutions.Count == 0 || vm.Resolutions[0].Label.StartsWith(Text.Get("quality.native")), "native resolution");
 
+        vm.ApplyLanguage("fr");
+        Assert.Equal("30 i/s", vm.FpsOptions[0].Label, "French frame rate");
+        Assert.Equal("128 kbit/s", vm.AudioBitrates[0].Label, "French audio bitrate");
+        Assert.Equal("100 Go", vm.FolderLimits[3].Label, "French sizes");
+        Assert.Equal("1 To", vm.FolderLimits[^1].Label, "French terabytes");
+
         vm.ApplyLanguage("ar");
         Assert.Equal("بلا حد", vm.FolderLimits[0].Label, "and back");
         Text.Language = "en";
     });
+
+    /// <summary>"Recommended" is not a state: it wears the rose (green stays for real states, running or connected).</summary>
+    [Test]
+    public static void The_recommended_badge_is_rose()
+    {
+        string xaml = File.ReadAllText(EditorLayoutTests.SourceFile("Ui", "Pages", "QualityPage.xaml"));
+        var badge = System.Text.RegularExpressions.Regex.Match(xaml, "<DataTemplate x:Key=\"Badge\">.*?</DataTemplate>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        Assert.True(badge.Contains("quality.recommended", StringComparison.Ordinal), "the badge");
+        Assert.True(badge.Contains("Resource AccentSoft}", StringComparison.Ordinal) && badge.Contains("Resource AccentText}", StringComparison.Ordinal), "on the soft rose, in the rose that reads");
+        Assert.True(!badge.Contains("Success", StringComparison.Ordinal), "not the green of a state");
+    }
 }

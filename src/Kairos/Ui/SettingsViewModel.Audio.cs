@@ -35,7 +35,12 @@ public sealed partial class SettingsViewModel
         get
         {
             if (AudioSeparate || !_s.Audio.System || _caps?.Speakers is not { } speakers
-                || VirtualAudio.Chosen(speakers, _s.Audio.SystemDevice, _caps.DefaultSpeaker)?.Name is not { } name || VirtualAudio.Classify(name) is not { } device)
+                || VirtualAudio.Chosen(speakers, _s.Audio.SystemDevice, _caps.DefaultSpeaker)?.Name is not { } name)
+                return "";
+            // A headset with its own Chat device (SteelSeries Arctis, ASTRO): Discord plays there, not on this one.
+            if (VirtualAudio.ChatApartBrand(name, speakers.Select(d => d.Name)) is { } headset)
+                return Text.Format("audio.mixSplit", Shown(name), Text.Ltr(headset));
+            if (VirtualAudio.Classify(name) is not { } device)
                 return "";
             if (device.MixOnYourDevice)
                 return VirtualAudio.OnlyRealDevice(speakers.Where(d => d.Value != "default").Select(d => d.Name)) is { } real
@@ -52,20 +57,29 @@ public sealed partial class SettingsViewModel
 
     /// <summary>
     /// The microphone is a mixer's whole mix (GoXLR's Broadcast Stream Mix: the game, chat, music and the voice), beside
-    /// what is in it already (the other rows, or the System sound): says to pick the voice alone.
+    /// what is in it already (the other rows, or the System sound): says to pick the voice alone. Or the microphone that
+    /// opens is a Bluetooth headset's call microphone (the only one, or chosen by hand): says what it does to the headset.
+    /// When Kairos opens another microphone instead of Default's Bluetooth one, nothing is said.
     /// </summary>
     public string MicDeviceWarning
     {
         get
         {
-            if ((AudioTogether && !(_s.Audio.Mic && _s.Audio.System)) || _caps?.Mics is not { } mics
-                || VirtualAudio.MicOnAWholeMix(mics, _s.Audio.MicDevice, _caps.DefaultMic) is not { } whole)
+            if (_caps?.Mics is not { } mics)
                 return "";
-            return whole.Voice is { } voice
-                ? Text.Format("audio.micWholeMixPick", Shown(whole.Mic.Name), Text.Ltr(whole.Mixer), Shown(voice.Name))
-                : Text.Format("audio.micWholeMix", Shown(whole.Mic.Name), Text.Ltr(whole.Mixer));
+            if (!(AudioTogether && !(_s.Audio.Mic && _s.Audio.System))
+                && VirtualAudio.MicOnAWholeMix(mics, _s.Audio.MicDevice, _caps.DefaultMic) is { } whole)
+                return whole.Voice is { } voice
+                    ? Text.Format("audio.micWholeMixPick", Shown(whole.Mic.Name), Text.Ltr(whole.Mixer), Shown(voice.Name))
+                    : Text.Format("audio.micWholeMix", Shown(whole.Mic.Name), Text.Ltr(whole.Mixer));
+            if (MicOpens && MicChoice.HandsFreeOpened(_s.Audio.MicDevice, _caps.MicFacts, mics) is { } id && mics.FirstOrDefault(m => m.Value == id) is { } mic)
+                return Text.Format("audio.micBluetooth", Shown(mic.Name));
+            return "";
         }
     }
+
+    /// <summary>The engine opens a microphone: recorded, heard by Smart Save, or a row of separate sources (even muted).</summary>
+    bool MicOpens => AudioSeparate || _s.Audio.Mic || _s.Voice.Enabled;
 
     /// <summary>
     /// A device's name in a line of text: short, left to right inside an Arabic line (its brackets stay where they are), and
@@ -80,39 +94,19 @@ public sealed partial class SettingsViewModel
     /// <summary>Separate sources: one row per source (none in the together layout).</summary>
     public ObservableCollection<AudioRowView> AudioRows { get; } = [];
 
-    /// <summary>What "+ Add source" offers: the apps open when it is pressed (<see cref="OpenApps"/>), minus the rows already there.</summary>
+    /// <summary>
+    /// What "+ Add source" offers: Discord first when its row was removed (running or not: <see cref="OpenApps"/> leaves it
+    /// out, it has a row of its own), then the apps open when it is pressed, minus the rows already there.
+    /// </summary>
     public IReadOnlyList<Option> AddAudioApps =>
-        [.. OpenApps().Where(a => _s.Audio.Sources.All(r => !string.Equals(r.Target, a.Value, StringComparison.OrdinalIgnoreCase)))
+        [.. _s.Audio.Sources.Any(r => r.Kind == AudioSourceKind.Discord) ? [] : new[] { new Option("Discord", Discord) },
+            .. OpenApps().Where(a => _s.Audio.Sources.All(r => !string.Equals(r.Target, a.Value, StringComparison.OrdinalIgnoreCase)))
             .Select(a => new Option(a.Name, a))];
+
+    static readonly NameValue Discord = new("Discord", "Discord");
 
     /// <summary>The apps open now (<see cref="App.RunningApps.Now"/>), read each time; tests set their own.</summary>
     internal static Func<IReadOnlyList<NameValue>> OpenApps = App.RunningApps.Now;
-
-    /// <summary>What the Game row can follow: the full-screen game, or an app with sound now (and the one pinned, if gone).</summary>
-    /// <summary>
-    /// The game row's choices: automatic, the apps with sound, and a pinned app that is not running. The same list while
-    /// what it shows is the same: every change raises it, and a new list would empty the list's choice (which then wrote
-    /// itself back, over and over).
-    /// </summary>
-    public IReadOnlyList<Option> GameFollowChoices
-    {
-        get
-        {
-            string pinned = _s.Audio.Sources.FirstOrDefault(r => r.Kind == AudioSourceKind.Game)?.Target ?? "";
-            var running = _caps?.AudioApps ?? [];
-            string extra = pinned.Length > 0 && !running.Any(a => string.Equals(a.Value, pinned, StringComparison.OrdinalIgnoreCase)) ? pinned : "";
-            if (_followChoices is { } made && ReferenceEquals(made.Apps, running) && made.Extra == extra && made.Language == Text.Language)
-                return made.List;
-            var apps = running.ToList();
-            if (extra.Length > 0)
-                apps.Insert(0, new NameValue(App.ForegroundApp.ForProcess(0, extra), extra));
-            IReadOnlyList<Option> list = [new Option(Text.Get("audio.gameAuto"), ""), .. apps.Select(a => new Option(a.Name, a.Value))];
-            _followChoices = (running, extra, Text.Language, list);
-            return list;
-        }
-    }
-
-    (List<NameValue> Apps, string Extra, string Language, IReadOnlyList<Option> List)? _followChoices;
 
     public IReadOnlyList<Option> AddAudioDevices =>
         [.. (_caps?.Mics ?? []).Where(m => m.Value != "default" && m.Value != _s.Audio.MicDevice && _s.Audio.Sources.All(r => r.Target != m.Value)
@@ -134,10 +128,8 @@ public sealed partial class SettingsViewModel
     public ICommand AddAudioOutputCommand => _addOutputCommand ??= new RelayCommand(p => AddAudioOutput((NameValue)p!));
     public ICommand RemoveAudioRowCommand => _removeRowCommand ??= new RelayCommand(p => RemoveAudioRow((AudioRowView)p!));
 
-    public void AddAudioApp(NameValue app) => AddRow(new AudioSource
-    {
-        Id = "app:" + app.Value.ToLowerInvariant(), Kind = AudioSourceKind.App, Target = app.Value, Label = app.Name,
-    });
+    public void AddAudioApp(NameValue app) => AddRow(app == Discord ? AudioSettings.BuiltInSources().Single(r => r.Kind == AudioSourceKind.Discord)
+        : new AudioSource { Id = "app:" + app.Value.ToLowerInvariant(), Kind = AudioSourceKind.App, Target = app.Value, Label = app.Name });
 
     public void AddAudioDevice(NameValue device) => AddDeviceRow(device, AudioSourceKind.Input, "input:");
 
@@ -150,13 +142,16 @@ public sealed partial class SettingsViewModel
 
     void AddRow(AudioSource row)
     {
-        if (_s.Audio.Sources.Any(r => r.Id == row.Id))
+        var rows = _s.Audio.Sources;
+        if (rows.Any(r => r.Id == row.Id) || AudioSourcesFull)
             return;
-        // Its own track while one is left; else it shares the last.
-        row.OwnTrack = CanOwn(row, [.. _s.Audio.Sources, row]);
-        Set(() => _s.Audio.Sources.Add(row));
+        int at = rows.FindIndex(r => AudioSettings.Place(r.Kind) > AudioSettings.Place(row.Kind)); // above Other sounds
+        Set(() => rows.Insert(at < 0 ? rows.Count : at, row));
         RebuildAudioRows();
     }
+
+    /// <summary>Five sources already (<see cref="AudioSettings.MaxSources"/>): "+ Add source" says to remove one first.</summary>
+    public bool AudioSourcesFull => _s.Audio.Sources.Count >= AudioSettings.MaxSources;
 
     public void RemoveAudioRow(AudioRowView row)
     {
@@ -169,14 +164,14 @@ public sealed partial class SettingsViewModel
         AudioRows.Clear();
         if (_s.Audio.Layout == AudioLayout.Separate)
             foreach (var row in _s.Audio.Sources)
-                AudioRows.Add(new AudioRowView(row, ChangeRow, Owns, r => CanOwn(r, _s.Audio.Sources)));
+                AudioRows.Add(new AudioRowView(row, ChangeRow));
         RefreshAudioRowStates();
-        Raise(nameof(AddAudioApps), nameof(AddAudioDevices), nameof(GameFollowChoices), nameof(SystemDeviceWarning), nameof(MicDeviceWarning), nameof(CaptureWarning));
+        Raise(nameof(SystemDeviceWarning), nameof(MicDeviceWarning), nameof(CaptureWarning)); // the add menus are read as they open
     }
 
     /// <summary>
-    /// A row's change: unsaved like any. A volume or mute is heard at once and moves no track (the row shows it itself);
-    /// "Own track" may move every row's.
+    /// A row's change. A volume or mute is heard at once, saved with the live changes (the row shows it itself); the
+    /// game row's app waits for Save.
     /// </summary>
     void ChangeRow(Action change, bool live)
     {
@@ -190,33 +185,25 @@ public sealed partial class SettingsViewModel
             row.Refresh();
     }
 
-    bool Owns(AudioSource row) => TrackPlanner.Plan(_s.Audio).OwnsTrack(row.Id);
-
-    /// <summary>Whether <paramref name="row"/> would have a track of its own with its switch on.</summary>
-    bool CanOwn(AudioSource row, List<AudioSource> rows)
-    {
-        var trial = new AudioSettings
-        {
-            Layout = AudioLayout.Separate,
-            Sources = rows.Select(r => new AudioSource { Id = r.Id, Kind = r.Kind, Target = r.Target, Label = r.Label, OwnTrack = r == row || r.OwnTrack }).ToList(),
-        };
-        return TrackPlanner.Plan(trial).OwnsTrack(row.Id);
-    }
-
     /// <summary>
     /// Each row the engine captures says why it hears nothing (no game yet, the app closed, nothing playing, or its app
-    /// heard on a device row: which one). A row the engine does not have (not saved yet, sound recorded together, the
-    /// engine off) says nothing. A row of the device Windows plays every app on says to remove it (it takes their sound).
+    /// heard on a device row: which one), or that its app's sound cannot be captured. A row the engine does not have (not
+    /// saved yet, sound recorded together, the engine off) says nothing. A row of the device Windows plays every app on
+    /// says to remove it (it takes their sound).
     /// </summary>
     void RefreshAudioRowStates()
     {
         var quiet = _status?.Engine?.QuietAudioRows;
         var heardOn = _status?.Engine?.AudioRowsHeardOn;
+        var failed = _status?.Engine?.FailedAudioRows;
         var saved = SavedRowIds();
         string? DeviceRowName(string device) => _s.Audio.Sources.FirstOrDefault(r => r.Kind == AudioSourceKind.Output && r.Target == device)?.Label;
         foreach (var view in AudioRows)
+        {
+            view.SetCaptureFailed(saved.Contains(view.Id) && failed?.Contains(view.Id) == true);
             view.SetState(!saved.Contains(view.Id) ? Text.Get("audio.startsAfterSave") // the engine has no such source until Save
                 : view.Row.Kind == AudioSourceKind.Output && _caps?.DefaultSpeaker is { } main && view.Row.Target == main ? Text.Get("audio.outputIsDefault")
+                : view.CaptureFailed ? Text.Get("audio.captureFailed")
                 : quiet == null || !quiet.Contains(view.Id) ? ""
                 : heardOn?.GetValueOrDefault(view.Id) is { } device && DeviceRowName(device) is { } name ? Text.Format("audio.heardOnRow", Shown(name))
                 : view.Row.Kind switch
@@ -226,6 +213,7 @@ public sealed partial class SettingsViewModel
                     _ when view.Row.Kind.IsDevice() => "",
                     _ => Text.Get("audio.notRunning"),
                 });
+        }
     }
 
     /// <summary>The rows of the saved settings (what the engine records), read again only when they were saved again.</summary>
@@ -245,6 +233,34 @@ public sealed partial class SettingsViewModel
         _savedJson = Settings.SettingsStore.Serialize(_s);
         IsDirty = false;
         RebuildAudioRows();
+        RebuildColourRows();
         RaiseAll();
     }
+
+    ICommand? _useTogetherCommand;
+
+    /// <summary>A row whose app's sound cannot be captured offers all PC sound together (the layout card's own change).</summary>
+    public ICommand UseTogetherCommand => _useTogetherCommand ??= new RelayCommand(_ => AudioLayout = AudioLayout.Together);
+
+    /// <summary>
+    /// The Smart Save page: the microphone it hears (<see cref="MicChoice.Opened"/>; Default named as the device Windows
+    /// gives), so a wrong one does not look like Smart Save hearing badly. "" while the engine is off: the line hides.
+    /// </summary>
+    public string VoiceListensTo =>
+        _caps?.Mics is { } mics && MicChoice.Heard(_s.Audio.MicDevice, _caps.MicFacts, mics, _caps.DefaultMic) is { } id
+        && mics.FirstOrDefault(m => m.Value == id) is { } mic ? Text.Format("voice.listensTo", Shown(mic.Name)) : "";
+
+    /// <summary>
+    /// The microphone the editor records a voice-over from: the one the recorder opens (<see cref="MicChoice.Heard"/>), by its
+    /// id; null: Default while the engine is off, so the one Windows gives.
+    /// </summary>
+    public string? VoiceOverMic => MicChoice.Heard(_s.Audio.MicDevice, _caps?.MicFacts, _caps?.Mics ?? [], _caps?.DefaultMic);
+
+    ICommand? _showAudioCommand;
+
+    /// <summary>The microphone line on the Smart Save page opens the Audio page, where it is chosen.</summary>
+    public ICommand ShowAudioCommand => _showAudioCommand ??= new RelayCommand(_ => NavigateRequested?.Invoke("audio"));
+
+    /// <summary>The recorded microphone without background noise (<see cref="AudioSettings.NoiseSuppression"/>).</summary>
+    public bool NoiseSuppression { get => _s.Audio.NoiseSuppression; set => Set(() => _s.Audio.NoiseSuppression = value); }
 }

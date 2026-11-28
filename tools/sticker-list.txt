@@ -1,0 +1,216 @@
+# The stickers Kairos ships, read by tools\fetch-stickers.ps1 (which writes src\Kairos\Assets\Stickers\names.json from it).
+# A line a sticker: code|name|group|en|ar|de|es|fr|pt-BR|ru|zh-Hans
+#   code   the emoji's one code point in small hex (the set's file is emoji_u<code>.png)
+#   name   the sticker's file name and what an edit keeps (kairos:sticker/<name>): small letters, digits and dashes
+#   group  faces, hands, nature, food, things or symbols (the pane's chips: editor.sticker.<group> in the language files)
+#   words  per language, commas between: the first is the sticker's name on its tile, all of them find it in the search
+1f600|grin|faces|Grin, happy|ابتسامة عريضة, سعيد|Grinsen, froh|Sonrisa amplia, feliz|Grand sourire, content|Sorriso largo, feliz|Широкая улыбка, радость|咧嘴笑, 开心
+1f604|smile|faces|Smile, glad|ابتسامة, فرح|Lächeln, Freude|Sonrisa, alegre|Sourire, joie|Sorriso, alegre|Улыбка, веселье|微笑, 高兴
+1f601|beaming|faces|Beaming, teeth|ابتسامة مشرقة, أسنان|Strahlen, Zähne|Radiante, dientes|Rayonnant, dents|Radiante, dentes|Сияю, зубы|露齿笑, 牙齿
+1f606|laughing|faces|Laughing, haha|ضحك, هاها|Lachen, haha|Risa, jaja|Rire, haha|Risada, haha|Смех, ха-ха|大笑, 哈哈
+1f605|nervous-laugh|faces|Nervous laugh, sweat|ضحكة متوترة, عرق|Verlegenes Lachen, Schweiß|Risa nerviosa, sudor|Rire gêné, sueur|Riso nervoso, suor|Нервный смех, пот|苦笑, 汗
+1f923|rolling-laugh|faces|Rolling laugh, lol|ضحك شديد, قهقهة|Lachanfall, lol|Muerto de risa, lol|Mort de rire, mdr|Rolando de rir, kkk|Валяюсь от смеха, лол|笑翻了, 笑死
+1f602|tears-of-joy|faces|Tears of joy, lol|دموع الفرح, ضحك|Freudentränen, lol|Lágrimas de risa, jaja|Larmes de joie, mdr|Lágrimas de alegria, kkk|Слёзы радости, ржу|笑哭, 喜极而泣
+1f642|slight-smile|faces|Slight smile, fine|ابتسامة خفيفة, بخير|Leichtes Lächeln, okay|Sonrisa leve, bien|Léger sourire, bien|Sorriso leve, bem|Лёгкая улыбка, норм|浅笑, 还好
+1f609|wink|faces|Wink, joke|غمزة, مزاح|Zwinkern, Scherz|Guiño, broma|Clin d'œil, blague|Piscadela, brincadeira|Подмигивание, шутка|眨眼, 玩笑
+1f60a|blush|faces|Blush, shy|خجل, حياء|Erröten, schüchtern|Sonrojo, tímido|Rougir, timide|Corado, tímido|Румянец, стесняюсь|脸红, 害羞
+1f607|angel|faces|Angel, innocent|ملاك, بريء|Engel, unschuldig|Ángel, inocente|Ange, innocent|Anjo, inocente|Ангел, невинный|天使, 无辜
+1f970|loved|faces|Loved, hearts|محبوب, قلوب|Verliebt, Herzen|Enamorado, corazones|Amoureux, cœurs|Apaixonado, corações|Влюблён, сердечки|喜爱, 爱心
+1f60d|heart-eyes|faces|Heart eyes, love it|عيون قلوب, أحببته|Herzaugen, verliebt|Ojos de corazón, me encanta|Yeux en cœur, j'adore|Olhos de coração, amei|Глаза-сердечки, обожаю|花痴, 好喜欢
+1f929|star-eyes|faces|Star eyes, wow|عيون نجوم, مذهل|Sternaugen, wow|Ojos de estrella, guau|Yeux étoilés, waouh|Olhos de estrela, uau|Глаза-звёзды, вау|星星眼, 哇
+1f618|kiss|faces|Kiss, mwah|قبلة, حب|Kuss, Bussi|Beso, muac|Bisou, baiser|Beijo, smack|Поцелуй, чмок|飞吻, 亲亲
+1f60b|yum|faces|Yum, tasty|لذيذ, شهي|Lecker, mmh|Rico, ñam|Miam, délicieux|Delícia, hmm|Вкусно, ням|好吃, 美味
+1f61c|tongue-out|faces|Tongue out, kidding|لسان, أمزح|Zunge raus, Spaß|Lengua fuera, broma|Langue tirée, blague|Língua de fora, zoeira|Язык, шучу|吐舌, 调皮
+1f92a|goofy|faces|Goofy, crazy|مجنون, مضحك|Albern, verrückt|Loco, payaso|Dingue, fou|Maluco, doido|Чокнутый, дурачусь|搞怪, 疯狂
+1f911|money-face|faces|Money face, rich|وجه المال, ثري|Geldgesicht, reich|Cara de dinero, rico|Tête à fric, riche|Cara de dinheiro, rico|Деньги в глазах, богач|财迷, 有钱
+1f917|hug|faces|Hug, thanks|عناق, شكرا|Umarmung, danke|Abrazo, gracias|Câlin, merci|Abraço, obrigado|Обнимаю, спасибо|拥抱, 谢谢
+1f92b|shush|faces|Shush, quiet|صه, هدوء|Pst, leise|Chitón, silencio|Chut, silence|Psiu, silêncio|Тсс, тихо|嘘, 安静
+1f914|thinking|faces|Thinking, hmm|تفكير, همم|Nachdenken, hmm|Pensando, mmm|Réflexion, hum|Pensando, hmm|Думаю, хм|思考, 嗯
+1f610|neutral|faces|Neutral, meh|محايد, عادي|Neutral, naja|Neutral, bah|Neutre, bof|Neutro, tanto faz|Нейтрально, ну такое|无语, 平淡
+1f60f|smirk|faces|Smirk, sly|ابتسامة ماكرة, دهاء|Schmunzeln, schlau|Sonrisa pícara, astuto|Sourire en coin, malin|Sorriso maroto, esperto|Ухмылка, хитро|得意, 坏笑
+1f644|eye-roll|faces|Eye roll, whatever|تدوير العينين, ملل|Augenrollen, egal|Ojos en blanco, da igual|Yeux au ciel, peu importe|Revirar os olhos, tanto faz|Закатил глаза, ну да|翻白眼, 随便
+1f62c|grimace|faces|Grimace, awkward|تكشيرة, محرج|Grimasse, peinlich|Mueca, incómodo|Grimace, gênant|Careta, constrangido|Гримаса, неловко|龇牙, 尴尬
+1f634|sleeping|faces|Sleeping, tired|نائم, متعب|Schlafen, müde|Dormido, cansado|Endormi, fatigué|Dormindo, cansado|Сплю, устал|睡觉, 困
+1f922|sick|faces|Sick, gross|مريض, مقرف|Übel, eklig|Mareado, asco|Malade, beurk|Enjoado, nojo|Тошнит, фу|恶心, 想吐
+1f975|hot-face|faces|Hot, sweating|حر, تعرق|Heiß, schwitzen|Calor, sudando|Chaud, en sueur|Calor, suando|Жарко, потею|好热, 流汗
+1f976|cold-face|faces|Cold, freezing|برد, تجمد|Kalt, frieren|Frío, congelado|Froid, gelé|Frio, congelando|Холодно, замёрз|好冷, 冻僵
+1f92f|mind-blown|faces|Mind blown, shock|ذهول, صدمة|Umgehauen, Schock|Alucinado, impacto|Époustouflé, choc|Mente explodida, choque|Взрыв мозга, шок|震惊, 脑洞大开
+1f920|cowboy|faces|Cowboy, yeehaw|راعي بقر, قبعة|Cowboy, Hut|Vaquero, sombrero|Cow-boy, chapeau|Caubói, chapéu|Ковбой, шляпа|牛仔, 帽子
+1f973|party-face|faces|Party face, celebrate|وجه الاحتفال, حفلة|Partygesicht, feiern|Cara de fiesta, celebrar|Tête de fête, fêter|Cara de festa, comemorar|Праздник, отмечаем|庆祝, 派对
+1f60e|cool|faces|Cool, sunglasses|رائع, نظارة شمسية|Cool, Sonnenbrille|Genial, gafas de sol|Cool, lunettes de soleil|Maneiro, óculos escuros|Круто, тёмные очки|酷, 墨镜
+1f913|nerd|faces|Nerd, glasses|مهووس, نظارة|Nerd, Brille|Empollón, gafas|Intello, lunettes|Nerd, óculos|Ботан, очки|书呆子, 眼镜
+1f62e|surprised|faces|Surprised, oh|متفاجئ, أوه|Überrascht, oh|Sorprendido, oh|Surpris, oh|Surpreso, oh|Удивлён, ого|惊讶, 哦
+1f633|embarrassed|faces|Embarrassed, oops|محرج, عذرا|Verlegen, ups|Avergonzado, ups|Gêné, oups|Envergonhado, ops|Смущён, упс|尴尬, 哎呀
+1f97a|pleading|faces|Pleading, please|توسل, من فضلك|Flehen, bitte|Súplica, porfa|Supplier, s'il te plaît|Súplica, por favor|Умоляю, пожалуйста|恳求, 拜托
+1f622|crying|faces|Crying, sad|بكاء, حزين|Weinen, traurig|Llorando, triste|Pleurer, triste|Chorando, triste|Плачу, грустно|哭, 难过
+1f62d|sobbing|faces|Sobbing, tears|نحيب, دموع|Schluchzen, Tränen|Llanto, lágrimas|Sanglots, larmes|Aos prantos, lágrimas|Рыдаю, слёзы|大哭, 眼泪
+1f631|scream|faces|Scream, scared|صرخة, خائف|Schrei, Angst|Grito, miedo|Cri, peur|Grito, medo|Крик, страшно|尖叫, 害怕
+1f621|rage|faces|Rage, angry|غضب, غاضب|Wut, wütend|Rabia, enfadado|Rage, en colère|Raiva, bravo|Ярость, злой|愤怒, 生气
+1f92c|cursing|faces|Cursing, furious|شتم, حانق|Fluchen, rasend|Insultos, furioso|Jurons, furieux|Xingando, furioso|Ругаюсь, в бешенстве|骂人, 暴怒
+1f608|devil|faces|Devil, evil|شيطان, شرير|Teufel, böse|Diablo, malo|Diable, méchant|Diabo, malvado|Чёрт, злодей|恶魔, 坏
+1f480|skull|faces|Skull, dead|جمجمة, ميت|Schädel, tot|Calavera, muerto|Crâne, mort|Caveira, morto|Череп, мёртв|骷髅, 死了
+1f4a9|poop|faces|Poop, oops|براز, قذارة|Haufen, Mist|Caca, mierda|Caca, crotte|Cocô, droga|Какашка, отстой|便便, 糟糕
+1f921|clown|faces|Clown, fool|مهرج, أحمق|Clown, Narr|Payaso, tonto|Clown, idiot|Palhaço, bobo|Клоун, дурак|小丑, 傻瓜
+1f47b|ghost|faces|Ghost, boo|شبح, رعب|Geist, buh|Fantasma, bu|Fantôme, bouh|Fantasma, bu|Призрак, бу|幽灵, 鬼
+1f47d|alien|faces|Alien, space|فضائي, فضاء|Alien, Weltall|Alienígena, espacio|Extraterrestre, espace|Alienígena, espaço|Пришелец, космос|外星人, 太空
+1f916|robot|faces|Robot, bot|روبوت, آلي|Roboter, Bot|Robot, bot|Robot, bot|Robô, bot|Робот, бот|机器人, 机器
+1f648|see-no-evil|faces|See no evil, monkey|لا أرى, قرد|Nichts sehen, Affe|No veo, mono|Ne rien voir, singe|Não vejo, macaco|Не вижу, обезьяна|非礼勿视, 猴子
+1f44b|waving-hand|hands|Wave, hello|تلويح, مرحبا|Winken, hallo|Saludo, hola|Salut, coucou|Aceno, olá|Машу, привет|挥手, 你好
+1f44c|ok-hand|hands|OK, perfect|موافق, ممتاز|OK, perfekt|OK, perfecto|OK, parfait|OK, perfeito|Окей, отлично|好的, 完美
+270c|peace|hands|Peace, victory|سلام, نصر|Peace, Sieg|Paz, victoria|Paix, victoire|Paz, vitória|Мир, победа|胜利, 耶
+1f91e|fingers-crossed|hands|Fingers crossed, luck|أصابع متقاطعة, حظ|Daumen drücken, Glück|Dedos cruzados, suerte|Doigts croisés, chance|Dedos cruzados, sorte|Скрестил пальцы, удача|祈祷好运, 运气
+1f91f|love-you|hands|Love you, sign|أحبك, إشارة|Hab dich lieb, Zeichen|Te quiero, gesto|Je t'aime, signe|Te amo, gesto|Люблю тебя, жест|爱你, 手势
+1f918|rock-on|hands|Rock on, metal|روك, حماس|Rock, Metal|Rock, cuernos|Rock, métal|Rock, metal|Рок, коза|摇滚, 金属
+1f919|call-me|hands|Call me, shaka|اتصل بي, هاتف|Ruf mich an, Shaka|Llámame, shaka|Appelle-moi, shaka|Me liga, hang loose|Позвони, шака|打给我, 电话
+1f448|point-left|hands|Point left, this|إشارة لليسار, هذا|Nach links, das|Señalar izquierda, esto|Pointer à gauche, ça|Apontar à esquerda, isso|Влево, это|指左, 这个
+1f449|point-right|hands|Point right, that|إشارة لليمين, ذاك|Nach rechts, dort|Señalar derecha, eso|Pointer à droite, là|Apontar à direita, aquilo|Вправо, то|指右, 那个
+1f446|point-up|hands|Point up, above|إشارة للأعلى, فوق|Nach oben, drüber|Señalar arriba, encima|Pointer en haut, dessus|Apontar para cima, acima|Вверх, выше|指上, 上面
+1f447|point-down|hands|Point down, below|إشارة للأسفل, تحت|Nach unten, drunter|Señalar abajo, debajo|Pointer en bas, dessous|Apontar para baixo, abaixo|Вниз, ниже|指下, 下面
+1f44d|thumbs-up|hands|Thumbs up, like|إعجاب, جيد|Daumen hoch, gut|Pulgar arriba, me gusta|Pouce levé, j'aime|Joinha, curti|Палец вверх, лайк|点赞, 好
+1f44e|thumbs-down|hands|Thumbs down, dislike|عدم إعجاب, سيئ|Daumen runter, schlecht|Pulgar abajo, no me gusta|Pouce baissé, je n'aime pas|Polegar para baixo, não curti|Палец вниз, дизлайк|踩, 差
+270a|raised-fist|hands|Raised fist, power|قبضة مرفوعة, قوة|Erhobene Faust, Kraft|Puño en alto, fuerza|Poing levé, force|Punho erguido, força|Кулак вверх, сила|举拳, 力量
+1f44a|fist-bump|hands|Fist bump, punch|تحية بالقبضة, لكمة|Faustgruß, Schlag|Choque de puños, golpe|Check du poing, coup|Soquinho, soco|Кулачок, удар|碰拳, 出拳
+1f44f|clap|hands|Clap, bravo|تصفيق, أحسنت|Klatschen, bravo|Aplauso, bravo|Applaudir, bravo|Palmas, bravo|Аплодисменты, браво|鼓掌, 棒
+1f64c|raised-hands|hands|Hands up, hooray|رفع اليدين, مرحى|Hände hoch, hurra|Manos arriba, hurra|Mains levées, hourra|Mãos para cima, viva|Руки вверх, ура|举手, 万岁
+1f64f|folded-hands|hands|Please, thanks|رجاء, شكرا|Bitte, danke|Por favor, gracias|S'il te plaît, merci|Por favor, obrigado|Пожалуйста, спасибо|拜托, 感谢
+1f91d|handshake|hands|Handshake, deal|مصافحة, اتفاق|Handschlag, Deal|Apretón de manos, trato|Poignée de main, accord|Aperto de mão, fechado|Рукопожатие, договор|握手, 成交
+1f4aa|muscle|hands|Muscle, strong|عضلة, قوي|Muskel, stark|Músculo, fuerte|Muscle, fort|Músculo, forte|Бицепс, сильный|肌肉, 强
+1f440|eyes|hands|Eyes, look|عيون, انظر|Augen, schau|Ojos, mira|Yeux, regarde|Olhos, olha|Глаза, смотри|眼睛, 看
+1f9e0|brain|hands|Brain, smart|دماغ, ذكي|Gehirn, schlau|Cerebro, listo|Cerveau, malin|Cérebro, esperto|Мозг, умный|大脑, 聪明
+1f937|shrug|hands|Shrug, no idea|لا أدري, هز الكتفين|Achselzucken, keine Ahnung|Encogerse, ni idea|Haussement, aucune idée|Dar de ombros, sei lá|Пожал плечами, не знаю|耸肩, 不知道
+1f926|facepalm|hands|Facepalm, oh no|يد على الوجه, يا إلهي|Facepalm, oh nein|Facepalm, ay no|Facepalm, oh non|Facepalm, ai não|Фейспалм, о нет|捂脸, 无语
+1f436|dog|nature|Dog, puppy|كلب, جرو|Hund, Welpe|Perro, cachorro|Chien, chiot|Cachorro, filhote|Собака, щенок|狗, 小狗
+1f431|cat|nature|Cat, kitten|قطة, هرة|Katze, Kätzchen|Gato, gatito|Chat, chaton|Gato, gatinho|Кошка, котёнок|猫, 小猫
+1f42d|mouse|nature|Mouse, squeak|فأر, قارض|Maus, piep|Ratón, roedor|Souris, rongeur|Rato, roedor|Мышь, пи-пи|老鼠, 鼠
+1f430|rabbit|nature|Rabbit, bunny|أرنب, أرنوب|Hase, Häschen|Conejo, conejito|Lapin, lapinou|Coelho, coelhinho|Кролик, зайчик|兔子, 小兔
+1f98a|fox|nature|Fox, sly|ثعلب, ماكر|Fuchs, schlau|Zorro, astuto|Renard, rusé|Raposa, esperta|Лиса, хитрая|狐狸, 狡猾
+1f43b|bear|nature|Bear, teddy|دب, دبدوب|Bär, Teddy|Oso, osito|Ours, nounours|Urso, ursinho|Медведь, мишка|熊, 小熊
+1f43c|panda|nature|Panda, bamboo|باندا, خيزران|Panda, Bambus|Panda, bambú|Panda, bambou|Panda, bambu|Панда, бамбук|熊猫, 竹子
+1f42f|tiger|nature|Tiger, roar|نمر, زئير|Tiger, Gebrüll|Tigre, rugido|Tigre, rugissement|Tigre, rugido|Тигр, рык|老虎, 吼
+1f981|lion|nature|Lion, king|أسد, ملك|Löwe, König|León, rey|Lion, roi|Leão, rei|Лев, царь|狮子, 王
+1f42e|cow|nature|Cow, moo|بقرة, خوار|Kuh, muh|Vaca, mu|Vache, meuh|Vaca, mu|Корова, му|奶牛, 哞
+1f438|frog|nature|Frog, ribbit|ضفدع, نقيق|Frosch, quak|Rana, croac|Grenouille, coâ|Sapo, croac|Лягушка, ква|青蛙, 呱
+1f435|monkey|nature|Monkey, ape|قرد, سعدان|Affe, Äffchen|Mono, simio|Singe, ouistiti|Macaco, mico|Обезьяна, мартышка|猴子, 猴
+1f414|chicken|nature|Chicken, hen|دجاجة, فرخة|Huhn, Henne|Gallina, pollo|Poule, poulet|Galinha, frango|Курица, цыплёнок|鸡, 母鸡
+1f427|penguin|nature|Penguin, ice|بطريق, جليد|Pinguin, Eis|Pingüino, hielo|Manchot, glace|Pinguim, gelo|Пингвин, лёд|企鹅, 冰
+1f985|eagle|nature|Eagle, bird|نسر, طائر|Adler, Vogel|Águila, ave|Aigle, oiseau|Águia, ave|Орёл, птица|老鹰, 鸟
+1f989|owl|nature|Owl, wise|بومة, حكيم|Eule, weise|Búho, sabio|Hibou, sage|Coruja, sábia|Сова, мудрая|猫头鹰, 智慧
+1f984|unicorn|nature|Unicorn, magic|وحيد القرن, سحر|Einhorn, Magie|Unicornio, magia|Licorne, magie|Unicórnio, magia|Единорог, магия|独角兽, 魔法
+1f41d|bee|nature|Bee, honey|نحلة, عسل|Biene, Honig|Abeja, miel|Abeille, miel|Abelha, mel|Пчела, мёд|蜜蜂, 蜂蜜
+1f98b|butterfly|nature|Butterfly, pretty|فراشة, جميلة|Schmetterling, hübsch|Mariposa, bonita|Papillon, joli|Borboleta, bonita|Бабочка, красивая|蝴蝶, 漂亮
+1f422|turtle|nature|Turtle, slow|سلحفاة, بطيء|Schildkröte, langsam|Tortuga, lenta|Tortue, lente|Tartaruga, lenta|Черепаха, медленно|乌龟, 慢
+1f40d|snake|nature|Snake, hiss|ثعبان, أفعى|Schlange, zisch|Serpiente, víbora|Serpent, vipère|Cobra, serpente|Змея, шипит|蛇, 嘶
+1f419|octopus|nature|Octopus, sea|أخطبوط, بحر|Krake, Meer|Pulpo, mar|Pieuvre, mer|Polvo, mar|Осьминог, море|章鱼, 海
+1f42c|dolphin|nature|Dolphin, sea|دلفين, محيط|Delfin, Ozean|Delfín, océano|Dauphin, océan|Golfinho, oceano|Дельфин, океан|海豚, 海洋
+1f988|shark|nature|Shark, danger|قرش, خطر|Hai, Gefahr|Tiburón, peligro|Requin, danger|Tubarão, perigo|Акула, опасность|鲨鱼, 危险
+1f996|dinosaur|nature|Dinosaur, T-Rex|ديناصور, تي ركس|Dinosaurier, T-Rex|Dinosaurio, T-Rex|Dinosaure, T-Rex|Dinossauro, T-Rex|Динозавр, тираннозавр|恐龙, 霸王龙
+1f409|dragon|nature|Dragon, myth|تنين, أسطورة|Drache, Sage|Dragón, mito|Dragon, mythe|Dragão, mito|Дракон, миф|龙, 神话
+1f335|cactus|nature|Cactus, desert|صبار, صحراء|Kaktus, Wüste|Cactus, desierto|Cactus, désert|Cacto, deserto|Кактус, пустыня|仙人掌, 沙漠
+1f332|tree|nature|Tree, forest|شجرة, غابة|Baum, Wald|Árbol, bosque|Arbre, forêt|Árvore, floresta|Дерево, лес|树, 森林
+1f334|palm-tree|nature|Palm tree, beach|نخلة, شاطئ|Palme, Strand|Palmera, playa|Palmier, plage|Palmeira, praia|Пальма, пляж|棕榈树, 海滩
+1f340|clover|nature|Clover, luck|برسيم, حظ|Kleeblatt, Glück|Trébol, suerte|Trèfle, chance|Trevo, sorte|Клевер, удача|四叶草, 幸运
+1f339|rose|nature|Rose, flower|وردة, زهرة|Rose, Blume|Rosa, flor|Rose, fleur|Rosa, flor|Роза, цветок|玫瑰, 花
+1f33b|sunflower|nature|Sunflower, summer|دوار الشمس, صيف|Sonnenblume, Sommer|Girasol, verano|Tournesol, été|Girassol, verão|Подсолнух, лето|向日葵, 夏天
+1f338|blossom|nature|Blossom, spring|زهر الكرز, ربيع|Blüte, Frühling|Flor de cerezo, primavera|Fleur de cerisier, printemps|Flor de cerejeira, primavera|Сакура, весна|樱花, 春天
+1f341|leaf|nature|Leaf, autumn|ورقة شجر, خريف|Blatt, Herbst|Hoja, otoño|Feuille, automne|Folha, outono|Лист, осень|枫叶, 秋天
+2600|sun|nature|Sun, sunny|شمس, مشمس|Sonne, sonnig|Sol, soleado|Soleil, ensoleillé|Sol, ensolarado|Солнце, ясно|太阳, 晴
+1f319|moon|nature|Moon, night|قمر, ليل|Mond, Nacht|Luna, noche|Lune, nuit|Lua, noite|Луна, ночь|月亮, 夜晚
+2b50|star|nature|Star, favourite|نجمة, مفضل|Stern, Favorit|Estrella, favorito|Étoile, favori|Estrela, favorito|Звезда, избранное|星星, 收藏
+26a1|lightning|nature|Lightning, fast|برق, سريع|Blitz, schnell|Rayo, rápido|Éclair, rapide|Raio, rápido|Молния, быстро|闪电, 快
+1f525|fire|nature|Fire, flame|نار, لهب|Feuer, Flamme|Fuego, llama|Feu, flamme|Fogo, chama|Огонь, пламя|火, 火焰
+1f4a7|droplet|nature|Droplet, water|قطرة, ماء|Tropfen, Wasser|Gota, agua|Goutte, eau|Gota, água|Капля, вода|水滴, 水
+1f30a|water-wave|nature|Water wave, ocean|موجة, محيط|Welle, Ozean|Ola, océano|Vague, océan|Onda, oceano|Волна, океан|海浪, 大海
+1f308|rainbow|nature|Rainbow, colours|قوس قزح, ألوان|Regenbogen, Farben|Arcoíris, colores|Arc-en-ciel, couleurs|Arco-íris, cores|Радуга, цвета|彩虹, 颜色
+2744|snowflake|nature|Snowflake, winter|ندفة ثلج, شتاء|Schneeflocke, Winter|Copo de nieve, invierno|Flocon, hiver|Floco de neve, inverno|Снежинка, зима|雪花, 冬天
+2601|cloud|nature|Cloud, sky|سحابة, سماء|Wolke, Himmel|Nube, cielo|Nuage, ciel|Nuvem, céu|Облако, небо|云, 天空
+1f30d|earth|nature|Earth, world|الأرض, عالم|Erde, Welt|Tierra, mundo|Terre, monde|Terra, mundo|Земля, мир|地球, 世界
+1f34e|apple|food|Apple, fruit|تفاحة, فاكهة|Apfel, Obst|Manzana, fruta|Pomme, fruit|Maçã, fruta|Яблоко, фрукт|苹果, 水果
+1f34c|banana|food|Banana, fruit|موزة, فاكهة|Banane, Obst|Plátano, fruta|Banane, fruit|Banana, fruta|Банан, фрукт|香蕉, 水果
+1f349|watermelon|food|Watermelon, summer|بطيخ, صيف|Wassermelone, Sommer|Sandía, verano|Pastèque, été|Melancia, verão|Арбуз, лето|西瓜, 夏天
+1f347|grapes|food|Grapes, fruit|عنب, فاكهة|Trauben, Obst|Uvas, fruta|Raisin, fruit|Uvas, fruta|Виноград, фрукт|葡萄, 水果
+1f353|strawberry|food|Strawberry, berry|فراولة, توت|Erdbeere, Beere|Fresa, baya|Fraise, baie|Morango, fruta|Клубника, ягода|草莓, 莓
+1f352|cherries|food|Cherries, fruit|كرز, فاكهة|Kirschen, Obst|Cerezas, fruta|Cerises, fruit|Cerejas, fruta|Вишня, ягода|樱桃, 水果
+1f34d|pineapple|food|Pineapple, tropical|أناناس, استوائي|Ananas, tropisch|Piña, tropical|Ananas, tropical|Abacaxi, tropical|Ананас, тропики|菠萝, 热带
+1f336|chili|food|Chili, spicy|فلفل حار, حار|Chili, scharf|Chile, picante|Piment, épicé|Pimenta, picante|Перец чили, остро|辣椒, 辣
+1f33d|corn|food|Corn, maize|ذرة, حبوب|Mais, Kolben|Maíz, mazorca|Maïs, épi|Milho, espiga|Кукуруза, початок|玉米, 粟米
+1f955|carrot|food|Carrot, vegetable|جزرة, خضار|Karotte, Gemüse|Zanahoria, verdura|Carotte, légume|Cenoura, legume|Морковь, овощ|胡萝卜, 蔬菜
+1f35e|bread|food|Bread, loaf|خبز, رغيف|Brot, Laib|Pan, hogaza|Pain, miche|Pão, forma|Хлеб, батон|面包, 吐司
+1f9c0|cheese|food|Cheese, cheesy|جبن, جبنة|Käse, käsig|Queso, cursi|Fromage, cliché|Queijo, brega|Сыр, сырный|奶酪, 芝士
+1f354|burger|food|Burger, fast food|برغر, وجبة سريعة|Burger, Fast Food|Hamburguesa, comida rápida|Burger, fast-food|Hambúrguer, lanche|Бургер, фастфуд|汉堡, 快餐
+1f35f|fries|food|Fries, chips|بطاطا مقلية, مقرمشات|Pommes, Fritten|Papas fritas, patatas|Frites, patates|Batata frita, fritas|Картошка фри, фри|薯条, 炸薯条
+1f355|pizza|food|Pizza, slice|بيتزا, شريحة|Pizza, Stück|Pizza, porción|Pizza, part|Pizza, fatia|Пицца, кусок|披萨, 一片
+1f32e|taco|food|Taco, Mexican|تاكو, مكسيكي|Taco, mexikanisch|Taco, mexicano|Taco, mexicain|Taco, mexicano|Тако, мексиканское|塔可, 墨西哥
+1f37f|popcorn|food|Popcorn, movie|فشار, فيلم|Popcorn, Kino|Palomitas, cine|Pop-corn, cinéma|Pipoca, cinema|Попкорн, кино|爆米花, 电影
+1f373|fried-egg|food|Fried egg, breakfast|بيض مقلي, فطور|Spiegelei, Frühstück|Huevo frito, desayuno|Œuf au plat, petit-déjeuner|Ovo frito, café da manhã|Яичница, завтрак|煎蛋, 早餐
+1f363|sushi|food|Sushi, Japanese|سوشي, ياباني|Sushi, japanisch|Sushi, japonés|Sushi, japonais|Sushi, japonês|Суши, японское|寿司, 日本
+1f366|ice-cream|food|Ice cream, sweet|مثلجات, حلو|Eis, süß|Helado, dulce|Glace, sucré|Sorvete, doce|Мороженое, сладкое|冰淇淋, 甜
+1f369|donut|food|Donut, sweet|دونات, حلوى|Donut, süß|Dónut, dulce|Donut, beignet|Rosquinha, doce|Пончик, сладкое|甜甜圈, 甜点
+1f36a|cookie|food|Cookie, biscuit|كعكة, بسكويت|Keks, Cookie|Galleta, cookie|Cookie, biscuit|Biscoito, cookie|Печенье, кукис|曲奇, 饼干
+1f382|cake|food|Cake, birthday|كعكة عيد, عيد ميلاد|Torte, Geburtstag|Tarta, cumpleaños|Gâteau, anniversaire|Bolo, aniversário|Торт, день рождения|蛋糕, 生日
+1f36b|chocolate|food|Chocolate, sweet|شوكولاتة, حلو|Schokolade, süß|Chocolate, dulce|Chocolat, sucré|Chocolate, doce|Шоколад, сладкое|巧克力, 甜
+2615|coffee|food|Coffee, tea|قهوة, شاي|Kaffee, Tee|Café, té|Café, thé|Café, chá|Кофе, чай|咖啡, 茶
+1f964|soft-drink|food|Soft drink, cola|مشروب غازي, كولا|Limo, Cola|Refresco, cola|Soda, cola|Refrigerante, cola|Газировка, кола|汽水, 可乐
+26bd|soccer-ball|things|Football, soccer|كرة قدم, هدف|Fußball, Tor|Fútbol, gol|Football, but|Futebol, gol|Футбол, гол|足球, 进球
+1f3c0|basketball|things|Basketball, hoop|كرة سلة, سلة|Basketball, Korb|Baloncesto, canasta|Basket, panier|Basquete, cesta|Баскетбол, кольцо|篮球, 投篮
+1f3be|tennis|things|Tennis, racket|تنس, مضرب|Tennis, Schläger|Tenis, raqueta|Tennis, raquette|Tênis, raquete|Теннис, ракетка|网球, 球拍
+1f94a|boxing-glove|things|Boxing glove, fight|قفاز ملاكمة, قتال|Boxhandschuh, Kampf|Guante de boxeo, pelea|Gant de boxe, combat|Luva de boxe, luta|Боксёрская перчатка, бой|拳击手套, 打架
+1f3c6|trophy|things|Trophy, winner|كأس, فائز|Pokal, Sieger|Trofeo, ganador|Trophée, gagnant|Troféu, vencedor|Кубок, победитель|奖杯, 冠军
+1f947|gold-medal|things|Gold medal, first|ميدالية ذهبية, الأول|Goldmedaille, Erster|Medalla de oro, primero|Médaille d'or, premier|Medalha de ouro, primeiro|Золотая медаль, первый|金牌, 第一
+1f3af|target|things|Target, bullseye|هدف, إصابة|Ziel, Volltreffer|Diana, blanco|Cible, dans le mille|Alvo, na mosca|Мишень, в яблочко|靶心, 命中
+1f3ae|gamepad|things|Gamepad, gaming|يد تحكم, ألعاب|Gamepad, Gaming|Mando, videojuegos|Manette, jeux vidéo|Controle, games|Геймпад, игры|手柄, 游戏
+1f3b2|dice|things|Dice, luck|نرد, حظ|Würfel, Glück|Dado, suerte|Dé, chance|Dado, sorte|Кубик, удача|骰子, 运气
+1f3a7|headphones|things|Headphones, music|سماعات, موسيقى|Kopfhörer, Musik|Auriculares, música|Casque, musique|Fones, música|Наушники, музыка|耳机, 音乐
+1f3a4|microphone|things|Microphone, sing|ميكروفون, غناء|Mikrofon, singen|Micrófono, cantar|Micro, chanter|Microfone, cantar|Микрофон, петь|麦克风, 唱歌
+1f3b8|guitar|things|Guitar, rock|غيتار, روك|Gitarre, Rock|Guitarra, rock|Guitare, rock|Guitarra, rock|Гитара, рок|吉他, 摇滚
+1f3ac|clapperboard|things|Clapperboard, action|لوح التصوير, أكشن|Filmklappe, Action|Claqueta, acción|Clap, action|Claquete, ação|Хлопушка, мотор|场记板, 开拍
+1f4f7|camera|things|Camera, photo|كاميرا, صورة|Kamera, Foto|Cámara, foto|Appareil photo, photo|Câmera, foto|Камера, фото|相机, 照片
+1f4f1|phone|things|Phone, mobile|هاتف, جوال|Handy, Telefon|Móvil, teléfono|Téléphone, portable|Celular, telefone|Телефон, мобильный|手机, 电话
+1f4bb|laptop|things|Laptop, computer|حاسوب محمول, حاسوب|Laptop, Computer|Portátil, ordenador|Portable, ordinateur|Notebook, computador|Ноутбук, компьютер|笔记本电脑, 电脑
+1f5b1|computer-mouse|things|Computer mouse, click|فأرة الحاسوب, نقرة|Computermaus, Klick|Ratón de PC, clic|Souris de PC, clic|Mouse, clique|Компьютерная мышь, клик|鼠标, 点击
+1f4a1|light-bulb|things|Light bulb, idea|مصباح, فكرة|Glühbirne, Idee|Bombilla, idea|Ampoule, idée|Lâmpada, ideia|Лампочка, идея|灯泡, 主意
+1f50b|battery|things|Battery, energy|بطارية, طاقة|Batterie, Energie|Batería, energía|Batterie, énergie|Bateria, energia|Батарея, энергия|电池, 能量
+1f4b0|money-bag|things|Money bag, cash|كيس نقود, مال|Geldsack, Bargeld|Bolsa de dinero, pasta|Sac d'argent, fric|Saco de dinheiro, grana|Мешок денег, наличные|钱袋, 钱
+1f48e|gem|things|Gem, diamond|جوهرة, ألماس|Edelstein, Diamant|Gema, diamante|Gemme, diamant|Gema, diamante|Самоцвет, алмаз|宝石, 钻石
+1f451|crown|things|Crown, king|تاج, ملك|Krone, König|Corona, rey|Couronne, roi|Coroa, rei|Корона, король|皇冠, 国王
+1f381|gift|things|Gift, present|هدية, مفاجأة|Geschenk, Präsent|Regalo, sorpresa|Cadeau, surprise|Presente, surpresa|Подарок, сюрприз|礼物, 惊喜
+1f388|balloon|things|Balloon, party|بالون, حفلة|Luftballon, Party|Globo, fiesta|Ballon, fête|Balão, festa|Шарик, вечеринка|气球, 派对
+1f389|party-popper|things|Party popper, congrats|مفرقعة الحفلات, تهانينا|Konfetti, Glückwunsch|Confeti, felicidades|Cotillons, bravo|Confete, parabéns|Хлопушка-конфетти, поздравляю|礼花, 恭喜
+1f514|bell|things|Bell, notify|جرس, تنبيه|Glocke, Hinweis|Campana, aviso|Cloche, notification|Sino, aviso|Колокольчик, уведомление|铃铛, 提醒
+1f4a3|bomb|things|Bomb, boom|قنبلة, انفجار|Bombe, bumm|Bomba, bum|Bombe, boum|Bomba, bum|Бомба, бум|炸弹, 轰
+2694|swords|things|Swords, battle|سيفان, معركة|Schwerter, Kampf|Espadas, batalla|Épées, bataille|Espadas, batalha|Мечи, битва|双剑, 战斗
+1f6e1|shield|things|Shield, defence|درع, دفاع|Schild, Abwehr|Escudo, defensa|Bouclier, défense|Escudo, defesa|Щит, защита|盾牌, 防御
+1f511|key|things|Key, unlock|مفتاح, فتح|Schlüssel, öffnen|Llave, abrir|Clé, ouvrir|Chave, abrir|Ключ, открыть|钥匙, 解锁
+23f0|alarm-clock|things|Alarm clock, time|منبه, وقت|Wecker, Zeit|Despertador, hora|Réveil, heure|Despertador, hora|Будильник, время|闹钟, 时间
+1f680|rocket|things|Rocket, launch|صاروخ, انطلاق|Rakete, Start|Cohete, despegue|Fusée, décollage|Foguete, decolar|Ракета, запуск|火箭, 发射
+2708|airplane|things|Airplane, travel|طائرة, سفر|Flugzeug, Reise|Avión, viaje|Avion, voyage|Avião, viagem|Самолёт, путешествие|飞机, 旅行
+1f697|car|things|Car, drive|سيارة, قيادة|Auto, fahren|Coche, conducir|Voiture, conduire|Carro, dirigir|Машина, ехать|汽车, 开车
+1f6f8|ufo|things|UFO, saucer|طبق طائر, فضاء|UFO, Untertasse|OVNI, platillo|OVNI, soucoupe|OVNI, disco voador|НЛО, тарелка|飞碟, 不明飞行物
+1f4cc|pin|things|Pin, note|دبوس, ملاحظة|Pinnnadel, Notiz|Chincheta, nota|Punaise, note|Alfinete, nota|Кнопка, заметка|图钉, 标记
+2764|red-heart|symbols|Red heart, love|قلب أحمر, حب|Rotes Herz, Liebe|Corazón rojo, amor|Cœur rouge, amour|Coração vermelho, amor|Красное сердце, любовь|红心, 爱
+1f49b|yellow-heart|symbols|Yellow heart, friend|قلب أصفر, صداقة|Gelbes Herz, Freundschaft|Corazón amarillo, amistad|Cœur jaune, amitié|Coração amarelo, amizade|Жёлтое сердце, дружба|黄心, 友情
+1f49a|green-heart|symbols|Green heart, nature|قلب أخضر, طبيعة|Grünes Herz, Natur|Corazón verde, naturaleza|Cœur vert, nature|Coração verde, natureza|Зелёное сердце, природа|绿心, 自然
+1f499|blue-heart|symbols|Blue heart, trust|قلب أزرق, ثقة|Blaues Herz, Vertrauen|Corazón azul, confianza|Cœur bleu, confiance|Coração azul, confiança|Синее сердце, доверие|蓝心, 信任
+1f49c|purple-heart|symbols|Purple heart, care|قلب بنفسجي, اهتمام|Lila Herz, Zuneigung|Corazón morado, cariño|Cœur violet, tendresse|Coração roxo, carinho|Фиолетовое сердце, забота|紫心, 关爱
+1f5a4|black-heart|symbols|Black heart, dark|قلب أسود, ظلام|Schwarzes Herz, dunkel|Corazón negro, oscuro|Cœur noir, sombre|Coração preto, sombrio|Чёрное сердце, тьма|黑心, 黑暗
+1f494|broken-heart|symbols|Broken heart, sad|قلب مكسور, حزن|Gebrochenes Herz, traurig|Corazón roto, triste|Cœur brisé, triste|Coração partido, triste|Разбитое сердце, грусть|心碎, 伤心
+1f495|two-hearts|symbols|Two hearts, romance|قلبان, غرام|Zwei Herzen, Romanze|Dos corazones, romance|Deux cœurs, romance|Dois corações, romance|Два сердца, романтика|两颗心, 浪漫
+1f4af|hundred|symbols|Hundred, perfect|مئة, مثالي|Hundert, perfekt|Cien, perfecto|Cent, parfait|Cem, perfeito|Сто, идеально|满分, 一百
+1f4a5|boom|symbols|Boom, bang|انفجار, دوي|Bumm, Knall|Bum, explosión|Boum, explosion|Bum, explosão|Бум, взрыв|爆炸, 砰
+1f4a2|anger|symbols|Anger, mad|غضب, انزعاج|Ärger, sauer|Enfado, rabia|Colère, énervé|Raiva, irritado|Злость, бесит|怒, 生气
+1f4a4|zzz|symbols|Zzz, sleep|نوم, نعاس|Zzz, Schlaf|Zzz, sueño|Zzz, dodo|Zzz, sono|Zzz, сон|睡觉, 困了
+1f4a8|dash|symbols|Dash, speed|اندفاع, سرعة|Düsen, Tempo|Carrera, velocidad|Fonce, vitesse|Disparada, velocidade|Рывок, скорость|冲, 速度
+1f4ac|speech-bubble|symbols|Speech bubble, chat|فقاعة كلام, دردشة|Sprechblase, Chat|Bocadillo, chat|Bulle, discussion|Balão de fala, chat|Реплика, чат|对话框, 聊天
+2728|sparkles|symbols|Sparkles, shine|بريق, لمعان|Funkeln, Glanz|Destellos, brillo|Étincelles, éclat|Brilhos, brilho|Блёстки, сияние|闪亮, 闪闪
+2705|check|symbols|Check, done|صح, تم|Haken, erledigt|Listo, hecho|Coche, fait|Certo, feito|Галочка, готово|对勾, 完成
+274c|cross|symbols|Cross, wrong|خطأ, لا|Kreuz, falsch|Cruz, mal|Croix, faux|Xis, errado|Крестик, неверно|叉, 错
+2757|exclamation|symbols|Exclamation, important|تعجب, مهم|Ausrufezeichen, wichtig|Exclamación, importante|Exclamation, important|Exclamação, importante|Восклицание, важно|感叹号, 重要
+2753|question|symbols|Question, what|استفهام, ماذا|Fragezeichen, was|Pregunta, qué|Question, quoi|Pergunta, o quê|Вопрос, что|问号, 什么
+26a0|warning|symbols|Warning, caution|تحذير, انتباه|Warnung, Achtung|Advertencia, cuidado|Avertissement, attention|Aviso, cuidado|Предупреждение, осторожно|警告, 小心
+1f6ab|forbidden|symbols|Forbidden, no|ممنوع, لا|Verboten, nein|Prohibido, no|Interdit, non|Proibido, não|Запрещено, нет|禁止, 不行
+2b06|arrow-up|symbols|Arrow up, above|سهم للأعلى, أعلى|Pfeil hoch, oben|Flecha arriba, sube|Flèche haut, monter|Seta para cima, subir|Стрелка вверх, выше|上箭头, 向上
+2b07|arrow-down|symbols|Arrow down, below|سهم للأسفل, أسفل|Pfeil runter, unten|Flecha abajo, baja|Flèche bas, descendre|Seta para baixo, descer|Стрелка вниз, ниже|下箭头, 向下
+2b05|arrow-left|symbols|Arrow left, back|سهم لليسار, رجوع|Pfeil links, zurück|Flecha izquierda, atrás|Flèche gauche, retour|Seta à esquerda, voltar|Стрелка влево, назад|左箭头, 返回
+27a1|arrow-right|symbols|Arrow right, next|سهم لليمين, التالي|Pfeil rechts, weiter|Flecha derecha, siguiente|Flèche droite, suivant|Seta à direita, próximo|Стрелка вправо, далее|右箭头, 下一个
+1f195|new|symbols|New, fresh|جديد, حديث|Neu, frisch|Nuevo, novedad|Nouveau, neuf|Novo, novidade|Новое, свежее|新, 全新
+1f19a|versus|symbols|Versus, VS|ضد, مواجهة|Gegen, VS|Contra, VS|Contre, VS|Contra, VS|Против, VS|对决, VS
+1f3b5|music-note|symbols|Music note, song|نوتة موسيقية, أغنية|Musiknote, Lied|Nota musical, canción|Note de musique, chanson|Nota musical, canção|Нота, песня|音符, 歌曲

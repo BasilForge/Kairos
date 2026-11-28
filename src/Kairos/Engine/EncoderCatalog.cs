@@ -11,6 +11,9 @@ public sealed record EncoderChoice(string Id, EncoderVendor Vendor, VideoCodec C
 
     /// <summary>x264's speed: faster on a CPU with fewer threads (it records while the game runs).</summary>
     public string X264Preset { get; init; } = "veryfast";
+
+    /// <summary>Each picture encoded in two strips on the card's two NVENCs (<see cref="EncoderCatalog.SplitsFrames"/>).</summary>
+    public bool SplitEncode { get; init; }
 }
 
 /// <summary>Hardware encoders from every GPU vendor libobs supports, and how to configure each one.</summary>
@@ -19,8 +22,9 @@ public static class EncoderCatalog
     public const string X264 = "obs_x264";
 
     /// <summary>
-    /// Each vendor's texture encoder first (the picture stays on the card), then the one that copies it over: what a laptop
-    /// with two GPUs gets, as Kairos draws on the one driving the screen (Intel) and the NVIDIA or AMD card encodes.
+    /// Each vendor's texture encoder first (the picture stays on the card), then the one that copies it over: what a PC gets
+    /// whose picture is drawn on another card than the one that encodes (a laptop that cannot draw on its graphics card, a
+    /// desktop whose first screen is on its own chip; <see cref="GpuAdapters.Pick"/>).
     /// </summary>
     static readonly (VideoCodec Codec, EncoderVendor Vendor, string Id)[] Table =
     [
@@ -65,6 +69,13 @@ public static class EncoderCatalog
         Table.FirstOrDefault(r => r.Id == id) is { Id: not null } row ? new EncoderChoice(row.Id, row.Vendor, row.Codec)
             : new EncoderChoice(X264, EncoderVendor.Software, VideoCodec.H264);
 
+    /// <summary>
+    /// Split encoding: HEVC or AV1 on NVIDIA at 4K (2160 lines) and 120 fps or more, on a card with two NVENCs
+    /// (<see cref="Gpus.TwoNvencs"/>), where one NVENC cannot keep up.
+    /// </summary>
+    public static bool SplitsFrames(EncoderChoice choice, int height, int fps, string? gpu) =>
+        choice.Vendor == EncoderVendor.Nvidia && choice.Codec != VideoCodec.H264 && height >= 2160 && fps >= 120 && Gpus.TwoNvencs(gpu);
+
     public static string CodecName(VideoCodec codec) => codec switch { VideoCodec.Av1 => "AV1", VideoCodec.Hevc => "HEVC", _ => "H.264" };
 
     /// <summary>
@@ -75,6 +86,9 @@ public static class EncoderCatalog
         new[] { EncoderVendor.Nvidia, EncoderVendor.Amd, EncoderVendor.Intel }
             .Select(v => Table.Where(r => r.Vendor == v && available.Contains(r.Id)).Select(r => r.Id).ToArray())
             .FirstOrDefault(ids => ids.Length > 0) ?? [];
+
+    /// <summary>Every card's encoders of <paramref name="codec"/>.</summary>
+    public static IEnumerable<string> IdsOf(VideoCodec codec) => Table.Where(r => r.Codec == codec).Select(r => r.Id);
 
     /// <summary>Whether a hardware encoder exists for <paramref name="codec"/>.</summary>
     public static bool HasHardware(VideoCodec codec, IReadOnlyCollection<string> available) =>
@@ -94,9 +108,11 @@ public static class EncoderCatalog
 
     /// <summary>
     /// libobs encoder settings for <paramref name="choice"/>, from the quality numbers in <paramref name="plan"/>;
-    /// <paramref name="light"/>: NVIDIA's encoder kept off the shader cores a game fills (<see cref="LagRelief.LightEncoder"/>).
+    /// <paramref name="light"/>: NVIDIA's encoder kept off the shader cores a game fills, AMD's and Intel's one preset faster
+    /// at the same quality number (<see cref="LagRelief.LightEncoder"/>);
+    /// <paramref name="tenBit"/>: an HDR clip's (P010): HEVC Main10 on NVIDIA (AMD and Intel take their 10-bit profile from the picture).
     /// </summary>
-    public static Dictionary<string, object> Settings(EncoderPlan plan, EncoderChoice choice, bool light = false)
+    public static Dictionary<string, object> Settings(EncoderPlan plan, EncoderChoice choice, bool light = false, bool tenBit = false)
     {
         // plan.Cq is on the 1-63 scale for AV1 and the 1-51 scale for HEVC/H.264 (see EncoderPresets).
         long cq = plan.Cq;
@@ -117,8 +133,16 @@ public static class EncoderCatalog
                 // its gameplay VMAF came out as high or higher (H.264 95.8 -> 96.5, HEVC 95.6 -> 96.3, AV1 96.3 -> 96.7),
                 // the clips about 5 % larger.
                 s["multipass"] = light ? "disabled" : "qres";
-                s["profile"] = profile;
+                s["profile"] = tenBit && choice.Codec == VideoCodec.Hevc ? "main10" : profile;
                 s["bf"] = choice.NoBFrames ? 0L : (long)plan.BFrames;
+                // HEVC: the middle B-frame is a reference too (measured at 1440p60: VMAF 95.42 -> 95.55, 0.8 % smaller, no
+                // slower). AV1 came out 0.15 VMAF lower with it, so it is left off there.
+                if (choice.Codec == VideoCodec.Hevc && !choice.NoBFrames && plan.BFrames > 0)
+                    s["bframe_ref_mode"] = 2L; // NV_ENC_BFRAME_REF_MODE_MIDDLE
+                // 4K at 120 fps: one NVENC keeps up with ~90 (HEVC) or ~80 (AV1) on an RTX 4070 Ti; two strips on its two
+                // NVENCs ~155, about the same VMAF (HEVC +0.2, AV1 -0.3).
+                if (choice.SplitEncode)
+                    s["split_encode"] = 2L; // NV_ENC_SPLIT_TWO_FORCED_MODE
                 s["lookahead"] = false;
                 s["adaptive_quantization"] = !light;
                 break;
@@ -126,7 +150,7 @@ public static class EncoderCatalog
                 s["rate_control"] = "QVBR";
                 s["cqp"] = choice.Codec == VideoCodec.Av1 ? cq : cq51;
                 s["bitrate"] = (long)plan.MaxBitrateKbps;
-                s["preset"] = "quality";
+                s["preset"] = light ? "balanced" : "quality"; // obs-ffmpeg's AMF: quality, balanced, speed
                 s["profile"] = profile;
                 s["bf"] = choice.Codec == VideoCodec.Hevc ? 0L : 2L;
                 break;
@@ -134,7 +158,7 @@ public static class EncoderCatalog
                 s["rate_control"] = "ICQ";
                 s["icq_quality"] = cq51;
                 s["max_bitrate"] = (long)plan.MaxBitrateKbps;
-                s["target_usage"] = "TU4";
+                s["target_usage"] = light ? "TU6" : "TU4"; // obs-qsv11: TU1 (slowest) to TU7
                 s["profile"] = profile;
                 break;
             default:

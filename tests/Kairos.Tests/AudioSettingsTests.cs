@@ -25,14 +25,32 @@ public static class AudioSettingsTests
     {
         var s = SettingsStore.Load(TempFile());
         Assert.Equal(AudioLayout.Separate, s.Audio.Layout, "new installs");
-        Assert.Equal("Game,Discord,Microphone,OtherSounds", string.Join(",", s.Audio.Sources.Select(r => r.Kind)), "the built-in rows");
-        Assert.True(s.Audio.Sources.All(r => r.OwnTrack && r.Volume == 1 && !r.Muted), "each on its own track, full, heard");
+        Assert.Equal("Microphone,Game,Discord,OtherSounds", string.Join(",", s.Audio.Sources.Select(r => r.Kind)), "the built-in rows");
+        Assert.True(s.Audio.Sources.All(r => r.Volume == 1 && !r.Muted), "each full, heard");
         Assert.Equal(4, s.Audio.Sources.Select(r => r.Id).Distinct().Count(), "ids are unique");
     }
 
     /// <summary>
+    /// 1.2's betas wrote a "Track for editing" switch a row: it is gone (a track of its own is what the layout is for).
+    /// A file with one switched off loads, and the row has its track.
+    /// </summary>
+    [Test]
+    public static void A_file_with_a_track_switch_off_still_loads_and_the_row_has_a_track()
+    {
+        var s = new AppSettings();
+        s.Audio.Layout = AudioLayout.Separate;
+        s.Normalize();
+        string json = SettingsStore.Serialize(s).Replace("\"kind\"", "\"ownTrack\": false, \"kind\"", StringComparison.Ordinal);
+        Assert.True(json.Split("\"ownTrack\": false").Length == 5, "the old switch, off, on each of the four rows");
+        var back = SettingsStore.Deserialize(json);
+        back.Normalize();
+        var plan = Kairos.Engine.Audio.TrackPlanner.Plan(back.Audio);
+        Assert.Equal("Mix,Microphone,Game,Discord,Other sounds", string.Join(",", plan.Names), "each row has its own track");
+    }
+
+    /// <summary>
     /// Playback devices added as rows (a mixer's channels) come back after a restart as they were: their kind, the
-    /// device's own id (what libobs opens), name, level, mute and own track, written to the file and read again.
+    /// device's own id (what libobs opens), name, level and mute, written to the file and read again.
     /// </summary>
     [Test]
     public static void Playback_device_rows_come_back_after_a_restart()
@@ -41,16 +59,12 @@ public static class AudioSettingsTests
         var s = new AppSettings();
         s.Audio.Layout = AudioLayout.Separate;
         s.Normalize();
-        const string music = "{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}", chat = "{0.0.0.00000000}.{66666666-7777-8888-9999-000000000000}";
-        s.Audio.Sources.Add(new AudioSource { Id = "output:a1", Kind = AudioSourceKind.Output, Target = music, Label = "Music (TC-Helicon GoXLR)", Volume = 0.7, OwnTrack = true });
-        s.Audio.Sources.Add(new AudioSource { Id = "output:b2", Kind = AudioSourceKind.Output, Target = chat, Label = "Speakers (RODECaster Duo Chat)", Muted = true });
+        const string music = "{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}";
+        s.Audio.Sources.Add(new AudioSource { Id = "output:a1", Kind = AudioSourceKind.Output, Target = music, Label = "Music (TC-Helicon GoXLR)", Volume = 0.7, Muted = true });
         SettingsStore.Save(path, s);
         Assert.True(File.ReadAllText(path).Contains("\"Output\"", StringComparison.Ordinal), "the kind is written by name");
-        var back = SettingsStore.Load(path);
-        var a = back.Audio.Sources.Single(r => r.Id == "output:a1");
-        var b = back.Audio.Sources.Single(r => r.Id == "output:b2");
-        Assert.True(a is { Kind: AudioSourceKind.Output, Target: music, Label: "Music (TC-Helicon GoXLR)", Volume: 0.7, OwnTrack: true, Muted: false }, "the first device row as it was");
-        Assert.True(b is { Kind: AudioSourceKind.Output, Target: chat, Muted: true }, "the second, muted");
+        var a = SettingsStore.Load(path).Audio.Sources.Single(r => r.Id == "output:a1");
+        Assert.True(a is { Kind: AudioSourceKind.Output, Target: music, Label: "Music (TC-Helicon GoXLR)", Volume: 0.7, Muted: true }, "the device row as it was, muted");
     }
 
     [Test]
@@ -59,13 +73,14 @@ public static class AudioSettingsTests
         var s = new AppSettings();
         s.Audio.Layout = AudioLayout.Separate;
         s.Normalize();
-        s.Audio.Sources.Add(new AudioSource { Id = "app:spotify", Kind = AudioSourceKind.App, Target = "Spotify", Volume = 0.4, OwnTrack = false });
-        s.Audio.Sources.RemoveAll(r => r.Kind == AudioSourceKind.Discord);
+        s.Audio.Sources.Add(new AudioSource { Id = "app:spotify", Kind = AudioSourceKind.App, Target = "Spotify", Volume = 0.4 });
+        s.Audio.Sources.RemoveAll(r => r.Kind is AudioSourceKind.Discord or AudioSourceKind.Microphone);
         var back = SettingsStore.Deserialize(SettingsStore.Serialize(s));
         back.Normalize();
-        Assert.True(back.Audio.Sources.Any(r => r.Kind == AudioSourceKind.Discord), "a built-in row can't go missing");
+        Assert.True(back.Audio.Sources.Any(r => r.Kind == AudioSourceKind.Microphone), "a row that can't be removed can't go missing");
+        Assert.True(back.Audio.Sources.All(r => r.Kind != AudioSourceKind.Discord), "Discord, removed (its X), stays so");
         var spotify = back.Audio.Sources.Single(r => r.Id == "app:spotify");
-        Assert.True(spotify.Target == "Spotify" && spotify.Volume == 0.4 && !spotify.OwnTrack, "an added app row as it was");
+        Assert.True(spotify.Target == "Spotify" && spotify.Volume == 0.4, "an added app row as it was");
     }
 
     [Test]
@@ -78,8 +93,8 @@ public static class AudioSettingsTests
         after.Audio.Sources[0].Volume = 0.3;
         after.Audio.Sources[1].Muted = true;
         Assert.True(!SettingsDiff.NeedsRebuild(before, after), "set on the running sources");
-        after.Audio.Sources[2].OwnTrack = false;
-        Assert.True(SettingsDiff.NeedsRebuild(before, after), "a track more or less needs new encoders");
+        after.Audio.Sources.Add(new AudioSource { Id = "app:spotify", Kind = AudioSourceKind.App, Target = "Spotify" });
+        Assert.True(SettingsDiff.NeedsRebuild(before, after), "a row, so a track, more needs new encoders");
         var layout = SettingsStore.Deserialize(SettingsStore.Serialize(before));
         layout.Audio.Layout = AudioLayout.Together;
         Assert.True(SettingsDiff.NeedsRebuild(before, layout), "another layout");
@@ -119,5 +134,33 @@ public static class AudioSettingsTests
         var live = LiveAudio.Of(s.Audio);
         Assert.Equal((0.3, true), live.For("other"), "the row's volume and mute");
         Assert.Equal((1.0, false), live.For("app:new"), "a row it does not know: as recorded");
+    }
+
+    /// <summary>
+    /// libobs applies a source's volume after its filters: the part above full goes to the gain filter, before the
+    /// limiter, so 200 % still never passes -1 dBFS.
+    /// </summary>
+    [Test]
+    public static void Volumes_above_full_go_through_the_gain_before_the_limiter()
+    {
+        static string Shown((float Volume, double GainDb) split) => FormattableString.Invariant($"{split.Volume:0.##} {split.GainDb:0.##}");
+        Assert.Equal("1 6.02", Shown(LiveAudio.Split(2.0)), "200 %: full on the source, +6 dB in the gain");
+        Assert.Equal("1 3.52", Shown(LiveAudio.Split(1.5)), "150 %");
+        Assert.Equal("1 0", Shown(LiveAudio.Split(1.0)), "100 %: nothing in the gain");
+        Assert.Equal("0.5 0", Shown(LiveAudio.Split(0.5)), "below full: on the source, as before");
+        Assert.Equal("1 6.02", Shown(LiveAudio.Split(3)), "past 200 %: held at 200 %");
+        Assert.Equal("0 0", Shown(LiveAudio.Split(-1)), "below nothing: silent");
+    }
+
+    /// <summary>Noise suppression is off unless chosen (an old file and a new install alike) and builds the microphone again when switched.</summary>
+    [Test]
+    public static void Noise_suppression_starts_off_and_switching_it_rebuilds()
+    {
+        Assert.True(!new AppSettings().Audio.NoiseSuppression && !SettingsStore.NewInstall().Audio.NoiseSuppression, "off by default");
+        var before = new AppSettings();
+        var after = SettingsStore.Copy(before);
+        after.Audio.NoiseSuppression = true;
+        Assert.True(SettingsDiff.NeedsRebuild(before, after), "the microphone is built with its filter");
+        Assert.True(SettingsStore.Deserialize(SettingsStore.Serialize(after)).Audio.NoiseSuppression, "kept in the settings file");
     }
 }

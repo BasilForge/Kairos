@@ -55,6 +55,22 @@ public static class EncoderCatalogTests
     }
 
     [Test]
+    public static void The_light_step_makes_AMD_balanced_and_Intel_faster()
+    {
+        var amd = new EncoderChoice("h265_texture_amf", EncoderVendor.Amd, VideoCodec.Hevc);
+        var intel = new EncoderChoice("obs_qsv11_v2", EncoderVendor.Intel, VideoCodec.H264);
+        var cpu = new EncoderChoice("obs_x264", EncoderVendor.Software, VideoCodec.H264);
+        var (plan, h264) = (PlanFor(VideoCodec.Hevc), PlanFor(VideoCodec.H264));
+        var (amdFull, amdLight) = (EncoderCatalog.Settings(plan, amd), EncoderCatalog.Settings(plan, amd, light: true));
+        Assert.Equal(("quality", "balanced"), ((string)amdFull["preset"], (string)amdLight["preset"]), "AMD: one preset faster");
+        Assert.Equal((amdFull["cqp"], amdFull["bitrate"]), (amdLight["cqp"], amdLight["bitrate"]), "the same quality number and ceiling");
+        var (intelFull, intelLight) = (EncoderCatalog.Settings(h264, intel), EncoderCatalog.Settings(h264, intel, light: true));
+        Assert.Equal(("TU4", "TU6"), ((string)intelFull["target_usage"], (string)intelLight["target_usage"]), "Intel: two speeds faster");
+        Assert.Equal(intelFull["icq_quality"], intelLight["icq_quality"], "the same quality number");
+        Assert.Equal(EncoderCatalog.Settings(h264, cpu)["preset"], EncoderCatalog.Settings(h264, cpu, light: true)["preset"], "the CPU's encoder has no light step");
+    }
+
+    [Test]
     public static void Amd_settings_use_qvbr_quality_level()
     {
         var s = EncoderCatalog.Settings(PlanFor(VideoCodec.Hevc), new EncoderChoice("h265_texture_amf", EncoderVendor.Amd, VideoCodec.Hevc));
@@ -120,6 +136,50 @@ public static class EncoderCatalogTests
         var pascal = new EncoderChoice("obs_nvenc_hevc_tex", EncoderVendor.Nvidia, VideoCodec.Hevc) { NoBFrames = true };
         Assert.Equal(0L, (long)EncoderCatalog.Settings(PlanFor(VideoCodec.Hevc), pascal)["bf"], "no B-frames asked of a Pascal card");
         Assert.Equal(2L, (long)EncoderCatalog.Settings(PlanFor(VideoCodec.Hevc), pascal with { NoBFrames = false })["bf"], "an RTX card keeps them");
+    }
+
+    [Test]
+    public static void Hevc_uses_its_middle_b_frame_as_a_reference_and_nothing_else_changes()
+    {
+        var hevc = new EncoderChoice("obs_nvenc_hevc_tex", EncoderVendor.Nvidia, VideoCodec.Hevc);
+        var s = EncoderCatalog.Settings(PlanFor(VideoCodec.Hevc), hevc);
+        Assert.Equal(2L, (long)s["bframe_ref_mode"], "HEVC: the middle B-frame (measured: no worse, a little smaller)");
+        Assert.True((string)s["preset"] == "p5" && (long)s["keyint_sec"] == 1 && (string)s["rate_control"] == "CQVBR", "p5, 1 s key frames, CQ as before");
+        Assert.True(!EncoderCatalog.Settings(PlanFor(VideoCodec.Hevc), hevc with { NoBFrames = true }).ContainsKey("bframe_ref_mode"), "no B-frames: nothing to refer to");
+        Assert.True(!EncoderCatalog.Settings(PlanFor(VideoCodec.Av1), new EncoderChoice("obs_nvenc_av1_tex", EncoderVendor.Nvidia, VideoCodec.Av1)).ContainsKey("bframe_ref_mode"),
+            "AV1: measured 0.15 VMAF lower with it: left off");
+        Assert.True(!EncoderCatalog.Settings(PlanFor(VideoCodec.H264), new EncoderChoice("obs_nvenc_h264_tex", EncoderVendor.Nvidia, VideoCodec.H264)).ContainsKey("bframe_ref_mode"),
+            "H.264: as before");
+    }
+
+    [Test]
+    public static void Split_encoding_only_for_4k_at_120_on_a_card_with_two_nvencs()
+    {
+        var hevc = new EncoderChoice("obs_nvenc_hevc_tex", EncoderVendor.Nvidia, VideoCodec.Hevc);
+        var av1 = new EncoderChoice("obs_nvenc_av1_tex", EncoderVendor.Nvidia, VideoCodec.Av1);
+        const string Card = "NVIDIA GeForce RTX 4070 Ti";
+        Assert.True(EncoderCatalog.SplitsFrames(hevc, 2160, 120, Card) && EncoderCatalog.SplitsFrames(av1, 2160, 144, Card), "4K at 120 and more");
+        Assert.True(!EncoderCatalog.SplitsFrames(hevc, 2160, 60, Card) && !EncoderCatalog.SplitsFrames(hevc, 1440, 240, Card), "one NVENC keeps up");
+        Assert.True(!EncoderCatalog.SplitsFrames(new EncoderChoice("obs_nvenc_h264_tex", EncoderVendor.Nvidia, VideoCodec.H264), 2160, 120, Card), "H.264: never");
+        Assert.True(!EncoderCatalog.SplitsFrames(hevc, 2160, 120, "NVIDIA GeForce RTX 4070") && !EncoderCatalog.SplitsFrames(hevc, 2160, 120, "NVIDIA GeForce RTX 4090 Laptop GPU"),
+            "one NVENC, or a laptop chip");
+        Assert.True(Gpus.TwoNvencs("NVIDIA GeForce RTX 4070 Ti SUPER") && Gpus.TwoNvencs("NVIDIA GeForce RTX 4080 SUPER") && Gpus.TwoNvencs("NVIDIA GeForce RTX 5090")
+                    && Gpus.TwoNvencs("NVIDIA GeForce RTX 5070 Ti"), "the cards with two");
+        Assert.True(!Gpus.TwoNvencs("NVIDIA GeForce RTX 5070") && !Gpus.TwoNvencs("NVIDIA GeForce RTX 3090") && !Gpus.TwoNvencs(null), "the cards with one");
+        Assert.Equal(2L, (long)EncoderCatalog.Settings(PlanFor(VideoCodec.Hevc), hevc with { SplitEncode = true })["split_encode"], "two strips");
+        Assert.True(!EncoderCatalog.Settings(PlanFor(VideoCodec.Hevc), hevc).ContainsKey("split_encode"), "else NVIDIA's own choice, as before");
+    }
+
+    /// <summary>
+    /// Intel's plugin took about half a second of the engine's thread after every start (479-494 ms in real logs) on
+    /// PCs where Quick Sync may never record: it loads only where libobs draws on an Intel chip that has it.
+    /// </summary>
+    [Test]
+    public static void Quick_sync_loads_only_where_intel_draws()
+    {
+        Assert.True(!ObsHost.WantsQsv("NVIDIA GeForce RTX 4070 Ti") && !ObsHost.WantsQsv("AMD Radeon RX 7800 XT"), "NVIDIA and AMD: never loaded");
+        Assert.True(ObsHost.WantsQsv("Intel(R) UHD Graphics 770") && ObsHost.WantsQsv("Intel(R) Arc(TM) A770 Graphics"), "an Intel chip or card: loaded");
+        Assert.True(!ObsHost.WantsQsv("Intel(R) HD Graphics 4600") && !ObsHost.WantsQsv(null), "Haswell, or no adapter known: never");
     }
 
     /// <summary>A start that fails with B-frames is tried once more on the same encoder without them.</summary>

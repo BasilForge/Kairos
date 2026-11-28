@@ -9,14 +9,18 @@ namespace Kairos.Ui.Edit;
 public enum EditorMode { Library, Share }
 
 /// <summary>What a press on the picture does: choose and move things (None), or draw lines, a shape, a blur box, a crop.</summary>
-public enum EditMode { None, Draw, Shapes, Blur, Crop, Zoom }
+public enum EditMode { None, Draw, Shapes, Blur, Crop, Zoom, Transitions }
 
-/// <summary>A row of the timeline: the clip's parts, then one row per kind of item (shown only when it has some). Captions
-/// and typed texts are all texts: one row.</summary>
-public enum TimelineRow { Video, Text, Draw, Shapes }
+/// <summary>What a whole-row choice takes (Shift-click ranges, Ctrl+A): the clip's parts, or the items of one kind (captions and
+/// typed texts are all texts); each item still has a layer of its own (<see cref="Layers.Build"/>).</summary>
+public enum TimelineRow { Video, Text, Draw, Shapes, Sound }
 
-/// <summary>What the inspector shows: the whole clip, the chosen parts or items, or the brush of a mode.</summary>
-public enum InspectorPage { Clip, Part, Text, Line, Shape, Blur, Mixed, Crop }
+/// <summary>What the inspector shows: the edit's facts (Advanced, nothing chosen on a clip), the whole clip, the chosen parts or
+/// items, or the brush of a mode.</summary>
+public enum InspectorPage { Clip, Part, Track, Text, Line, Shape, Blur, Mixed, Crop, Transition, Image, Facts, Effect, VideoItem }
+
+/// <summary>One line of the facts page: what it is and its value.</summary>
+public sealed record Fact(string Label, string Value);
 
 /// <summary>
 /// The editor's state: the edit with its undo history, what is chosen (items, or parts of the clip), the mode a press on
@@ -41,15 +45,28 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
 
     /// <param name="captions">What the Captions button uses (none: no button).</param>
     /// <param name="layout">The clip's sound tracks (none: read from <paramref name="audioStreams"/> as a clip without names).</param>
+    /// <param name="pictureWidth">A picture's own width in pixels (the transform fields' numbers); 0: a clip, or not known.</param>
+    /// <param name="mic">What records a voice-over (none: Record is off).</param>
     public EditorViewModel(EditProject start, bool isPicture, EditorMode mode, double aspect, int audioStreams, ICaptionMaker? captions = null,
-        Engine.Audio.TrackLayout? layout = null)
+        Engine.Audio.TrackLayout? layout = null, int sourceWidth = 0, double sourceFps = 0, string? cameraFile = null, int pictureWidth = 0,
+        Engine.Audio.IMicRecorder? mic = null)
     {
+        _mic = mic;
+        _openedMarkers = start.Markers;
+        _pictureWidth = pictureWidth;
+        CameraFile = cameraFile;
+        _sourceFps = sourceFps;
+        OriginalSource = start.Source;
+        _originalDuration = start.Duration;
+        SourceWidth = sourceWidth;
         Layout = layout ?? Engine.Audio.TrackLayout.Of([], audioStreams);
         _captions = captions;
         _history = new EditHistory(start);
         _history.Changed += () =>
         {
             Prune(); // after an undo, what is gone is no longer chosen
+            DropUnreachableWorkFiles();
+            DraftChanged();
             LoadStyle();
             RaiseAll();
             CommandManager.InvalidateRequerySuggested();
@@ -58,19 +75,23 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
         Mode = mode;
         _aspect = aspect;
         HasSeparateTracks = Layout.PartitionTracks.Count > 0;
-        // The clip's own tracks by name, for the clip and for a part; a one-track clip's part: its whole sound.
+        // The clip's own tracks by name and mark, for the clip and for a part; a one-track clip's part: its whole sound. An
+        // added app's track (or the shared one) finds its program among the Audio rows (read only for a clip that has one).
+        IReadOnlyList<Kairos.Settings.AudioSource> sources = Layout.PartitionTracks.Any(t => Layout.Roles[t] is Engine.Audio.TrackRole.App or Engine.Audio.TrackRole.Shared)
+            ? Kairos.Settings.SettingsStore.Load(Kairos.Settings.SettingsStore.DefaultPath).Audio.Sources : [];
         var own = HasSeparateTracks
-            ? Layout.PartitionTracks.Select((t, j) => (j, SoundNames.Name(Layout.Roles[t], Layout.Labels[t]), SoundNames.Glyph(Layout.Roles[t]))).ToList()
+            ? Layout.PartitionTracks.Select((t, j) => (j, Name: SoundNames.Name(Layout.Roles[t], Layout.Labels[t]), Icon: SoundNames.Glyph(Layout.Roles[t]),
+                Mark: TrackLogos.Mark(Layout.Roles[t], Layout.Labels[t], sources))).ToList()
             : [];
-        ClipTracks = [.. own.Select(t => new SoundTrackView(this, t.j, t.Item2, t.Item3, part: false))];
-        PartTracks = HasSeparateTracks ? [.. own.Select(t => new SoundTrackView(this, t.j, t.Item2, t.Item3, part: true))]
-            : [new SoundTrackView(this, 0, Text.Get("editor.allSound"), SoundNames.Glyph(Engine.Audio.TrackRole.Mix), part: true)];
+        ClipTracks = [.. own.Select(t => new SoundTrackView(this, t.j, t.Name, t.Icon, t.Mark, part: false))];
+        PartTracks = HasSeparateTracks ? [.. own.Select(t => new SoundTrackView(this, t.j, t.Name, t.Icon, t.Mark, part: true))]
+            : [new SoundTrackView(this, 0, Text.Get("editor.allSound"), SoundNames.Glyph(Engine.Audio.TrackRole.Mix), null, part: true)];
         HasSound = audioStreams > 0;
         TextSwatches = Swatches(hex => TextColor = hex, _textColor);
         PenSwatches = Swatches(hex => PenColor = hex, _penColor);
         ShapeSwatches = Swatches(hex => ShapeColor = hex, _shapeColor);
         MixedSwatches = Swatches(hex => MixedColor = hex, "");
-        Fonts = TextFonts.All.Select(f => new FontChoice(f, key => TextFont = key)).ToList();
+        Fonts = TextFonts.ForLanguage(Text.Language).Select(f => new FontChoice(f, key => TextFont = key)).ToList();
         Looks = Enum.GetValues<ColourLook>().Select(l => new LookChoice(l, Text.Get($"editor.look.{l.ToString().ToLowerInvariant()}"),
             look => LookCommand!.Execute(look))).ToList();
         PartLooks = Enum.GetValues<ColourLook>().Select(l => new LookChoice(l, Text.Get($"editor.look.{l.ToString().ToLowerInvariant()}"),
@@ -79,16 +100,24 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
         ClipSpeeds = SpeedSteps.Select(s => new SpeedChoice(s, v => ClipSpeed = v)).ToList();
         RefreshChoices();
 
-        UndoCommand = new RelayCommand(_ => { _lastAmend = null; _history.Undo(); }, _ => _history.CanUndo);
-        RedoCommand = new RelayCommand(_ => { _lastAmend = null; _history.Redo(); }, _ => _history.CanRedo);
+        UndoCommand = new RelayCommand(_ => Step(_history.Undo), _ => _history.CanUndo);
+        RedoCommand = new RelayCommand(_ => Step(_history.Redo), _ => _history.CanRedo);
         // Save asks how (a new copy or in place of the original), from the Library and the share panel alike.
-        PrimaryCommand = new RelayCommand(_ => SaveAsked?.Invoke(), _ => !Project.IsUnchanged && !_saving);
+        // Not while auto captions are being made: they landed during the save, left out of the file, and the save deleted
+        // the draft that held them (review 2026-11-14).
+        PrimaryCommand = new RelayCommand(_ =>
+        {
+            DropEmptyTexts(chosenToo: true); // an empty text shows nothing: it is not saved
+            if (!Project.IsUnchanged)
+                SaveAsked?.Invoke();
+        }, _ => !Project.IsUnchanged && !_saving && !_captionsBusy && !_recording && _recordCount == 0);
         CancelSaveCommand = new RelayCommand(_ => _cancelSave?.Invoke(), _ => _saving && !_saveDone && _saveError.Length == 0);
         BackToEditingCommand = new RelayCommand(_ => EndSaving());
         CloseCommand = new RelayCommand(_ =>
         {
             if (_saving)
                 return; // the edit is being written: the editor stays until it is
+            DropEmptyTexts(chosenToo: true); // an empty text is no change to keep
             // Back or Esc: changes are only thrown away when the user says so.
             if (Project.IsUnchanged)
                 Closed?.Invoke();
@@ -105,11 +134,12 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
         ConfirmResetCommand = new RelayCommand(_ =>
         {
             AskingReset = false;
-            Apply(EditProject.For(Project.Source, Project.Duration)); // one step: Ctrl+Z brings every edit back
+            // One step: Ctrl+Z brings every edit back. The markers stay: they are no edit of the clip.
+            Apply(EditProject.For(OriginalSource, _originalDuration) with { Pointer = Project.Pointer, Markers = Project.Markers });
         });
         CancelResetCommand = new RelayCommand(_ => AskingReset = false);
         SplitCommand = new RelayCommand(_ => Split(), _ => HasTimeline);
-        DeleteCommand = new RelayCommand(_ => DeleteChosen(), _ => _ids.Count > 0 || (_parts.Count > 0 && Project.Kept.Count > _parts.Count));
+        DeleteCommand = new RelayCommand(_ => DeleteChosen(), _ => ChosenMarker != null || _ids.Count > 0 || (_parts.Count > 0 && Project.Kept.Count > _parts.Count));
         LookCommand = new RelayCommand(p => Apply(Project.WithLook((ColourLook)p!))); // every part takes it
         ShortcutsCommand = new RelayCommand(_ => ShowingShortcuts = !ShowingShortcuts);
         CloseShortcutsCommand = new RelayCommand(_ => ShowingShortcuts = false);
@@ -125,20 +155,23 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
         PlaceCommand = new RelayCommand(p => TextPlace = p as string ?? "bottom");
         CaptionsCommand = new RelayCommand(_ =>
         {
-            // Every press asks first: what it does (and the download when the model is not here), or, with captions there
-            // already, whether to make them again (a press by mistake must not throw edits away).
-            if (Project.Items.Any(i => i is TextItem { Group: not null }))
-                AskingRecaption = true;
-            else
-                ShowingIntro = true;
+            // Every press opens the one panel: what captions do, the language, the clip's tracks, and the download when
+            // something is not here. With captions there it is where their tracks are turned off and on, and making them
+            // again is asked about first (a press by mistake must not throw edits away).
+            _remaking = false;
+            ShowingIntro = true;
         }, _ => CanCaption && !CaptionsBusy);
         RecaptionCommand = new RelayCommand(_ =>
         {
             AskingRecaption = false;
-            if (_captions!.Ready)
+            if (_captions!.Ready(CaptionLanguage))
                 CaptionsTask = MakeCaptions(); // that was the question: no second one
             else
-                ShowingIntro = true; // the engine or model was removed since: the download is asked for
+            {
+                // The engine or a model is not here (removed since, or Arabic chosen): the panel asks for the download.
+                _remaking = true;
+                ShowingIntro = true;
+            }
         });
         KeepCaptionsCommand = new RelayCommand(_ => AskingRecaption = false);
         IntroStartCommand = new RelayCommand(_ =>
@@ -156,6 +189,8 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
     public event Action? Closed;
     /// <summary>Space: the window plays or pauses the preview.</summary>
     public event Action? PlayToggleRequested;
+    /// <summary>L plays (true), K pauses (false); nothing when it already does.</summary>
+    public event Action<bool>? PlayRequested;
     /// <summary>The user started moving the playhead (timeline click or drag, arrow key); playing waits for <see cref="SeekEnded"/>.</summary>
     public event Action? SeekStarted;
     public event Action? SeekEnded;
@@ -165,13 +200,22 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
     /// <summary>How far an arrow key moves the playhead (s), and with Shift.</summary>
     const double SeekStep = 1, FineStep = 0.1;
 
+    readonly double _sourceFps;
+
+    /// <summary>One picture of a clip in seconds (a clip with no known rate: 60 a second).</summary>
+    internal static double FrameStep(double fps) => 1 / (fps > 0 ? fps : 60);
+
     public void BeginSeek() => SeekStarted?.Invoke();
 
     public void EndSeek() => SeekEnded?.Invoke();
 
     public bool IsPicture { get; }
-    /// <summary>The picture's width / height (where the preview places things).</summary>
-    public double Aspect => _aspect;
+    /// <summary>The picture's width / height (where the preview places things): the clip's as it is turned.</summary>
+    public double Aspect => Project.Turned.Quarter ? 1 / _aspect : _aspect;
+    /// <summary>The clip's own width / height, as it is stored and decoded.</summary>
+    internal double StoredAspect => _aspect;
+    /// <summary>The clip's own width (0: not known).</summary>
+    public int SourceWidth { get; }
     public EditorMode Mode { get; }
     public bool HasTimeline => !IsPicture;
     public bool HasSound { get; }
@@ -183,8 +227,28 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
     public bool HasOneTrack => HasSound && !HasSeparateTracks;
     /// <summary>Screenshots can be cropped (clips keep their shape).</summary>
     public bool CanCrop => IsPicture;
-    public string PrimaryLabel => Text.Get("editor.save");
-    public string Title => System.IO.Path.GetFileNameWithoutExtension(Project.Source);
+    public string PrimaryLabel => Text.Get(IsPicture ? "editor.save" : "export.button");
+    public string Title => System.IO.Path.GetFileNameWithoutExtension(OriginalSource);
+
+    /// <summary>
+    /// Under the title: the clip's height and rate and the edit's length, as the transport shows it ("1440p · 60 fps · 0:24"),
+    /// or a picture's size ("2560 × 1440"); what is not known is left out.
+    /// </summary>
+    public string TitleNote
+    {
+        get
+        {
+            if (IsPicture)
+                return _pictureWidth > 0 ? FormattableString.Invariant($"{_pictureWidth} × {Math.Round(_pictureWidth / _aspect)}") : "";
+            var facts = new List<string>();
+            if (SourceWidth > 0)
+                facts.Add(FormattableString.Invariant($"{Math.Round(SourceWidth / _aspect)}p"));
+            if (_sourceFps > 0)
+                facts.Add(FormattableString.Invariant($"{Math.Round(_sourceFps)} ") + Text.Get("unit.fps"));
+            facts.Add(TimeText.Clock(Project.OutputDuration));
+            return string.Join(" · ", facts);
+        }
+    }
 
     public EditProject Project => _history.Current;
 
@@ -198,22 +262,41 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
             if (Math.Abs(clamped - _playhead) < 1e-9)
                 return;
             _playhead = clamped;
+            NoteRecordLead();
             Raise();
+            if (_mode == EditMode.Transitions)
+                RaiseMotion(); // the page sets the cut nearest the playhead
+            if (Posed is { Keys.Count: > 0 })
+                RaisePose(); // a keyed value is another at another moment
         }
     }
 
-    /// <summary>How much of the clip the timeline shows: 1 the whole clip, up to 20 times closer.</summary>
+    /// <summary>How much of the clip the timeline shows: 1 the whole clip, up to <see cref="MaxZoom"/> times closer.</summary>
     public double TimelineZoom
     {
-        get => _zoom;
+        get => Math.Min(_zoom, MaxZoom);
         set
         {
             _zoom = Math.Clamp(value, 1, MaxZoom);
             Raise();
+            Raise(nameof(TimelineZoomStep));
         }
     }
 
-    public const double MaxZoom = 20;
+    /// <summary>The zoom slider's place, 0..1: each step zooms by the same factor, so a long replay's frames are reachable.</summary>
+    public double TimelineZoomStep
+    {
+        get => Math.Log(TimelineZoom) / Math.Log(MaxZoom);
+        set => TimelineZoom = Math.Pow(MaxZoom, Math.Clamp(value, 0, 1));
+    }
+
+    /// <summary>How close the timeline zooms: about 8 px a frame on a 600 px lane (a 20 min replay at 60 fps: 960), at least 20.</summary>
+    public double MaxZoom => Math.Max(20, Project.OutputDuration * (_sourceFps > 0 ? _sourceFps : 60) * PixelsPerFrame / ReferenceLaneWidth);
+
+    const double PixelsPerFrame = 8, ReferenceLaneWidth = 600;
+
+    /// <summary>The clip's frame rate (0: not known).</summary>
+    public double SourceFps => _sourceFps;
 
     // ---------------------------------------------------------------- mode
 
@@ -230,7 +313,10 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
             _mode = value;
             _lastAmend = null;
             if (value == EditMode.Zoom)
+            {
+                _tabs[InspectorPage.Part] = InspectorTab.Zoom; // the zoom tool's own tab on the Video page
                 ChooseParts(); // the chosen parts, or the one playing
+            }
             else if (value != EditMode.None)
                 ClearChoice();
             Raise();
@@ -239,6 +325,7 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
             Raise(nameof(IsBlurMode));
             Raise(nameof(IsCropMode));
             Raise(nameof(IsZoomMode));
+            Raise(nameof(IsTransitionsMode));
             RaisePage(); // ZoomShown too
         }
     }
@@ -256,8 +343,29 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
     public bool CanZoom => HasTimeline;
     public bool IsZoomMode => _mode == EditMode.Zoom;
 
-    /// <summary>The chosen parts zoom into <paramref name="drawn"/> (0..1 of the picture), made the video's shape.</summary>
-    public void ZoomTo(System.Windows.Rect drawn) => Apply(Project.WithParts(_parts, k => k with { Zoom = VideoZoom.Fit(drawn) }));
+    /// <summary>
+    /// The chosen parts zoom into <paramref name="drawn"/> (0..1 of the picture), made the video's shape; none chosen (a press
+    /// elsewhere let it go), the one playing (an area drawn did nothing, owner 2026-11-26).
+    /// </summary>
+    public void ZoomTo(System.Windows.Rect drawn)
+    {
+        if (_parts.Count == 0)
+            ChooseParts();
+        Apply(Project.WithParts(_parts, k => k with { Zoom = VideoZoom.Fit(drawn) }));
+    }
+
+    /// <summary>
+    /// How close, from the Zoom sheet (1.5, 2, 3 times): the chosen parts (or the one playing) zoom around the area they zoom
+    /// to now, or the picture's middle; the tool comes on, so the box can be dragged or drawn again.
+    /// </summary>
+    public ICommand ZoomLevelCommand => _zoomLevel ??= new RelayCommand(p =>
+    {
+        double side = 1 / Convert.ToDouble(p, System.Globalization.CultureInfo.InvariantCulture);
+        EditMode = EditMode.Zoom;
+        var (x, y) = FirstPart?.Zoom is { } now ? (now.X + now.Width / 2, now.Y + now.Height / 2) : (0.5, 0.5);
+        ZoomTo(new System.Windows.Rect(x - side / 2, y - side / 2, side, side));
+    }, _ => CanZoom);
+    ICommand? _zoomLevel;
 
     /// <summary>Some chosen part zooms: Remove zoom shows.</summary>
     public bool PartZoomed => _parts.Any(i => i < Project.Kept.Count && Project.Kept[i].Zoom != null);
@@ -404,7 +512,7 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
 
     public void ClearChoice()
     {
-        if (_ids.Count == 0 && _parts.Count == 0)
+        if (_ids.Count == 0 && _parts.Count == 0 && ChosenTrack < 0 && _marker == null)
             return;
         _ids.Clear();
         _parts.Clear();
@@ -415,7 +523,7 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
     public bool IsRowChosen(TimelineRow row)
     {
         if (row == TimelineRow.Video)
-            return Project.Kept.Count > 1 && _parts.Count == Project.Kept.Count;
+            return Project.Kept.Count > 0 && _parts.Count == Project.Kept.Count; // one part pressed is the whole video: its name shows it too
         var items = Project.Items.Where(i => RowOf(i) == row).ToList();
         return items.Count > 0 && _ids.Count == items.Count && items.All(i => _ids.Contains(i.Id));
     }
@@ -424,22 +532,218 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
     {
         TextItem => TimelineRow.Text,
         StrokeItem => TimelineRow.Draw,
+        SoundItem => TimelineRow.Sound, // on the edit's time: a range never mixes it with the rest
         _ => TimelineRow.Shapes,
     };
 
-    /// <summary>The timeline's rows: the clip, then a row for each kind of item, there from the start (an empty row stays empty, not hidden).</summary>
-    public IReadOnlyList<TimelineRow> Rows { get; } = Enum.GetValues<TimelineRow>();
+    /// <summary>The video's sound tracks show under it in the timeline.</summary>
+    public bool VideoOpen
+    {
+        get => _videoOpen;
+        set
+        {
+            if (_videoOpen == value)
+                return;
+            _videoOpen = value;
+            Raise(nameof(VideoOpen));
+        }
+    }
+
+    bool _videoOpen;
+
+    /// <summary>A layer's name pressed: the video's parts, or that layer's items (Ctrl: added to what is chosen).</summary>
+    public void SelectLayer(LayerRow row, bool add = false)
+    {
+        if (row.IsVideo)
+        {
+            SelectRow(TimelineRow.Video, add);
+            return;
+        }
+        if (row.Track >= 0)
+        {
+            ChooseTrack(row.Track, null);
+            return;
+        }
+        var items = Project.Items.Where(i => row.Items.Contains(i.Id));
+        SetChoice(add ? SelectedItems.Concat(items) : items);
+    }
+
+    /// <summary>The sound track being edited (-1: none), and which piece of it (null: all of it).</summary>
+    public int ChosenTrack { get; private set; } = -1;
+
+    public (double Start, double End)? ChosenPiece { get; private set; }
+
+    /// <summary>A track's name or a piece of it pressed.</summary>
+    public void ChooseTrack(int track, double? at)
+    {
+        _ids.Clear();
+        _parts.Clear();
+        _mode = EditMode.None;
+        ChosenTrack = track;
+        bool hasPieces = Project.TrackSplits.Any(s => s.Track == track);
+        ChosenPiece = at is { } second && hasPieces ? Project.TrackPiece(track, second) : null;
+        _keepTrack = true;
+        ChoiceChanged();
+        _keepTrack = false;
+        RaiseTrack();
+    }
+
+    bool _keepTrack;
+
+    void RaiseTrack()
+    {
+        Raise(nameof(ChosenTrack));
+        Raise(nameof(ChosenPiece));
+        Raise(nameof(ChosenTrackLevel));
+        Raise(nameof(ChosenTrackMuted));
+        Raise(nameof(ChosenTrackLabel));
+        Raise(nameof(ChosenTrackName));
+        RaisePage();
+    }
+
+    public bool CanNameTrack => ChosenSound == null && ChosenTrack >= 0;
+
+    public string ChosenTrackName
+    {
+        get => ChosenSound is { } chosenSound ? Layers.NameOf(chosenSound) : ChosenTrack >= 0 && ChosenTrack < ClipTracks.Count ? ClipTracks[ChosenTrack].Name : "";
+        set
+        {
+            if (!CanNameTrack || value == ChosenTrackName)
+                return;
+            int t = Layout.PartitionTracks[ChosenTrack];
+            TrackNames.Set(Layout.Labels[t], value);
+            string shown = SoundNames.Name(Layout.Roles[t], Layout.Labels[t]);
+            ClipTracks[ChosenTrack].Name = shown;
+            PartTracks[Math.Min(ChosenTrack, PartTracks.Count - 1)].Name = shown;
+            Raise(nameof(PageTitle));
+            Raise(nameof(Rows));
+            RowsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>A layer's name changed (the timeline draws it).</summary>
+    public event Action? RowsChanged;
+
+
+    /// <summary>An added sound is chosen: the same page sets its level.</summary>
+    SoundItem? ChosenSound => SelectedItems is [SoundItem sound] ? sound : null;
+
+    public double ChosenTrackLevel
+    {
+        get => ChosenSound is { } sound ? sound.Level : ChosenPiece is { } piece ? Project.TrackLevelAt(ChosenTrack, piece.Start) : ChosenTrack >= 0 ? TrackLevel(ChosenTrack) : 1;
+        set
+        {
+            if (ChosenSound is { } sound)
+                Amend("sound:" + sound.Id, Project.With(sound with { Level = value }));
+            else if (ChosenPiece is { } piece)
+                Amend("track-piece", Project.WithTrackPieceLevel(ChosenTrack, piece.Start, piece.End, value));
+            else if (ChosenTrack >= 0)
+                SetTrackLevel(ChosenTrack, value);
+            RaiseTrack();
+        }
+    }
+
+    public bool ChosenTrackMuted
+    {
+        get => ChosenSound is { } sound ? sound.Level <= 0 : ChosenPiece is not null ? ChosenTrackLevel <= 0 : ChosenTrack >= 0 && TrackMuted(ChosenTrack);
+        set
+        {
+            if (ChosenSound is { } sound)
+                Apply(Project.With(sound with { Level = value ? 0 : 1 }));
+            else if (ChosenPiece is { } piece)
+                Apply(Project.WithTrackPieceLevel(ChosenTrack, piece.Start, piece.End, value ? 0 : 1));
+            else if (ChosenTrack >= 0)
+                SetTrackMuted(ChosenTrack, value);
+            RaiseTrack();
+        }
+    }
+
+    public string ChosenTrackLabel => Percent(ChosenTrackMuted ? 0 : ChosenTrackLevel);
+
+    /// <summary>Everything about the chosen track or piece back as recorded.</summary>
+    public ICommand ResetTrackCommand => _resetTrack ??= new RelayCommand(_ =>
+    {
+        if (ChosenSound is { } sound)
+            Apply(Project.With(sound with { Level = 1, Clean = SoundClean.Off }));
+        else if (ChosenPiece is { } piece)
+            Apply(Project.WithTrackPieceLevel(ChosenTrack, piece.Start, piece.End, 1));
+        else if (ChosenTrack >= 0)
+        {
+            SetTrackMuted(ChosenTrack, false);
+            SetTrackLevel(ChosenTrack, 1);
+            ChosenClean = SoundClean.Off;
+        }
+        RaiseTrack();
+    });
+
+    ICommand? _resetTrack;
+
+    public bool IsLayerChosen(LayerRow row) => row.Track >= 0 ? ChosenTrack == row.Track && ChosenPiece == null
+        : row.IsVideo ? IsRowChosen(TimelineRow.Video)
+        : row.Items.Count > 0 && row.Items.All(_ids.Contains);
+
+    /// <summary>The timeline's layers: each thing drawn over the video (the newest first), the video, its sound tracks when it is open, then the added sounds.</summary>
+    public IReadOnlyList<LayerRow> Rows => Layers.Build(IsPicture ? Project : TrackedProject, _videoOpen, [.. ClipTracks.Select(t => (t.Name, t.Icon))]);
+
+    /// <summary>
+    /// The edit with every bar on a track, as the timeline's rows show it: the edit itself once it has tracks, else packed
+    /// (the same tracks for as long as the edit is the same). A change made to a track is made to this.
+    /// </summary>
+    internal EditProject TrackedProject => ReferenceEquals(_packedFrom, Project) ? _packed! : _packed = Tracks.Packed(_packedFrom = Project);
+
+    EditProject? _packedFrom, _packed;
+
+    /// <summary>
+    /// Undo or redo. A step that changes how many parts there are (a cut, a freeze, a delete) leaves the chosen part numbers
+    /// naming other parts: the choice goes rather than edit a part nobody pressed; all of the video chosen stays all of it.
+    /// </summary>
+    void Step(Func<bool> step)
+    {
+        _lastAmend = null;
+        int count = Project.Kept.Count;
+        bool had = _parts.Count > 0, all = had && _parts.Count == count;
+        step();
+        if (Project.Kept.Count == count || !had)
+            return;
+        _parts.Clear();
+        if (all)
+            _parts.AddRange(Enumerable.Range(0, Project.Kept.Count));
+        _partAnchor = -1;
+        ChoiceChanged();
+    }
 
     void Prune()
     {
+        int chosen = _ids.Count + _parts.Count;
         _ids.RemoveAll(id => Project.Items.All(i => i.Id != id));
         _parts.RemoveAll(i => i >= Project.Kept.Count);
+        if (_ids.Count + _parts.Count < chosen)
+            FollowChoice(); // an undo took what was chosen: Simple's sheet follows (an emptied one closes)
+        // An undo took the chosen piece's split: the whole track is chosen, never a level set on a piece no longer there.
+        if (ChosenPiece is { } piece && (Project.TrackSplits.All(s => s.Track != ChosenTrack) || Project.TrackPiece(ChosenTrack, piece.Start) != piece))
+        {
+            ChosenPiece = null;
+            RaiseTrack();
+        }
     }
 
     void ChoiceChanged()
     {
+        DropEmptyTexts(); // a new text let go without words leaves with the step that made it
+        if (Project.Tracks.Any(t => t.Locked)) // a locked track's bars are never chosen: by a press, a box, Ctrl+A or a range
+            _ids.RemoveAll(id => Project.Items.FirstOrDefault(i => i.Id == id) is { } item && Tracks.Locked(Project, item));
+        if (!_keepTrack && ChosenTrack >= 0)
+        {
+            ChosenTrack = -1;
+            ChosenPiece = null;
+        }
         _lastAmend = null; // a change to other things is another step to undo
+        _key = null; // a key is chosen on the bar that is chosen
+        _marker = null; // a flag is chosen by itself
+        _picksChroma = false; // the picker was for what was chosen: a press on the preview chooses and drags again
         LoadStyle();
+        Raise(nameof(SelectedKey));
+        Raise(nameof(ChosenMarker));
         Raise(nameof(SelectedItem));
         Raise(nameof(SelectedItems));
         Raise(nameof(SelectedParts));
@@ -449,6 +753,7 @@ public sealed partial class EditorViewModel : INotifyPropertyChanged
         Raise(nameof(IsBlurMode));
         Raise(nameof(IsCropMode));
         Raise(nameof(IsZoomMode));
+        FollowChoice();
         RaisePage();
         CommandManager.InvalidateRequerySuggested();
     }

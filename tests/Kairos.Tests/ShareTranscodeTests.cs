@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using FFmpeg.AutoGen;
 using Kairos.Engine.Share;
 
 namespace Kairos.Tests;
@@ -140,6 +141,7 @@ public static class ShareTranscodeTests
         var result = ClipTranscoder.Transcode(H264, output, plan, maxBytes: 400_000, null, CancellationToken.None);
         Assert.True(result.Bytes <= 400_000, $"{result.Bytes} bytes");
         Assert.True(new FileInfo(output).Length == result.Bytes, "file on disk");
+        Assert.True(result.Passes <= 2 || result.Encoder == "h264_mf", $"never a third pass ({result.Passes} with {result.Encoder})");
     }
 
     [Test]
@@ -284,5 +286,72 @@ public static class ShareTranscodeTests
         var result = ClipTranscoder.Transcode(vertical, Temp("vertical.mp4"), plan, spec.MaxBytes, null, CancellationToken.None);
         var o = ClipTranscoder.Probe(result.Path);
         Assert.Equal((360, 640), (o.Width, o.Height), "the copy is vertical");
+    }
+
+    /// <summary>
+    /// The sound chain every AAC encode ends with (a share that converts the sound, each editor output), through the same
+    /// filter builder: a sine at +6 dBFS comes out held at -1 dBFS, as long as it went in (the limiter's look-ahead made up
+    /// for and flushed at the end). No fixture is that loud, and the editor's own output is limited already.
+    /// </summary>
+    [Test]
+    public static unsafe void A_share_that_converts_the_sound_limits_it()
+    {
+        TestFfmpeg.Load();
+        const int rate = 48_000, block = 1024, blocks = 47; // about a second
+        AVFilterGraph* graph = ffmpeg.avfilter_graph_alloc();
+        AVFrame* frame = ffmpeg.av_frame_alloc();
+        try
+        {
+            FilterChain.Build(graph, sound: true, $"time_base=1/{rate}:sample_rate={rate}:sample_fmt=fltp:channel_layout=stereo", SoundCodecs.LimitedAac,
+                "Sound filters", out AVFilterContext* source, out AVFilterContext* sink);
+            long sent = 0, came = 0;
+            float peak = 0;
+            for (int b = 0; b <= blocks; b++)
+            {
+                if (b == blocks)
+                    ClipTranscoder.Check(ffmpeg.av_buffersrc_add_frame(source, null), "Finishing the sound");
+                else
+                {
+                    frame->format = (int)AVSampleFormat.AV_SAMPLE_FMT_FLTP;
+                    frame->sample_rate = rate;
+                    frame->nb_samples = block;
+                    frame->pts = sent;
+                    ffmpeg.av_channel_layout_default(&frame->ch_layout, 2);
+                    ClipTranscoder.Check(ffmpeg.av_frame_get_buffer(frame, 0), "A sound frame");
+                    for (uint c = 0; c < 2; c++)
+                        for (int i = 0; i < block; i++)
+                            ((float*)frame->extended_data[c])[i] = 2f * (float)Math.Sin(2 * Math.PI * 1000 * (sent + i) / rate);
+                    sent += block;
+                    ClipTranscoder.Check(ffmpeg.av_buffersrc_add_frame(source, frame), "Preparing the sound");
+                }
+                while (ffmpeg.av_buffersink_get_frame(sink, frame) >= 0)
+                {
+                    for (uint c = 0; c < 2; c++)
+                        for (int i = 0; i < frame->nb_samples; i++)
+                            peak = Math.Max(peak, Math.Abs(((float*)frame->extended_data[c])[i]));
+                    came += frame->nb_samples;
+                    ffmpeg.av_frame_unref(frame);
+                }
+            }
+            Assert.True(peak is > 0.85f and <= 0.9f, $"+6 dBFS held at -1 dBFS ({peak:0.000})");
+            Assert.True(SoundCodecs.Limiter.Contains(FormattableString.Invariant($"limit={SoundCodecs.LimitLevel}:"), StringComparison.Ordinal), "the preview's ceiling is the limiter's");
+            Assert.Equal(sent, came, "as long as it went in");
+        }
+        finally
+        {
+            ffmpeg.av_frame_free(&frame);
+            ffmpeg.avfilter_graph_free(&graph);
+        }
+    }
+
+    [Test]
+    public static void A_vertical_share_is_enlarged_to_1080_by_1920()
+    {
+        TestFfmpeg.Load();
+        var spec = SharePlanner.Spec(SharePlatform.TikTok);
+        var plan = SharePlanner.Plan(spec, 0, 2, 640, 360, 60, 128_000, vertical: true, 0.5, SharePlanner.VerticalWidth);
+        var result = ClipTranscoder.Transcode(H264, Temp("tall.mp4"), plan, spec.MaxBytes, null, CancellationToken.None);
+        var o = ClipTranscoder.Probe(result.Path);
+        Assert.Equal(("h264", 1080, 1920), (o.VideoCodec, o.Width, o.Height), "the sites' own 1080x1920 from a 202 px wide cut");
     }
 }

@@ -11,17 +11,18 @@ public static class CaptionFiles
 }
 
 /// <summary>
-/// Auto captions' engine: whisper.cpp 1.9.5 with Vulkan (five DLLs, 14 MB zipped). Not in the installer: downloaded with the
-/// model, after the user agreed, checked and unpacked into <see cref="CaptionFiles.Root"/>\runtime.
+/// Auto captions' engine: CrispASR 0.8.55 with Vulkan (five DLLs and its notices, 21 MB zipped), which runs Whisper and the
+/// Arabic model. Not in the installer: downloaded with the model, after the user agreed, checked and unpacked into
+/// <see cref="CaptionFiles.Root"/>\runtime, in place of an older engine there.
 /// </summary>
 public sealed class CaptionRuntime(string folder, string source)
 {
-    const string WhisperVersion = "1.9.5";
-    public const string AssetName = $"kairos-captions-runtime-{WhisperVersion}.zip";
-    public const string Tag = $"captions-runtime-{WhisperVersion}";
-    public const long Bytes = 14_848_938;
-    const string Sha256 = "9b0a98ccfdc482b21e4d4a6a33ce825d735043e2dc3a40e6f269214fb031d18a";
-    public static readonly string[] Files = ["whisper.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-vulkan.dll"];
+    const string Engine = "crispasr-0.8.55";
+    public const string AssetName = $"kairos-captions-runtime-{Engine}.zip";
+    public const string Tag = $"captions-runtime-{Engine}";
+    public const long Bytes = 22_179_341;
+    const string Sha256 = "bffb983c2547196c13cb273c9071786d73a55c5d2192af939799aebd3353f91f";
+    public static readonly string[] Files = ["crispasr.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-vulkan.dll"];
 
     /// <summary>From the GitHub release, or (testing before publishing) the local update folder's captions-runtime\.</summary>
     public static CaptionRuntime Default { get; } = new(Path.Combine(CaptionFiles.Root, "runtime"),

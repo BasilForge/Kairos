@@ -47,6 +47,22 @@ public static class MixerSetupTests
     }
 
     [Test]
+    public static void A_game_chat_headset_seen_the_first_time_sets_separate_sources_once()
+    {
+        var s = With(AudioLayout.Together);
+        List<NameValue> arctis = [new("Headphones (SteelSeries Arctis 7 Game)", "game"), new("Headset Earphone (SteelSeries Arctis 7 Chat)", "chat")];
+        var done = MixerSetup.FirstTime(s, arctis, [new("Headset Microphone (SteelSeries Arctis 7 Chat)", "mic")], "mic", separateSources: true);
+        Assert.Equal(AudioLayout.Separate, s.Audio.Layout, "Discord on Chat is recorded from its own process");
+        Assert.True(done.Count == 1 && s.Audio.MixersSetUp.SequenceEqual(["SteelSeries Arctis"]), string.Join(" | ", done));
+        s.Audio.Layout = AudioLayout.Together;
+        Assert.Equal(0, MixerSetup.FirstTime(s, arctis, [], null, separateSources: true).Count, "never again");
+
+        var plain = With(AudioLayout.Together);
+        Assert.Equal(0, MixerSetup.FirstTime(plain, [new("Headphones (Arctis Nova Pro Wireless)", "a")], [], null, separateSources: true).Count,
+            "a headset without a Chat device is no mixer");
+    }
+
+    [Test]
     public static void A_goxlr_microphone_on_its_whole_mix_becomes_chat_mic()
     {
         var onDefault = With(AudioLayout.Separate);

@@ -42,24 +42,29 @@ public sealed unsafe class ClipPlayback : IDisposable
     byte[] _mixed = [];
     int _mixedLength;
     double _mixAt;
+    /// <summary>The mix's gain under the ceiling (<see cref="SoundRamps.Limit"/>), carried from piece to piece.</summary>
+    float _limit = 1;
 
     /// <param name="width">Picture width in pixels (even).</param>
     /// <param name="height">Picture height in pixels (even).</param>
     /// <param name="audioTrack">The sound track played, 0-based (the first is the full mix).</param>
     /// <param name="mix">Instead, several tracks mixed at their gains (the editor's own level for each).</param>
-    public ClipPlayback(string path, int width, int height, int audioTrack = 0, TrackMix? mix = null)
+    /// <param name="gpu">Decodes on this device, for <see cref="CopyPicture(Gpu.FrameTexture?)"/>.</param>
+    public ClipPlayback(string path, int width, int height, int audioTrack = 0, TrackMix? mix = null, Gpu.GpuDevice? gpu = null, bool softwareDecode = false)
     {
         if (!File.Exists(path))
             throw new ShareException($"The clip was not found: {path}");
+        gpu?.AddUse();
+        _gpu = gpu;
         _width = Math.Max(2, width & ~1);
         _height = Math.Max(2, height & ~1);
-        ClipTranscoder.RequireLoaded();
-        AVFormatContext* format = null;
-        ClipTranscoder.Check(ffmpeg.avformat_open_input(&format, path, null, null), "Opening the clip");
-        _format = format;
-        try
+        try // from here on a failure gives the device's use back (Dispose), the clip not opening included
         {
-            ClipTranscoder.Check(ffmpeg.avformat_find_stream_info(format, null), "Reading the clip");
+            ClipTranscoder.RequireLoaded();
+            AVFormatContext* format = null;
+            ClipTranscoder.Check(ClipTranscoder.OpenInput(&format, path), "Opening the clip");
+            _format = format;
+            ClipTranscoder.Check(ClipTranscoder.ReadStreams(format), "Reading the clip");
             _videoIndex = ffmpeg.av_find_best_stream(format, AVMediaType.AVMEDIA_TYPE_VIDEO, -1, -1, null, 0);
             if (_videoIndex < 0)
                 throw new ShareException("The clip has no video.");
@@ -68,7 +73,7 @@ public sealed unsafe class ClipPlayback : IDisposable
             _origin = (video->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : video->start_time) * ffmpeg.av_q2d(_videoBase);
             AVRational rate = video->avg_frame_rate.num > 0 ? video->avg_frame_rate : video->r_frame_rate;
             _frameSeconds = rate.num > 0 ? rate.den / (double)rate.num : 1.0 / 60;
-            _video = HardwareDecoding.OpenVideo(video, hardwareDecode: true, out _device);
+            _video = HardwareDecoding.OpenVideo(video, hardwareDecode: !softwareDecode, out _device, gpu != null ? gpu.FfmpegDevice : null);
 
             // Each sound track read on its own (a track the clip lacks, or cannot decode, is left out).
             _mix = mix;
@@ -77,9 +82,18 @@ public sealed unsafe class ClipPlayback : IDisposable
             else
             {
                 var tracks = new List<MixTrack>();
-                for (int gain = 0; gain < mix.Tracks.Count; gain++)
-                    if (AudioStream(format, mix.Tracks[gain]) is int stream and >= 0)
-                        tracks.Add(new MixTrack(new SoundReader(path, stream, _origin), gain));
+                try
+                {
+                    for (int gain = 0; gain < mix.Tracks.Count; gain++)
+                        if (AudioStream(format, mix.Tracks[gain]) is int stream and >= 0)
+                            tracks.Add(new MixTrack(new SoundReader(path, stream, _origin, gain < mix.Filters.Count ? mix.Filters[gain] : null), gain));
+                }
+                catch
+                {
+                    foreach (var opened in tracks) // not in _tracks yet: Dispose would leave their files and decoders open
+                        opened.Reader.Dispose();
+                    throw;
+                }
                 _tracks = [.. tracks];
             }
             ReadOnly(format, _videoIndex);
@@ -140,7 +154,9 @@ public sealed unsafe class ClipPlayback : IDisposable
         {
             track.Reader.Seek(_from);
             track.Used = 0;
+            track.Last = float.NaN;
         }
+        _limit = 1;
         ffmpeg.av_frame_unref(_picture);
         _videoEof = _videoDone = false;
         _mixedLength = 0;
@@ -187,6 +203,8 @@ public sealed unsafe class ClipPlayback : IDisposable
         public int Gain { get; } = gain;
         /// <summary>Bytes of the reader's piece already mixed (the piece stays until the reader's next read).</summary>
         public int Used;
+        /// <summary>The gain its last piece ended at (NaN: none since the seek): a changed level eases in from it.</summary>
+        public float Last = float.NaN;
         public int Left => Reader.Sound.Length - Used;
     }
 
@@ -218,15 +236,13 @@ public sealed unsafe class ClipPlayback : IDisposable
         {
             if (track.Left == 0)
                 continue; // it has ended
-            float gain = (float)gains[track.Gain];
-            if (gain != 0)
-            {
-                var piece = MemoryMarshal.Cast<byte, short>(track.Reader.Sound.Slice(track.Used, bytes));
-                for (int i = 0; i < samples; i++)
-                    sum[i] += gain * piece[i];
-            }
+            float gain = (float)gains[track.Gain], from = float.IsNaN(track.Last) ? gain : track.Last;
+            if (gain != 0 || from != 0)
+                SoundRamps.MixIn(sum, MemoryMarshal.Cast<byte, short>(track.Reader.Sound.Slice(track.Used, bytes)), from, gain);
+            track.Last = gain;
             track.Used += bytes;
         }
+        SoundRamps.Limit(sum, ref _limit);
         var output = MemoryMarshal.Cast<byte, short>(_mixed.AsSpan(0, bytes));
         for (int i = 0; i < samples; i++)
             output[i] = (short)Math.Clamp(MathF.Round(sum[i]), short.MinValue, short.MaxValue);
@@ -276,6 +292,18 @@ public sealed unsafe class ClipPlayback : IDisposable
         }
     }
 
+    Gpu.GpuDevice? _gpu;
+
+    /// <summary>The picture <see cref="NextPicture"/> gave, on the card (in <paramref name="reuse"/> when it fits; else a new one, and that one is freed).</summary>
+    internal Gpu.FrameTexture CopyPicture(Gpu.FrameTexture? reuse) => Gpu.FrameTexture.From(_gpu!, _picture, PictureTime, reuse, _converter);
+
+    /// <summary>The picture with the best conversion there is (tests compare the card with it).</summary>
+    internal void CopyBest(Span<byte> bgra)
+    {
+        fixed (byte* dst = bgra)
+            _converter.ConvertBest(_picture, _width, _height, dst, _width * 4);
+    }
+
     /// <summary>Converts the picture <see cref="NextPicture"/> gave into <paramref name="bgra"/> (width × height × 4 bytes).</summary>
     public void CopyPicture(Span<byte> bgra)
     {
@@ -307,5 +335,8 @@ public sealed unsafe class ClipPlayback : IDisposable
         if (format != null)
             ffmpeg.avformat_close_input(&format);
         _format = null;
+        var gpu = _gpu;
+        _gpu = null;
+        gpu?.Dispose(); // last: the decoder above was on it
     }
 }

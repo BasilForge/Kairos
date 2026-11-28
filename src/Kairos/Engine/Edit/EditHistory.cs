@@ -52,4 +52,7 @@ public sealed class EditHistory(EditProject start)
         Changed?.Invoke();
         return true;
     }
+
+    /// <summary>Whether a step undo or redo can reach works on <paramref name="source"/>.</summary>
+    public bool Uses(string source) => _steps.Exists(s => string.Equals(s.Source, source, StringComparison.OrdinalIgnoreCase));
 }

@@ -19,26 +19,8 @@ public static class CaptionTests
     static IReadOnlyList<TextItem> Items(params Caption[] captions) =>
         Captions.ToItems(captions, Measure, "#FFD54A", 0.05, TextEffect.Box, "almarai");
 
-    /// <summary>The whisper DLLs built into the repository (third_party\\whisper\\bin): the tests do not download them.</summary>
-    static readonly string Whisper = FindWhisper();
-
-    static string FindWhisper()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-        {
-            string candidate = Path.Combine(dir.FullName, "third_party", "whisper", "bin");
-            if (File.Exists(Path.Combine(candidate, "whisper.dll")))
-                return candidate;
-        }
-        return Path.Combine(AppContext.BaseDirectory, "whisper");
-    }
-
-    static string Folder()
-    {
-        string dir = Path.Combine(Path.GetTempPath(), "kairos-caption-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
+    /// <summary>The engine in the repository's own folder (git-ignored): the tests do not download it.</summary>
+    static readonly string Whisper = CaptionRuntimeTests.EngineFolder() ?? Path.Combine(AppContext.BaseDirectory, "crispasr");
 
     [Test]
     public static void Captions_become_timed_text_items()
@@ -83,6 +65,77 @@ public static class CaptionTests
         Assert.Equal("GG", items[0].Text, "the spoken line");
     }
 
+    /// <summary>Whisper makes up the credit lines of the subtitle files it learnt from in the quiet; nobody says them.</summary>
+    [Test]
+    public static void Credit_lines_whisper_makes_up_are_left_out()
+    {
+        var items = Items(new Caption(0, 1, "ترجمة نانسي قنقر"), new Caption(1, 2, "Subtitles by the Amara.org community"),
+            new Caption(2, 3, "Untertitel im Auftrag des ZDF, 2021"), new Caption(3, 4, "Sous-titrage ST' 501"), new Caption(4, 5, "push left"));
+        Assert.Equal(1, items.Count, "only the real line");
+        Assert.Equal("push left", items[0].Text, "the real line beside them");
+    }
+
+    [Test]
+    public static void A_word_said_over_and_over_is_kept_three_times()
+    {
+        Assert.Equal("no no no", Items(new Caption(0, 1, "no no no no no no"))[0].Text, "Whisper's loop");
+        Assert.Equal("لا لا لا", Items(new Caption(0, 1, "لا لا لا لا لا"))[0].Text, "in Arabic");
+        Assert.Equal("No, no, no, he's there", Items(new Caption(0, 1, "No, no, no, no, he's there"))[0].Text, "with commas, the rest stays");
+    }
+
+    [Test]
+    public static void Real_lines_are_kept_as_they_are()
+    {
+        string[] lines = ["no no no", "Thanks for watching", "باقي له طلقة وحدة", "go go go, push", "Nice shot, Sam!"];
+        Assert.Equal(string.Join("|", lines), string.Join("|", Items([.. lines.Select((l, i) => new Caption(i * 2, i * 2 + 1, l))]).Select(i => i.Text)), "unchanged");
+    }
+
+    [Test]
+    public static void A_line_whisper_hears_as_no_speech_is_dropped()
+    {
+        Assert.True(!Transcriber.Keeps(0.85f), "sure there was no speech: left out");
+        Assert.True(Transcriber.Keeps(0.3f), "speech: kept");
+    }
+
+    /// <summary>The spoken language is one word in a file: a code, or auto for anything else.</summary>
+    [Test]
+    public static void The_spoken_language_is_remembered()
+    {
+        string file = Path.Combine(Folder(), "captions", "language.txt");
+        Assert.Equal(CaptionLanguage.Auto, CaptionLanguage.Load(file), "nothing saved yet: detected");
+        CaptionLanguage.Save("ar", file);
+        Assert.Equal("ar", CaptionLanguage.Load(file), "remembered");
+        File.WriteAllText(file, "klingon");
+        Assert.Equal(CaptionLanguage.Auto, CaptionLanguage.Load(file), "junk: detected");
+        Assert.Equal(string.Join(",", Kairos.App.Text.Languages.Select(l => l.Code.Split('-')[0])), string.Join(",", CaptionLanguage.Codes),
+            "Kairos's own languages, in its order");
+    }
+
+    /// <summary>--language=&lt;code&gt; may come anywhere and is taken out; the other arguments keep their places.</summary>
+    [Test]
+    public static void The_captions_helper_takes_the_language()
+    {
+        var (language, ui, others) = CaptionProcess.Arguments(["--captions", "a.mp4", "--language=ar", "2,3", "out.json", "--ui=pt-BR", "42"]);
+        Assert.Equal("ar", language, "the language");
+        Assert.Equal("pt-BR", ui, "Kairos's own language");
+        Assert.Equal("--captions|a.mp4|2,3|out.json|42", string.Join("|", others), "the rest in order");
+        Assert.Equal("en", CaptionProcess.Arguments(["--captions", "a.mp4"]).Ui, "none: English");
+        Assert.Equal(CaptionLanguage.Auto, CaptionProcess.Arguments(["--captions", "--language=xx"]).Language, "unknown: detected");
+        Assert.Equal(CaptionLanguage.Auto, CaptionProcess.Arguments(["--captions", "a.mp4"]).Language, "none: detected");
+    }
+
+    /// <summary>The helper is given stream numbers and names their tracks itself, from the clip.</summary>
+    [Test]
+    public static void The_captions_helper_names_the_tracks_it_hears()
+    {
+        string Keys(string[] names, params int[] streams) => string.Join(",", CaptionProcess.Sources(names, streams).Select(s => $"{s.Stream}:{s.Key}"));
+        Assert.Equal("1:Game,3:Microphone", Keys(["Mix", "Game", "Discord", "Microphone"], 1, 3), "Kairos's clip");
+        Assert.Equal("1:App:TeamSpeak", Keys(["Mix", "TeamSpeak", "Microphone"], 1), "an app's track keeps its name");
+        Assert.Equal("0:Mix", Keys([], 0), "a file without names: its mix");
+        Assert.Equal("2:Microphone", Keys(["SoundHandler", "SoundHandler", "SoundHandler"], 2), "a clip of Kairos 1.0");
+        Assert.Equal("4:Mix", Keys(["Mix", "Game"], 4), "a track the clip does not name is heard all the same");
+    }
+
     /// <summary>
     /// Speech is found from the speech detector's chances (one per 32 ms): short pauses stay inside a line, a click is not
     /// speech, and each part gets a little room before and after.
@@ -109,22 +162,20 @@ public static class CaptionTests
         Assert.Near((100 + 80 + 150 + 3 + 150) * frame - SpeechRegions.Before, parts[1].Start, 1e-6, "the second part");
     }
 
-    /// <summary>
-    /// The spoken parts are joined into one array made once (a long recording's sound took 3 to 4 times its size while
-    /// the parts were gathered and copied).
-    /// </summary>
+    /// <summary>Somebody talking on and on is cut where the talking is weakest, not through a word at the limit.</summary>
     [Test]
-    public static void Joining_the_speech_makes_one_array_once()
+    public static void Long_talking_is_cut_at_its_weakest_moment()
     {
-        var samples = new float[TrackAudio.Rate * 600];
-        var parts = Enumerable.Range(0, 100).Select(i => (Start: i * 6.0, End: i * 6.0 + 5)).ToList();
-        SpeechMap.Join(samples, parts.Take(1).ToList()); // warm up
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        var map = SpeechMap.Join(samples, parts);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        long speech = map.Samples.Length * (long)sizeof(float);
-        Assert.Equal((int)(TrackAudio.Rate * (500 + 99 * SpeechMap.Gap)), map.Samples.Length, "every part with its gaps");
-        Assert.True(allocated < speech * 1.1, $"one array: {allocated / 1048576} MB made for {speech / 1048576} MB of speech");
+        const double frame = 0.032;
+        var chances = Enumerable.Repeat(0.95f, (int)(40 / frame)).ToList(); // 40 s without a pause
+        int weak = (int)(21 / frame);
+        chances[weak] = 0.55f; // a breath: still speech to the detector
+        var parts = SpeechRegions.From(chances, frame);
+        Assert.Equal(2, parts.Count, "two parts");
+        Assert.Near(weak * frame, parts[0].End, frame + 1e-6, "the first ends at the breath");
+        Assert.Near(parts[0].End, parts[1].Start, 1e-9, "the second starts there: nothing heard twice, nothing skipped");
+        Assert.True(parts.All(p => p.End - p.Start <= 25), "none longer than a model hears in one go");
+        Assert.Equal(2, SpeechPieces.From(parts).Count, "and they stay two pieces");
     }
 
     /// <summary>Finding the speech moves the progress on (it sat at 10% while a long recording was searched).</summary>
@@ -156,38 +207,6 @@ public static class CaptionTests
         }
     }
 
-    [Test]
-    public static void Speech_only_audio_maps_back_to_clip_time()
-    {
-        var samples = new float[TrackAudio.Rate * 20];
-        var parts = new List<(double Start, double End)> { (4, 6), (12, 14.5) };
-        var map = SpeechMap.Join(samples, parts);
-        Assert.Equal((int)(TrackAudio.Rate * (2 + SpeechMap.Gap + 2.5)), map.Samples.Length, "only the speech, with a short gap");
-        Assert.Near(4, map.ToSource(0), 1e-6, "the first part starts where it was said");
-        Assert.Near(5.5, map.ToSource(1.5), 1e-6, "inside the first part");
-        Assert.Near(6, map.ToSource(2 + SpeechMap.Gap / 2), 1e-6, "the gap belongs to the end of the part before it");
-        Assert.Near(12.5, map.ToSource(2 + SpeechMap.Gap + 0.5), 1e-6, "inside the second part");
-    }
-
-    /// <summary>
-    /// Whisper often starts a line where the one before it ended, which in the joined speech is the quiet gap between
-    /// two parts: that line starts with its own part, not seconds early at the end of the part before.
-    /// </summary>
-    [Test]
-    public static void A_line_after_a_pause_starts_with_its_words()
-    {
-        var map = SpeechMap.Join(new float[TrackAudio.Rate * 20], [(4, 6), (12, 14.5)]);
-        var (start, end) = map.ToSource(2.1, 3.4); // starts in the gap, ends in the second part
-        Assert.Near(12, start, 1e-6, "with the second part");
-        Assert.Near(12 + (3.4 - (2 + SpeechMap.Gap)), end, 1e-6, "ends where it ends");
-        var (start2, end2) = map.ToSource(1.9, 2.6); // starts at the first part's tail, ends in the second
-        Assert.Near(12, start2, 1e-6, "a line whose words are in the next part starts there");
-        Assert.True(end2 > start2, "and ends after it starts");
-        var (inside, insideEnd) = map.ToSource(0.5, 1.5);
-        Assert.Near(4.5, inside, 1e-6, "inside one part: as it is");
-        Assert.Near(5.5, insideEnd, 1e-6, "inside one part: as it is");
-    }
-
     /// <summary>Whisper's line limit counts bytes: an Arabic letter takes two, so the limit leaves Arabic lines room.</summary>
     [Test]
     public static void Arabic_lines_get_as_many_letters_as_english()
@@ -213,8 +232,7 @@ public static class CaptionTests
     {
         if (!CaptionModel.Default.IsPresent)
         {
-            Console.WriteLine("  (skipped: the captions model is not on this PC)");
-            return;
+            Assert.Skip("the captions model is not on this PC");
         }
         TestFfmpeg.Load();
         var first = WavFile.Read(Voice("chat_v1_1"));
@@ -224,44 +242,13 @@ public static class CaptionTests
         string clip = Path.Combine(Folder(), "talk.wav");
         WavFile.Write(clip, audio);
         double firstStarts = 4, secondStarts = 4 + first.Length / 16000.0 + 5;
-        var captions = Transcriber.Run(clip, [0], null, CancellationToken.None, runtimeFolder: Whisper);
+        var captions = CaptionRuntimeTests.Listen(clip);
         foreach (var c in captions)
             Console.WriteLine($"  {c.Start:F2}-{c.End:F2} {c.Text}");
         Assert.True(captions.Count >= 2, "both sentences");
         Assert.True(captions[0].Start >= firstStarts - 0.5, $"the first line waits for the talking ({captions[0].Start:F2} s)");
         Assert.True(captions.Any(c => c.Start >= secondStarts - 0.5), "a line for the second sentence");
         Assert.True(captions.All(c => c.Start >= secondStarts - 0.5 || c.End <= secondStarts - 4), "nothing in the silence between");
-    }
-
-    [Test]
-    public static void The_voice_tracks_are_used_when_there_are_any()
-    {
-        string Streams(TrackLayout layout) => string.Join(",", Captions.Streams(layout));
-        Assert.Equal("2", Streams(TrackLayout.Of([], 3)), "1.0.1's clips: track 3 is the mic");
-        Assert.Equal("0", Streams(TrackLayout.Of([], 4)), "four tracks without names: nothing is known, the mix");
-        Assert.Equal("0", Streams(TrackLayout.Of([], 2)), "no separate mic: the mix");
-        Assert.Equal("0", Streams(TrackLayout.Of([], 1)), "one track");
-        Assert.Equal("2,3", Streams(TrackLayout.Of(["Mix", "Game", "Discord", "Microphone", "Other sounds"], 5)), "Discord and the mic");
-        Assert.Equal("0", Streams(TrackLayout.Of(["Mix", "Game", "Other sounds"], 3)), "no voice of its own: the mix");
-    }
-
-    /// <summary>Two voice tracks (Discord, the mic) are heard as one: their sum, in step.</summary>
-    [Test]
-    public static void Two_voice_tracks_are_listened_to_together()
-    {
-        TestFfmpeg.Load();
-        // Discord speaks before 1 s, the mic after (Fixtures/Share/clip-h264-5tracks.mp4).
-        string clip = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Share", "clip-h264-5tracks.mp4");
-        double Loud(TrackSound sound, double from, double to)
-        {
-            int a = (int)((from - sound.Start) * TrackAudio.Rate), b = (int)((to - sound.Start) * TrackAudio.Rate);
-            return sound.Samples.Skip(a).Take(b - a).Max(Math.Abs);
-        }
-        var both = TrackAudio.Read(clip, [2, 3], null, CancellationToken.None);
-        Assert.True(Loud(both, 0.1, 0.9) > 0.1 && Loud(both, 1.2, 2.5) > 0.1, "Discord, then the mic");
-        var mic = TrackAudio.Read(clip, [3], null, CancellationToken.None);
-        Assert.True(Loud(mic, 0.1, 0.9) < 0.01 && Loud(mic, 1.2, 2.5) > 0.1, "one track alone as before");
-        Assert.Near(mic.Samples.Length, both.Samples.Length, TrackAudio.Rate / 50, "as long as each track");
     }
 
     [Test]
@@ -295,22 +282,183 @@ public static class CaptionTests
         model.Remove(); // nothing there: no error
     }
 
-    /// <summary>An interrupted download (the window closed) leaves a big part file; Remove and the next start clear it.</summary>
+    /// <summary>
+    /// An interrupted download (the window closed) leaves its part: the next start keeps a fresh one to carry on from, and
+    /// clears the parts older versions named anew each time and a part left for two weeks; Remove clears them all.
+    /// </summary>
     [Test]
     public static void Unfinished_downloads_are_cleared()
     {
         string folder = Folder();
         var model = new CaptionModel(folder);
-        string part = model.Path + "." + Guid.NewGuid().ToString("N") + ".part";
-        File.WriteAllBytes(part, new byte[1024]);
+        string old = model.Path + "." + Guid.NewGuid().ToString("N") + ".part";
+        File.WriteAllBytes(old, new byte[1024]);
+        File.WriteAllBytes(model.PartPath, new byte[1024]);
         string other = Path.Combine(folder, "notes.txt");
         File.WriteAllText(other, "mine");
         model.RemoveParts();
-        Assert.True(!File.Exists(part), "the part file is gone");
+        Assert.True(!File.Exists(old), "an older version's part is gone");
+        Assert.True(File.Exists(model.PartPath), "a fresh part stays to carry on from");
         Assert.True(File.Exists(other), "other files stay");
-        File.WriteAllBytes(part, new byte[1024]);
+        File.SetLastWriteTimeUtc(model.PartPath, DateTime.UtcNow.AddDays(-15));
+        model.RemoveParts();
+        Assert.True(!File.Exists(model.PartPath), "a part left for two weeks is gone");
+        File.WriteAllBytes(old, new byte[1024]);
+        File.WriteAllBytes(model.PartPath, new byte[1024]);
         model.Remove();
-        Assert.True(!File.Exists(part), "Remove clears it too");
+        Assert.True(!File.Exists(old) && !File.Exists(model.PartPath), "Remove clears them all");
+    }
+
+    /// <summary>A made-up 3 MB file and its fingerprint (no internet: a local file or a server on this PC).</summary>
+    static (byte[] Bytes, string Sha) Sample()
+    {
+        var bytes = new byte[3 << 20];
+        new Random(7).NextBytes(bytes);
+        return (bytes, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
+    }
+
+    /// <summary>A download cut short keeps its part, and the next try carries on from it instead of fetching it all again.</summary>
+    [Test]
+    public static void An_interrupted_model_download_carries_on()
+    {
+        var (bytes, sha) = Sample();
+        string folder = Folder(), cut = Path.Combine(folder, "cut.bin"), source = Path.Combine(folder, "model.bin"),
+            part = Path.Combine(folder, "model.bin.part");
+        File.WriteAllBytes(cut, bytes[..(1 << 20)]);
+        File.WriteAllBytes(source, bytes);
+        bool failed = false;
+        try
+        {
+            VerifiedDownload.To(part, cut, bytes.Length, sha, "test", null, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch (IOException)
+        {
+            failed = true;
+        }
+        Assert.True(failed && new FileInfo(part).Length == 1 << 20, "cut short: its first megabyte kept");
+        var seen = new List<double>();
+        VerifiedDownload.To(part, source, bytes.Length, sha, "test", new InlineProgress(seen.Add), CancellationToken.None).GetAwaiter().GetResult();
+        Assert.True(File.ReadAllBytes(part).AsSpan().SequenceEqual(bytes), "the whole file");
+        Assert.True(seen.Count > 0 && seen[0] >= 0.33, $"carried on from a third ({(seen.Count > 0 ? seen[0] : -1):0.00})");
+    }
+
+    /// <summary>
+    /// A one-file web server on this PC (a TcpListener: no administrator) for one request: it answers a range, or, told not
+    /// to, sends the whole file again. It notes the range it was asked for.
+    /// </summary>
+    sealed class FileServer : IDisposable
+    {
+        readonly System.Net.Sockets.TcpListener _listener = new(System.Net.IPAddress.Loopback, 0);
+        readonly byte[] _file;
+        readonly bool _ranges;
+        public string? Asked;
+
+        public FileServer(byte[] file, bool ranges)
+        {
+            (_file, _ranges) = (file, ranges);
+            _listener.Start();
+            _ = Serve();
+        }
+
+        public string Url => $"http://127.0.0.1:{((System.Net.IPEndPoint)_listener.LocalEndpoint).Port}/model.bin";
+
+        async Task Serve()
+        {
+            try
+            {
+                using var client = await _listener.AcceptTcpClientAsync();
+                var stream = client.GetStream();
+                var head = new System.Text.StringBuilder();
+                var one = new byte[1];
+                while (!head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal) && await stream.ReadAsync(one) > 0)
+                    head.Append((char)one[0]);
+                Asked = head.ToString().Split("\r\n").FirstOrDefault(l => l.StartsWith("Range:", StringComparison.OrdinalIgnoreCase))?[6..].Trim();
+                long from = _ranges ? Kairos.Engine.Share.PhoneServer.ParseRange(Asked, _file.Length)?.From ?? 0 : 0;
+                string range = from > 0 ? $"Content-Range: bytes {from}-{_file.Length - 1}/{_file.Length}\r\n" : "";
+                await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+                    $"HTTP/1.1 {(from > 0 ? "206 Partial Content" : "200 OK")}\r\n{range}Content-Length: {_file.Length - from}\r\nConnection: close\r\n\r\n"));
+                await stream.WriteAsync(_file.AsMemory((int)from));
+            }
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
+            {
+            }
+        }
+
+        public void Dispose() => _listener.Stop();
+    }
+
+    /// <summary>Carrying on over the internet asks only for the rest: a range from where the part ends.</summary>
+    [Test]
+    public static void The_rest_is_asked_for_with_a_range()
+    {
+        var (bytes, sha) = Sample();
+        string part = Path.Combine(Folder(), "model.bin.part");
+        File.WriteAllBytes(part, bytes[..(1 << 20)]);
+        using var server = new FileServer(bytes, ranges: true);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        double first = -1;
+        VerifiedDownload.To(part, server.Url, bytes.Length, sha, "test", new InlineProgress(v => first = first < 0 ? v : first), stop.Token)
+            .GetAwaiter().GetResult();
+        Assert.Equal($"bytes={1 << 20}-", server.Asked, "the rest asked for");
+        Assert.True(first >= 0.33, $"carried on ({first:0.00})");
+        Assert.True(File.ReadAllBytes(part).AsSpan().SequenceEqual(bytes), "the whole file");
+    }
+
+    /// <summary>A server that cannot carry on sends the whole file again: the part is written over from the start.</summary>
+    [Test]
+    public static void A_server_sending_the_whole_file_again_starts_the_part_over()
+    {
+        var (bytes, sha) = Sample();
+        string part = Path.Combine(Folder(), "model.bin.part");
+        File.WriteAllBytes(part, bytes[..(1 << 20)]);
+        using var server = new FileServer(bytes, ranges: false);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        VerifiedDownload.To(part, server.Url, bytes.Length, sha, "test", null, stop.Token).GetAwaiter().GetResult();
+        Assert.Equal($"bytes={1 << 20}-", server.Asked, "the rest was asked for");
+        Assert.True(File.ReadAllBytes(part).AsSpan().SequenceEqual(bytes), "the whole file, once");
+    }
+
+    /// <summary>A part that is not the start of the file is deleted with the damaged download: the next try starts afresh.</summary>
+    [Test]
+    public static void A_damaged_part_is_dropped()
+    {
+        var (bytes, sha) = Sample();
+        string folder = Folder(), source = Path.Combine(folder, "model.bin"), part = Path.Combine(folder, "model.bin.part");
+        File.WriteAllBytes(source, bytes);
+        File.WriteAllBytes(part, new byte[1 << 20]); // zeros, not the file's first megabyte
+        bool refused = false;
+        try
+        {
+            VerifiedDownload.To(part, source, bytes.Length, sha, "test", null, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch (IOException)
+        {
+            refused = true;
+        }
+        Assert.True(refused && !File.Exists(part), "refused, and no part left");
+        VerifiedDownload.To(part, source, bytes.Length, sha, "test", null, CancellationToken.None).GetAwaiter().GetResult();
+        Assert.True(File.ReadAllBytes(part).AsSpan().SequenceEqual(bytes), "the next try starts again and works");
+    }
+
+    /// <summary>The model comes from one fixed revision of its repository, never from whatever its main branch holds now.</summary>
+    [Test]
+    public static void The_captions_model_comes_from_one_fixed_revision()
+    {
+        string url = CaptionModel.Source.ToString();
+        Assert.True(System.Text.RegularExpressions.Regex.IsMatch(url, "/resolve/[0-9a-f]{40}/") && !url.Contains("/resolve/main/"), url);
+        Assert.True(url.EndsWith("/" + CaptionModel.FileName, StringComparison.Ordinal), "the model's file");
+    }
+
+    /// <summary>A whole track is read into one copy of its sound: never a list and then a copy of it (an hour's sound: 230 MB, not 460).</summary>
+    [Test]
+    public static void A_whole_track_is_read_into_one_copy()
+    {
+        TestFfmpeg.Load();
+        TrackAudio.Read(Voice("chat_v1_1"), 0, null, CancellationToken.None); // FFmpeg's own first-use work
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var sound = TrackAudio.Read(Voice("chat_v1_1"), 0, null, CancellationToken.None);
+        long made = GC.GetAllocatedBytesForCurrentThread() - before, bytes = sound.Samples.Length * 4L;
+        Assert.True(made < bytes * 3 / 2, $"{made:N0} bytes made for {bytes:N0} of sound");
     }
 
     [Test]
@@ -326,17 +474,33 @@ public static class CaptionTests
     }
 
     [Test]
+    public static void Parts_of_a_track_are_read_alone()
+    {
+        TestFfmpeg.Load();
+        var whole = TrackAudio.Read(Voice("chat_v1_1"), 0, null, CancellationToken.None).Samples;
+        (double Start, double End)[] windows = [(0.5, 1.25), (1.0, 1.5), (2.0, 2.1)];
+        Assert.True(whole.Length > 2.2 * TrackAudio.Rate, "the fixture is long enough");
+        var parts = TrackAudio.ReadPieces(Voice("chat_v1_1"), 0, windows, TrackAudio.Rate, CancellationToken.None);
+        Assert.Equal(3, parts.Count, "one sound a window, also when two overlap");
+        for (int w = 0; w < 3; w++)
+        {
+            int first = (int)Math.Round(windows[w].Start * TrackAudio.Rate), count = (int)Math.Round(windows[w].End * TrackAudio.Rate) - first;
+            Assert.Equal(count, parts[w].Length, $"window {w}: its length");
+            Assert.True(Enumerable.Range(0, count).All(i => Math.Abs(whole[first + i] - parts[w][i]) < 1e-6f), $"window {w}: the same samples as the whole read");
+        }
+    }
+
+    [Test]
     public static void A_real_transcription_finds_words()
     {
         if (!CaptionModel.Default.IsPresent)
         {
-            Console.WriteLine("  (skipped: the captions model is not on this PC)");
-            return;
+            Assert.Skip("the captions model is not on this PC");
         }
         TestFfmpeg.Load();
         double seconds = WavFile.Read(Voice("chat_v1_1")).Length / 16000.0;
         double reached = 0;
-        var captions = Transcriber.Run(Voice("chat_v1_1"), [0], new InlineProgress(v => reached = v), CancellationToken.None, runtimeFolder: Whisper);
+        var captions = CaptionRuntimeTests.Listen(Voice("chat_v1_1"), new InlineProgress(v => reached = v));
         string text = string.Join(" ", captions.Select(c => c.Text));
         Console.WriteLine($"  heard: {text}");
         Assert.True(captions.Count > 0, "lines");
@@ -350,8 +514,7 @@ public static class CaptionTests
     {
         if (!CaptionModel.Default.IsPresent)
         {
-            Console.WriteLine("  (skipped: the captions model is not on this PC)");
-            return;
+            Assert.Skip("the captions model is not on this PC");
         }
         string ffmpeg = TestFfmpeg.Folder ?? throw new InvalidOperationException("FFmpeg 8 DLLs from OBS not found");
         double reached = 0;
@@ -366,8 +529,7 @@ public static class CaptionTests
     {
         if (!CaptionModel.Default.IsPresent)
         {
-            Console.WriteLine("  (skipped: the captions model is not on this PC)");
-            return;
+            Assert.Skip("the captions model is not on this PC");
         }
         string ffmpeg = TestFfmpeg.Folder ?? throw new InvalidOperationException("FFmpeg 8 DLLs from OBS not found");
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
@@ -391,23 +553,29 @@ public static class CaptionTests
     /// <summary>Stands in for Whisper and the download (no model, no process).</summary>
     sealed class FakeMaker(bool present, params Caption[] lines) : ICaptionMaker
     {
-        public bool Ready { get; private set; } = present;
-        public long DownloadBytes => Ready ? 0 : CaptionModel.Bytes + CaptionRuntime.Bytes;
+        public bool Here { get; private set; } = present;
+        /// <summary>The Arabic model is here too (false: Arabic asks for its download).</summary>
+        public bool ArabicHere = true;
+        public bool Ready(string language) => Here && (ArabicHere || language != "ar");
+        public long DownloadBytes(string language) => (Here ? 0 : CaptionModel.Bytes + CaptionRuntime.Bytes) + (ArabicHere || language != "ar" ? 0 : CaptionModelFile.Arabic.Bytes);
         public int Downloads, Listens;
-        public string Streams = "";
-        public Exception? Fails;
+        public string Streams = "", Language = "";
+        public Exception? Fails, DownloadFails;
 
-        public Task Download(IProgress<double> progress, CancellationToken ct)
+        public Task Download(string language, IProgress<double> progress, CancellationToken ct)
         {
             Downloads++;
-            Ready = true;
+            if (DownloadFails != null)
+                return Task.FromException(DownloadFails);
+            Here = ArabicHere = true;
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<Caption>> Listen(string clip, IReadOnlyList<int> streams, IProgress<double> progress, CancellationToken ct)
+        public Task<IReadOnlyList<Caption>> Listen(string clip, IReadOnlyList<int> streams, string language, IProgress<double> progress, CancellationToken ct)
         {
             Listens++;
             Streams = string.Join(",", streams);
+            Language = language;
             return Fails != null ? Task.FromException<IReadOnlyList<Caption>>(Fails) : Task.FromResult<IReadOnlyList<Caption>>(lines);
         }
     }
@@ -424,6 +592,36 @@ public static class CaptionTests
         vm.IntroStartCommand.Execute(null);
     }
 
+    /// <summary>Arabic has its own model: choosing it in the explainer turns the button into the download question, with its size.</summary>
+    [Test]
+    public static void The_download_question_follows_the_language()
+    {
+        Kairos.App.Text.Language = "en";
+        var maker = new FakeMaker(present: true) { ArabicHere = false };
+        var vm = Editor(maker);
+        try
+        {
+            vm.CaptionLanguage = "en";
+            vm.CaptionsCommand.Execute(null);
+            Assert.True(!vm.NeedsDownload, "English: all here, the button starts");
+            var raised = new List<string?>();
+            vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+            vm.CaptionLanguage = "ar";
+            Assert.True(vm.NeedsDownload, "Arabic: its model is asked for");
+            Assert.True(raised.Contains(nameof(vm.IntroButton)) && raised.Contains(nameof(vm.DownloadQuestion)) && raised.Contains(nameof(vm.NeedsDownload)),
+                "the explainer follows at once");
+            Assert.True(vm.DownloadQuestion.Contains("2311 MB"), vm.DownloadQuestion);
+            vm.IntroStartCommand.Execute(null);
+            vm.CaptionsTask.GetAwaiter().GetResult();
+            Assert.Equal(1, maker.Downloads, "downloaded after the yes");
+            Assert.Equal("ar", maker.Language, "then heard in Arabic");
+        }
+        finally
+        {
+            vm.CaptionLanguage = CaptionLanguage.Auto;
+        }
+    }
+
     [Test]
     public static void Auto_captions_ask_before_downloading_the_model()
     {
@@ -432,7 +630,7 @@ public static class CaptionTests
         var vm = Editor(maker);
         vm.CaptionsCommand.Execute(null);
         Assert.True(vm.ShowingIntro, "asks first");
-        Assert.True(vm.DownloadQuestion.Contains("561 MB"), vm.DownloadQuestion); // the engine and the model, asked once
+        Assert.True(vm.DownloadQuestion.Contains("568 MB"), vm.DownloadQuestion); // the engine (21 MB) and the model (547 MB), asked once
         Assert.Equal(0, maker.Downloads, "nothing downloaded yet");
         Assert.Equal(0, maker.Listens, "nothing heard yet");
         vm.IntroStartCommand.Execute(null);
@@ -459,7 +657,9 @@ public static class CaptionTests
         Assert.Equal(1, maker.Listens, "then listened");
         vm.DismissCaptionsNote();
         vm.CaptionsCommand.Execute(null);
-        Assert.True(vm.AskingRecaption && !vm.ShowingIntro, "made already: asks to make them again instead");
+        Assert.True(vm.ShowingIntro && !vm.AsksToStart && !vm.AskingRecaption, "made already: the panel with their tracks, and no start button");
+        vm.MakeAgainCommand.Execute(null);
+        Assert.True(vm.AskingRecaption && !vm.ShowingIntro, "making them again is asked first");
         vm.RecaptionCommand.Execute(null);
         Assert.True(!vm.ShowingIntro && maker.Listens == 2, "made again at once, no second question");
     }
@@ -472,8 +672,9 @@ public static class CaptionTests
         var caption = new TextItem(Guid.NewGuid(), 1, 2, "gg", new Rect(0.1, 0.8, 0.3, 0.08), "#FFFFFF", 0.06, TextEffect.Box, Group: Guid.NewGuid());
         vm.Apply(vm.Project.With(caption));
         vm.CaptionsCommand.Execute(null);
+        vm.MakeAgainCommand.Execute(null);
         vm.RecaptionCommand.Execute(null);
-        Assert.True(vm.ShowingIntro && vm.NeedsDownload && maker.Downloads == 0, "the download is asked for, not started");
+        Assert.True(vm.ShowingIntro && vm.NeedsDownload && vm.AsksToStart && maker.Downloads == 0, "the download is asked for, not started");
     }
 
     [Test]
@@ -498,7 +699,7 @@ public static class CaptionTests
         vm.TextColor = "#FFD54A";
         vm.TextFont = "lalezar";
         Press(vm);
-        Assert.Equal("2", maker.Streams, "Kairos's clip: the mic track");
+        Assert.Equal("1,2", maker.Streams, "Kairos's clip: the system sound (other players) and the mic");
         var items = vm.Project.Items.OfType<TextItem>().OrderBy(i => i.Start).ToList();
         Assert.Equal("push left|he is one shot", string.Join("|", items.Select(i => i.Text)), "the lines");
         Assert.True(items.All(i => i.ColorHex == "#FFD54A" && i.Font == "lalezar"), "in the text tool's colour and font");
@@ -506,6 +707,20 @@ public static class CaptionTests
         Assert.True(vm.CaptionsStatus.Contains('2'), vm.CaptionsStatus);
         vm.UndoCommand.Execute(null);
         Assert.True(vm.Project.IsUnchanged, "one undo takes them all away");
+    }
+
+    /// <summary>New captions open on their words, not on the Text tab last used for a typed text.</summary>
+    [Test]
+    public static void New_captions_open_on_their_words()
+    {
+        Kairos.App.Text.Language = "en";
+        var vm = Editor(new FakeMaker(present: true, new Caption(1, 2, "push left")));
+        var typed = new TextItem(Guid.NewGuid(), 5, 7, "GG", new Rect(0.4, 0.4, 0.2, 0.1), "#FFFFFF", 0.06, TextEffect.Box);
+        vm.Apply(vm.Project.With(typed));
+        vm.Select(typed);
+        vm.Tab = InspectorTab.Place;
+        Press(vm);
+        Assert.True(vm.SelectedItems is [TextItem { Group: not null }] && vm.Tab == InspectorTab.Words, "the captions chosen, on their words");
     }
 
     /// <summary>
@@ -555,9 +770,9 @@ public static class CaptionTests
         Assert.True(Lines().All(l => l.Font == "lalezar"), "every line takes the font");
         Assert.Equal("#FF5A5A", Lines()[1].ColorHex, "the red line stays red");
         vm.UndoCommand.Execute(null);
-        Assert.Equal(TextFonts.Default, vm.TextFont, "the settings show the font as it is after the undo");
+        Assert.Equal(TextFonts.DefaultFor("en"), vm.TextFont, "the settings show the font as it is after the undo");
         vm.TextColor = "#3DDC84";
-        Assert.True(Lines().All(l => l.Font == TextFonts.Default && l.ColorHex == "#3DDC84"), "the undone font does not come back");
+        Assert.True(Lines().All(l => l.Font == TextFonts.DefaultFor("en") && l.ColorHex == "#3DDC84"), "the undone font does not come back");
     }
 
     /// <summary>Captions and texts you typed are all texts: one row, and its name chooses every one of them.</summary>
@@ -577,7 +792,7 @@ public static class CaptionTests
         vm.Fonts.Single(f => f.Key == "rakkas").IsSelected = true;
         Assert.True(vm.Project.Items.OfType<TextItem>().All(t => t.Font == "rakkas"), "every text restyled");
         vm.Select(line1);
-        Assert.Equal(Kairos.App.Text.Get("editor.hint.allTexts"), vm.PageHint, "one chosen: how to choose them all");
+        Assert.Equal("", vm.PageHint, "one chosen: no hint (each layer is one text now; no control chooses every text at once)");
     }
 
     /// <summary>
@@ -596,10 +811,12 @@ public static class CaptionTests
         Assert.True(!vm.AskingRecaption && maker.Listens == 1, "the first time: no question");
         vm.DismissCaptionsNote();
         vm.CaptionsCommand.Execute(null);
+        vm.MakeAgainCommand.Execute(null);
         Assert.True(vm.AskingRecaption && maker.Listens == 1, "again: asked first, nothing heard yet");
         vm.KeepCaptionsCommand.Execute(null);
         Assert.True(!vm.AskingRecaption && maker.Listens == 1 && vm.Project.Items.Count == 3, "kept: nothing changed");
         vm.CaptionsCommand.Execute(null);
+        vm.MakeAgainCommand.Execute(null);
         vm.RecaptionCommand.Execute(null);
         Assert.True(!vm.ShowingIntro, "no second question");
         Assert.Equal(2, maker.Listens, "made again when agreed");
@@ -648,11 +865,61 @@ public static class CaptionTests
         Assert.True(silent.Project.IsUnchanged, "nothing added");
         Assert.Equal(Kairos.App.Text.Get("editor.captions.none"), silent.CaptionsStatus, "says nothing was heard");
 
-        var maker = new FakeMaker(present: true) { Fails = new CaptionException("The captions model could not be loaded.") };
+        var maker = new FakeMaker(present: true) { Fails = new CaptionException("The captions model could not be loaded.", CaptionException.Files) };
         var failing = Editor(maker);
         Press(failing);
-        Assert.True(failing.CaptionsStatus.Contains("could not be loaded"), failing.CaptionsStatus);
+        Assert.Equal(Kairos.App.Text.Get("editor.captions.errFiles"), failing.CaptionsStatus, "the line that mends it, not the English words");
         Assert.True(!failing.CaptionsBusy, "ready to try again");
+    }
+
+    /// <summary>Each failure reads as its own translated line with the fix; the exception's words never reach the window.</summary>
+    [Test]
+    public static void A_caption_failure_says_how_to_mend_it()
+    {
+        Kairos.App.Text.Language = "ar";
+        string Shown(Exception e, bool downloading = false) => Kairos.App.Text.Get(EditorViewModel.FailureKey(e, downloading));
+        Assert.Equal(Kairos.App.Text.Get("editor.captions.errDriver"), Shown(new CaptionException("Vulkan", CaptionException.Driver)), "a driver");
+        Assert.Equal(Kairos.App.Text.Get("editor.captions.errDownload"), Shown(new IOException("cut"), downloading: true), "a broken download");
+        Assert.Equal(Kairos.App.Text.Get("editor.captions.errDownload"), Shown(new System.Net.Http.HttpRequestException("offline"), downloading: true), "offline");
+        Assert.Equal(Kairos.App.Text.Get("editor.captions.failed"), Shown(new IOException("disk")), "anything else");
+        Assert.True(!Shown(new CaptionException("Listening failed (3).")).Contains("Listening"), "no English words");
+
+        var maker = new FakeMaker(present: false) { DownloadFails = new IOException("The downloaded model is damaged.") };
+        var vm = Editor(maker);
+        Press(vm);
+        Assert.Equal(Kairos.App.Text.Get("editor.captions.errDownload"), vm.CaptionsStatus, "the download step");
+        Kairos.App.Text.Language = "en";
+    }
+
+    /// <summary>The language picked on the explainer is the one the captions listen for, and the next editor starts with it.</summary>
+    [Test]
+    public static void The_chosen_language_reaches_the_listener()
+    {
+        var maker = new FakeMaker(present: true, new Caption(1, 2, "nice shot"));
+        var vm = Editor(maker);
+        Assert.Equal(string.Join(",", CaptionLanguage.Codes.Prepend(CaptionLanguage.Auto)), string.Join(",", vm.CaptionLanguages.Select(o => o.Value)),
+            "detected first, then Kairos's languages");
+        vm.CaptionLanguage = "en";
+        Press(vm);
+        Assert.Equal("en", maker.Language, "heard in English");
+        var next = Editor(maker);
+        Assert.Equal("en", next.CaptionLanguage, "remembered");
+        next.CaptionLanguage = CaptionLanguage.Auto;
+        Press(next);
+        Assert.Equal(CaptionLanguage.Auto, maker.Language, "detected");
+    }
+
+    /// <summary>The captions helper sends "error &lt;key&gt; &lt;message&gt;": the window gets the key back, and the words for the log.</summary>
+    [Test]
+    public static void The_helpers_error_comes_back_with_its_key()
+    {
+        var e = CaptionProcess.Failure("editor.captions.errDriver The captions runtime could not start.", 1);
+        Assert.Equal(CaptionException.Driver, e.Key, "its key");
+        Assert.Equal("The captions runtime could not start.", e.Message, "its words");
+        Assert.Equal(CaptionException.Failed, CaptionProcess.Failure("usage: --captions", 2).Key, "a line without a key");
+        var none = CaptionProcess.Failure(null, 5);
+        Assert.True(none.Key == CaptionException.Failed && none.Message.Contains('5'), "no line at all");
+        Assert.Equal(CaptionException.Clip, CaptionProcess.Failure("editor.captions.errClip", 1).Key, "a key alone");
     }
 
     [Test]
@@ -684,6 +951,11 @@ public static class CaptionTests
                 Assert.True(vm.CaptionModelOnDisk && vm.CaptionModelText.Contains("3 MB"), vm.CaptionModelText);
                 vm.RemoveCaptionModelCommand.Execute(null);
                 Assert.True(!File.Exists(model.Path) && !vm.CaptionModelOnDisk, "removed");
+                File.WriteAllBytes(model.PartPath, new byte[2 * 1024 * 1024]);
+                vm.RefreshCaptionModel();
+                Assert.True(vm.CaptionModelOnDisk && vm.CaptionModelText.Contains("2 MB"), "a download cut short counts: " + vm.CaptionModelText);
+                vm.RemoveCaptionModelCommand.Execute(null);
+                Assert.True(!File.Exists(model.PartPath) && !vm.CaptionModelOnDisk, "and is removed too");
             }
             catch (Exception e)
             {
@@ -696,4 +968,47 @@ public static class CaptionTests
         Assert.True(error == null, error ?? "");
     }
 
+    /// <summary>The Arabic model is 2.3 GB: it has a row of its own in General, removed by itself.</summary>
+    [Test]
+    public static void The_arabic_model_has_its_own_storage_row()
+    {
+        string? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Kairos.App.Text.Language = "en";
+                string folder = Folder();
+                CaptionModel whisper = new(folder), arabic = new(folder, CaptionModelFile.Arabic);
+                var runtime = new CaptionRuntime(Path.Combine(folder, "runtime"), "unused");
+                var vm = new SettingsViewModel { CaptionModel = whisper, ArabicCaptionModel = arabic, CaptionRuntime = runtime };
+                Assert.True(!vm.ArabicCaptionModelOnDisk, "not downloaded");
+                Assert.Equal(Kairos.App.Text.Get("general.captionsNone"), vm.ArabicCaptionModelText, "says so");
+                File.WriteAllBytes(whisper.Path, new byte[3 * 1024 * 1024]);
+                File.WriteAllBytes(arabic.Path, new byte[5 * 1024 * 1024]);
+                Directory.CreateDirectory(runtime.Folder);
+                File.WriteAllBytes(Path.Combine(runtime.Folder, CaptionRuntime.Files[0]), new byte[1024 * 1024]);
+                vm.RefreshCaptionModel();
+                Assert.True(vm.ArabicCaptionModelOnDisk && vm.ArabicCaptionModelText.Contains("5 MB"), vm.ArabicCaptionModelText);
+                Assert.True(vm.CaptionModelText.Contains("4 MB"), "the first row counts the engine and Whisper, not the Arabic model: " + vm.CaptionModelText);
+                vm.RemoveArabicCaptionModelCommand.Execute(null);
+                Assert.True(!File.Exists(arabic.Path) && !vm.ArabicCaptionModelOnDisk, "removed");
+                Assert.True(File.Exists(whisper.Path) && runtime.DiskBytes > 0, "the engine and the Whisper model stay");
+                File.WriteAllBytes(arabic.PartPath, new byte[2 * 1024 * 1024]);
+                vm.RefreshCaptionModel();
+                Assert.True(vm.ArabicCaptionModelOnDisk && vm.ArabicCaptionModelText.Contains("2 MB"), "a download cut short counts: " + vm.ArabicCaptionModelText);
+                File.WriteAllBytes(arabic.Path, new byte[5 * 1024 * 1024]);
+                vm.RemoveCaptionModelCommand.Execute(null);
+                Assert.True(!File.Exists(whisper.Path) && File.Exists(arabic.Path), "removing the first row leaves the Arabic model");
+            }
+            catch (Exception e)
+            {
+                error = e.ToString();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.True(error == null, error ?? "");
+    }
 }

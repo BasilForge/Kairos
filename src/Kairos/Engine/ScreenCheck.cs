@@ -39,4 +39,11 @@ public static class ScreenCheck
     /// <summary>One small look's lit share (<see cref="LitShare"/>), null when no look could be taken.</summary>
     public static async Task<double?> LookLit(int canvasWidth, int canvasHeight) =>
         await ScreenshotGrabber.Grab(Width, Height, TimeSpan.FromSeconds(2), canvasWidth, canvasHeight) is { } frame ? LitShare(frame) : null;
+
+    /// <summary>
+    /// One small look at <paramref name="screen"/>'s own picture, not the canvas: a camera over the canvas lights far more
+    /// than half a percent of it, so a black screen copy under it read as a picture (review 2026-11-14).
+    /// </summary>
+    public static async Task<double?> LookLitScreen(IntPtr screen) =>
+        await ScreenshotGrabber.GrabSource(screen, mayWarm: false, TimeSpan.FromSeconds(2), Width, Height) is { } frame ? LitShare(frame) : null;
 }

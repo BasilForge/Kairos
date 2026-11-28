@@ -5,8 +5,8 @@ using System.Text.RegularExpressions;
 namespace Kairos.Engine.Share;
 
 /// <summary>Copy: an MP4 every app plays (Discord, WhatsApp, Telegram...) put on the clipboard. All: X, TikTok and
-/// Instagram at once.</summary>
-public enum SharePlatform { Copy, X, TikTok, Instagram, All }
+/// Instagram at once. YouTube: posted on its own (a Short when 9:16), not part of All.</summary>
+public enum SharePlatform { Copy, X, TikTok, Instagram, All, Streamable, YouTube }
 
 public sealed record CropRect(int X, int Y, int Width, int Height);
 
@@ -20,8 +20,9 @@ public sealed record ShareSpec(SharePlatform Platform, long MaxBytes, double Max
 
 /// <summary>Everything the transcoder needs: which part of the clip, the picture and the video bitrate.</summary>
 /// <param name="AudioBitrate">The sound re-encoded at this bitrate to fit a size; 0: copied as it is.</param>
+/// <param name="Background">Vertical with the whole picture, over a blurred mirror of itself (no crop).</param>
 public sealed record SharePlan(double Start, double Duration, int Width, int Height, CropRect? Crop, double Fps, long VideoBitrate,
-    long AudioBitrate = 0);
+    long AudioBitrate = 0, bool Background = false);
 
 /// <summary>One stop on the quality slider: the picture's short side in pixels; Original = the clip's own size.</summary>
 public sealed record SizeStep(int ShortSide, bool Original);
@@ -70,17 +71,28 @@ public static partial class SharePlanner
         // TikTok accepts up to 10 minutes from the computer (files up to 4 GB); Instagram Reels up to 3.
         SharePlatform.TikTok => new(platform, long.MaxValue, 600, 2160, 60),
         SharePlatform.Instagram => new(platform, long.MaxValue, 180, 2160, 60),
+        // A link to paste in Discord: Streamable takes a guest's clip up to 10 minutes and 250 MB, and keeps it two days.
+        SharePlatform.Streamable => new(platform, 250_000_000, 600, 1080, 60),
+        // YouTube: 15 minutes for an account that has not verified a phone (longer ones need it), up to 4K60; a 9:16 cut
+        // of up to 3 minutes is a Short (ShortsSeconds).
+        SharePlatform.YouTube => new(platform, long.MaxValue, 15 * 60, 2160, 60),
         // Everywhere: one cut that every site takes (each site still gets its own picture size).
-        SharePlatform.All => Strictest(platform, SiteAccounts.Sites.Select(p => Spec(p, xPremium)).ToList()),
+        SharePlatform.All => Strictest(platform, SiteAccounts.Everywhere.Select(p => Spec(p, xPremium)).ToList()),
         _ => throw new ArgumentOutOfRangeException(nameof(platform), "the file option shares the clip as it is"),
     };
 
     /// <summary>
-    /// Whether a clip in <paramref name="videoCodec"/> (FFmpeg's name) is handed on as it is when copied or dragged out:
-    /// HEVC plays neither in Discord nor on many phones or a Windows without its extension, so it goes as H.264 (the
-    /// owner, 2026-10-21). AV1 plays in Discord and on today's phones.
+    /// Whether a clip in <paramref name="videoCodec"/> (FFmpeg's name) may be dragged out as it is (into an editor, a
+    /// folder, Discord on a computer): HEVC plays neither in Discord nor on a Windows without its extension, so it goes
+    /// as H.264 (the owner, 2026-10-21). AV1 plays there. An HDR clip (<paramref name="hdr"/>) goes as its SDR copy: it would look washed out.
     /// </summary>
-    public static bool PlaysEverywhere(string videoCodec) => videoCodec != "hevc";
+    public static bool PlaysEverywhere(string videoCodec, bool hdr = false) => videoCodec != "hevc" && !hdr;
+
+    /// <summary>
+    /// Whether a clip in <paramref name="videoCodec"/> plays wherever a phone or a chat app receives it (Copy, Send to
+    /// phone): H.264 only. iPhones before the 15 Pro have no AV1 decoder, and many phones none for HEVC. An HDR clip never.
+    /// </summary>
+    public static bool PlaysOnPhones(string videoCodec, bool hdr = false) => videoCodec == "h264" && !hdr;
 
     /// <summary>The sound's bitrate a plan starts from: the clip's own, 192 kbps when it does not say, none without sound.</summary>
     public static long AudioBitrateOf(MediaInfo info) => info.AudioCodec == null ? 0 : info.AudioBitrate > 0 ? info.AudioBitrate : 192_000;
@@ -94,8 +106,11 @@ public static partial class SharePlanner
         return Plan(spec, start, duration, info.Width, info.Height, info.Fps, audio, false, 0.5, size.ShortSide);
     }
 
-    /// <summary>Copy's sizes in MB, each with what it is for: the clip's own (0), and what Discord takes free, with Nitro Basic and with Nitro.</summary>
-    public static IReadOnlyList<(int Mb, string For)> CopyTiers { get; } = [(0, ""), (10, "Discord"), (50, "Nitro Basic"), (500, "Nitro")];
+    /// <summary>
+    /// Copy's sizes in MB, each with what it is for: the clip's own (0), and what Discord takes free (20 MB since
+    /// 2026-08-13), with Nitro Basic and with Nitro.
+    /// </summary>
+    public static IReadOnlyList<(int Mb, string For)> CopyTiers { get; } = [(0, ""), (20, "Discord"), (50, "Nitro Basic"), (500, "Nitro")];
 
     public static IReadOnlyList<int> CopySizes { get; } = [.. CopyTiers.Select(t => t.Mb)];
 
@@ -170,6 +185,12 @@ public static partial class SharePlanner
     static readonly int[] StandardSides = [480, 720, 1080, 1440, 2160];
 
     /// <summary>
+    /// A 9:16 share's width: the sites' own 1080x1920 (Meta's advice). A narrower cut is enlarged (Lanczos), a wider one
+    /// keeps its own size.
+    /// </summary>
+    public const int VerticalWidth = 1080;
+
+    /// <summary>
     /// The quality slider, smallest first: the standard sizes up to <paramref name="maxShortSide"/> with the clip's own
     /// size among them (when the platform takes it).
     /// </summary>
@@ -189,15 +210,18 @@ public static partial class SharePlanner
     }
 
     /// <summary>
-    /// Where the slider starts: the clip's own size, or the platform's top when the clip is bigger, stepping down
-    /// while a size limit would leave too few bits for a clean picture at full frame rate.
+    /// Where the slider starts: the clip's own size (a 9:16 cut at least <see cref="VerticalWidth"/> wide), or the
+    /// platform's top when the clip is bigger, stepping down while a size limit would leave too few bits for a clean
+    /// picture at full frame rate.
     /// </summary>
     public static SizeStep DefaultSize(ShareSpec spec, double duration, int srcWidth, int srcHeight, double srcFps, long audioBitrate, bool vertical)
     {
-        var steps = SizeSteps(SourceShortSide(srcWidth, srcHeight, vertical), spec.MaxShortSide);
-        int top = steps.ToList().FindIndex(s => s.Original);
+        var steps = SizeSteps(SourceShortSide(srcWidth, srcHeight, vertical), spec.MaxShortSide).ToList();
+        int top = steps.FindIndex(s => s.Original);
         if (top < 0)
             top = steps.Count - 1;
+        if (vertical)
+            top = Math.Max(top, steps.FindLastIndex(s => s.ShortSide <= Math.Min(VerticalWidth, spec.MaxShortSide)));
         double fast = FastFps(spec, srcFps);
         for (int i = top; i >= 0; i--)
         {
@@ -234,9 +258,20 @@ public static partial class SharePlanner
         {
             double scale = (double)shortSide / side;
             w = (int)Math.Round(w * scale);
-            h = (int)Math.Round(h * scale);
+            // Vertical comes out exactly 9:16 (1080x1920, not 1080x1924): the cut itself is 9:16 only within 2 px.
+            h = vertical ? (int)Math.Round(shortSide * 16.0 / 9) : (int)Math.Round(h * scale);
         }
         return new ShareFrame(w & ~1, h & ~1, crop);
+    }
+
+    /// <summary>The filter from a whole picture to a tall one: a blurred mirror of it behind, filling the frame, and the picture itself in the middle.</summary>
+    public static string BackgroundGraph(int width, int height)
+    {
+        int radius = Math.Max(2, Math.Min(width, height) / 40);
+        return "split=2[behind][front];"
+            + $"[behind]hflip,scale={width}:{height}:force_original_aspect_ratio=increase:flags=bicubic,crop={width}:{height},format=yuv420p,boxblur=luma_radius={radius}:luma_power=2:chroma_radius={radius / 2}:chroma_power=2[blurred];"
+            + $"[front]scale={width}:-2:flags=bicubic[sharp];"
+            + "[blurred][sharp]overlay=(W-w)/2:(H-h)/2";
     }
 
     static double FastFps(ShareSpec spec, double srcFps) => Math.Min(srcFps > 0 ? srcFps : 60, spec.MaxFps);
@@ -306,6 +341,8 @@ public static partial class SharePlanner
         SharePlatform.X => "https://x.com/intent/post?text=" + Uri.EscapeDataString(caption),
         SharePlatform.TikTok => "https://www.tiktok.com/tiktokstudio/upload",
         SharePlatform.Instagram => "https://www.instagram.com/",
+        SharePlatform.Streamable => "https://streamable.com/",
+        SharePlatform.YouTube => "https://www.youtube.com/upload",
         _ => throw new ArgumentOutOfRangeException(nameof(platform)),
     };
 
@@ -351,4 +388,35 @@ public static partial class SharePlanner
 
     [GeneratedRegex(@"^(.+?) \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}(?: \(\d+\))?$")]
     private static partial Regex SavedName();
+
+    /// <summary>
+    /// The cut can go to the site as it is (no conversion, one generation of loss less before the site's own): an H.264
+    /// clip with AAC sound already at the plan's picture size and rate, no crop, sound kept as it is, no more bits each
+    /// second than a conversion would send (15 % over at most), and its part of the file within the size. The caller
+    /// also needs the cut to start on a key frame (<see cref="ClipCutter.StartsOnKeyFrame"/>).
+    /// </summary>
+    public static bool CopiesAsItIs(SharePlan plan, MediaInfo info, long maxBytes) =>
+        info.VideoCodec == "h264" && info.AudioCodec is null or "aac" && info.Bytes > 0 && info.Duration > 0
+        && plan.Crop == null && !plan.Background && plan.AudioBitrate == 0
+        && plan.Width == info.Width && plan.Height == info.Height && Math.Abs(plan.Fps - info.Fps) <= 0.5
+        && info.Bytes * 8 / info.Duration <= plan.VideoBitrate * 1.15 + AudioBitrateOf(info)
+        && plan.Duration / info.Duration * info.Bytes <= maxBytes * SizeMargin;
+
+    /// <summary>The longest 9:16 cut YouTube takes as a Short.</summary>
+    public const double ShortsSeconds = 180;
+
+    /// <summary>
+    /// The caption as a YouTube title: at most 100 characters and none of the two it refuses (&lt; and &gt;); a 9:16 cut
+    /// says #Shorts. Empty stays empty (YouTube keeps the file's name).
+    /// </summary>
+    public static string YouTubeTitle(string caption, bool vertical)
+    {
+        string title = (caption ?? "").Replace("<", "").Replace(">", "").Trim();
+        const string tag = "#Shorts";
+        bool add = vertical && title.Length > 0 && !title.Contains(tag, StringComparison.OrdinalIgnoreCase);
+        int room = 100 - (add ? tag.Length + 1 : 0);
+        if (title.Length > room)
+            title = title[..(char.IsHighSurrogate(title[room - 1]) ? room - 1 : room)].TrimEnd(); // never half an emoji
+        return add ? $"{title} {tag}" : title;
+    }
 }

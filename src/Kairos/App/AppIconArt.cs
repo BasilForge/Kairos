@@ -35,10 +35,10 @@ public static class AppIconArt
         float d = size * 0.44f, w = size - 1;
         using (var plate = GdiShapes.Rounded(new RectangleF(0, 0, w, w), d / 2))
         {
-            using var fill = new SolidBrush(Opaque(ThemeColors.Background));
+            using var fill = new SolidBrush(TrayMenu.Rgb(ThemeColors.BrandPlate));
             g.FillPath(fill, plate);
         }
-        Color color = Opaque(accent);
+        Color color = TrayMenu.Rgb(accent);
         float margin = size * 0.2f;
         using (var ring = new Pen(color, Math.Max(1.5f, size * 0.09f)))
             DrawRing(g, ring, new RectangleF(margin, margin, size - 2 * margin, size - 2 * margin));
@@ -49,7 +49,7 @@ public static class AppIconArt
     }
 
     /// <summary>An .ico file (PNG frames) with the mark at every size in <see cref="Sizes"/>.</summary>
-    public static byte[] Ico(uint accent = ThemeColors.Accent)
+    public static byte[] Ico(uint accent = ThemeColors.Brand)
     {
         var frames = Sizes.Select(s =>
         {
@@ -83,5 +83,4 @@ public static class AppIconArt
         return ms.ToArray();
     }
 
-    static Color Opaque(uint rgb) => Color.FromArgb(255, (int)(rgb >> 16) & 0xFF, (int)(rgb >> 8) & 0xFF, (int)rgb & 0xFF);
 }

@@ -11,15 +11,22 @@ public sealed record LiveAudio(double SystemVolume, double MicVolume, List<LiveA
 
     public static LiveAudio Of(AudioSettings a) => new(a.SystemVolume, a.MicVolume, [.. a.Sources.Select(r => new Row(r.Id, r.Volume, r.Muted))]);
 
-    /// <summary>Every volume at 1 and nothing muted, for the same rows.</summary>
-    public static LiveAudio Default(AudioSettings a) => new(1, 1, [.. a.Sources.Select(r => new Row(r.Id, 1, false))]);
-
     /// <summary>A row's volume and mute (a row not named here: as recorded).</summary>
     public (double Volume, bool Muted) For(string rowId) =>
         Rows?.FirstOrDefault(r => r.Id == rowId) is { } row ? (Limit(row.Volume), row.Muted) : (1, false);
 
     /// <summary>A volume as the sources take it (0..2).</summary>
     public static double Limit(double volume) => Math.Clamp(volume, 0, 2);
+
+    /// <summary>
+    /// A volume as a limited source takes it: up to full on the source itself, the part above full as its gain filter's
+    /// dB, before its limiter (libobs applies a source's own volume after its filters, too late for a limiter).
+    /// </summary>
+    public static (float Volume, double GainDb) Split(double volume)
+    {
+        double v = Limit(volume);
+        return v <= 1 ? ((float)v, 0) : (1f, 20 * Math.Log10(v));
+    }
 
     /// <summary>Sets these on <paramref name="a"/> (a row it does not name keeps its own).</summary>
     public void SetOn(AudioSettings a)

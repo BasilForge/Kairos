@@ -24,15 +24,37 @@ public static class ClipDeleteTests
         Assert.True(files.All(f => !File.Exists(f)), "all gone");
     }
 
+    /// <summary>All of them in one shell call: one question for files too big for the bin, not one per file.</summary>
     [Test]
-    public static void Recycle_mode_hands_each_file_to_the_recycle_bin()
+    public static void Recycle_mode_hands_every_file_to_the_recycle_bin_at_once()
     {
         var files = MakeFiles(2);
-        var recycled = new List<string>();
-        int deleted = ClipDeleter.Delete(files, permanent: false, recycle: recycled.Add);
+        var calls = new List<IReadOnlyList<string>>();
+        int deleted = ClipDeleter.Delete(files, permanent: false, recycle: list =>
+        {
+            calls.Add(list);
+            foreach (string f in list)
+                File.Delete(f);
+        });
         Assert.Equal(2, deleted, "count");
-        Assert.Equal(2, recycled.Count, "recycled");
-        Assert.True(files.All(File.Exists), "files left to the recycle bin delegate");
+        Assert.Equal(1, calls.Count, "one call");
+        Assert.Equal(2, calls[0].Count, "with both files");
+    }
+
+    /// <summary>No at Windows's "too big for the Recycle Bin" question: the rest stay, and none is asked about again.</summary>
+    [Test]
+    public static void A_no_at_windows_question_keeps_the_rest()
+    {
+        var files = MakeFiles(3);
+        int calls = 0;
+        int deleted = ClipDeleter.Delete(files, permanent: false, recycle: list =>
+        {
+            calls++;
+            File.Delete(list[0]); // the first went before the question
+            throw new OperationCanceledException("the user kept the files");
+        });
+        Assert.Equal((1, 1), (deleted, calls), "one gone, asked once");
+        Assert.True(File.Exists(files[1]) && File.Exists(files[2]), "the rest kept");
     }
 
     [Test]

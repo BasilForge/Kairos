@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for Kairos (paste it into the project's artifact configuration). The same one serves
+  the release workflow's three signing requests: the files Velopack signs (Kairos.exe, Kairos.dll, Velopack's Update.exe
+  and stub), Velopack's Setup, and the install wizard. Each request is a flat zip; every .exe and .dll in it is signed.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file-set>
+      <include path="*.exe" min-matches="0" max-matches="unbounded" />
+      <include path="*.dll" min-matches="0" max-matches="unbounded" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

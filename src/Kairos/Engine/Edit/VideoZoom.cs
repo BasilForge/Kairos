@@ -24,6 +24,10 @@ public static class VideoZoom
         from.X + (to.X - from.X) * t, from.Y + (to.Y - from.Y) * t,
         from.Width + (to.Width - from.Width) * t, from.Height + (to.Height - from.Height) * t);
 
+    /// <summary>An area of an area: <paramref name="inner"/> is 0..1 of <paramref name="outer"/>, the answer 0..1 of the frame.</summary>
+    public static Rect Within(Rect outer, Rect inner) => inner == Full ? outer
+        : new(outer.X + inner.X * outer.Width, outer.Y + inner.Y * outer.Height, inner.Width * outer.Width, inner.Height * outer.Height);
+
     /// <summary>An area in pixels of a <paramref name="width"/>×<paramref name="height"/> picture: even (4:2:0), inside it.</summary>
     public static (int W, int H, int X, int Y) Crop(Rect zoom, int width, int height)
     {

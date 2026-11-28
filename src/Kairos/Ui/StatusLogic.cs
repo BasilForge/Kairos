@@ -24,21 +24,12 @@ public static class StatusLogic
     }
 
     /// <summary>Why the full screen is recorded instead of the chosen capture, or "" (the Status page's notice).</summary>
-    /// <summary>The Quality page's line under Automatic: what it records with, and why not AV1 or a graphics card.</summary>
-    public static string AutoLine(Engine.AutoPick auto)
-    {
-        var choice = Engine.EncoderCatalog.ById(auto.Encoder);
-        string why = choice.Vendor == Engine.EncoderVendor.Software ? " " + Text.Get("quality.autoCpu")
-            : choice.Codec != Settings.VideoCodec.Av1 ? " " + Text.Get("quality.autoNoAv1") : "";
-        return Text.Format("quality.autoNow", Text.Ltr(Engine.EncoderCatalog.Describe(choice)), Text.Ltr(auto.Device), $"{auto.Height}p", auto.Fps,
-            Text.Get($"quality.{auto.Quality.ToString().ToLowerInvariant()}")) + why;
-    }
-
     public static string CaptureWarning(Engine.EngineStatus? engine) => engine switch
     {
         { CaptureNotice: { } key } => Text.Get(key),
         { NvidiaNote: { } nvidia } => Text.Get(nvidia),
         { DiskFellBack: true } => Text.Get("status.diskReplayFailed"),
+        { CameraBusy: true } => Text.Get("status.cameraBusy"),
         { EncoderFallback: { } wanted, Encoder: { } id } => Text.Format("status.encoderFallback", Text.Ltr(Engine.EncoderCatalog.Describe(Engine.EncoderCatalog.ById(id))), Text.Ltr(wanted)),
         { AudioDeviceTrouble: { } device } => Text.Format("status.audioDevice", device),
         { Behind: true } => Text.Get("status.behind"),
@@ -66,6 +57,6 @@ public static class StatusLogic
         Text.Ltr($"{Text.Duration((int)seconds)} • {Size(bytes)}");
 
     public static string Size(long bytes) => bytes >= 1L << 30
-        ? (bytes / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " GB"
-        : $"{bytes >> 20} MB";
+        ? (bytes / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " " + Text.Get("unit.gb")
+        : $"{bytes >> 20} {Text.Get("unit.mb")}";
 }

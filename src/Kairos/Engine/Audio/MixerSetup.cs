@@ -21,7 +21,8 @@ public static class MixerSetup
         var audio = settings.Audio;
         var done = new List<string>();
         var mixers = speakers.Concat(mics).Select(d => VirtualAudio.Classify(d.Name))
-            .Where(d => d is { MixOnYourDevice: true } or { MixOnARecordingDevice: true }).Select(d => d!.Brand);
+            .Where(d => d is { MixOnYourDevice: true } or { MixOnARecordingDevice: true } or { ChatApart: true, Role: VirtualRole.Chat })
+            .Select(d => d!.Brand);
         foreach (string mixer in mixers.Except(audio.MixersSetUp))
         {
             var changes = new List<string>();

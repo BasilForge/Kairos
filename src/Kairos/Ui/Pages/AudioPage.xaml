@@ -10,24 +10,29 @@
             <Setter Property="Height" Value="32"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
+                        <l:PressScale>
                         <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8">
-                            <TextBlock x:Name="Glyph" Style="{StaticResource Icon}" Text="&#xE767;" HorizontalAlignment="Center"
+                            <l:PhIcon x:Name="Glyph" Kind="speaker-high" HorizontalAlignment="Center"
                                        Foreground="{TemplateBinding Foreground}"/>
                         </Border>
+                        </l:PressScale>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHover}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PressFill}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Glyph" Property="Text" Value="&#xE74F;"/>
-                                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Glyph" Property="Kind" Value="speaker-slash"/>
+                                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource AccentText}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -48,11 +53,8 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE9E9;" FontSize="22" Foreground="{DynamicResource Accent}" VerticalAlignment="Top" Margin="0,2,12,0"/>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock Text="{l:T audio.layoutSeparate}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                        <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.layoutSeparateTip}"/>
-                    </StackPanel>
+                    <l:PhIcon Kind="rows" Size="24" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <TextBlock Grid.Column="1" Text="{l:T audio.layoutSeparate}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 </Grid>
             </RadioButton>
             <RadioButton Style="{StaticResource ChoiceCard}" GroupName="audioLayout" AutomationProperties.Name="{l:T audio.layoutTogether}"
@@ -62,16 +64,13 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE767;" FontSize="22" Foreground="{DynamicResource Accent}" VerticalAlignment="Top" Margin="0,2,12,0"/>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock Text="{l:T audio.layoutTogether}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                        <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.layoutTogetherTip}"/>
-                    </StackPanel>
+                    <l:PhIcon Kind="speaker-high" Size="24" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <TextBlock Grid.Column="1" Text="{l:T audio.layoutTogether}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 </Grid>
             </RadioButton>
         </UniformGrid>
         <!-- A Windows 10 before 2004: why Separate sources cannot be chosen -->
-        <TextBlock Style="{StaticResource Caption}" Text="{Binding SeparateSourcesNote}" Foreground="{StaticResource Warning}" Margin="0,-4,0,12"
+        <TextBlock Style="{StaticResource Caption}" Text="{Binding SeparateSourcesNote}" Foreground="{DynamicResource Warning}" Margin="0,-4,0,12"
                    Visibility="{Binding SeparateSourcesNote, Converter={StaticResource Vis}}"/>
 
         <!-- Separate sources: a row per source -->
@@ -88,29 +87,32 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <!-- The remove button's room on every row, so the switches and mute buttons line up -->
+                                        <!-- The remove button's room on every row, so the mute buttons line up -->
                                         <ColumnDefinition Width="38"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="18" Foreground="{DynamicResource Accent}" Margin="0,0,12,0"/>
+                                    <!-- Its app's real mark (Discord's, Spotify's, an added app's own icon) in the icon's place when it has one -->
+                                    <Grid Width="20" Height="20" Margin="0,0,12,0">
+                                        <l:PhIcon Kind="{Binding Glyph}" Size="20" Foreground="{DynamicResource AccentText}"
+                                                  Visibility="{Binding HasMark, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
+                                        <Image Source="{Binding Mark}" Width="20" Height="20" RenderOptions.BitmapScalingMode="HighQuality"
+                                               Visibility="{Binding HasMark, Converter={StaticResource Vis}}"/>
+                                    </Grid>
                                     <WrapPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock Style="{StaticResource Label}" Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,10,0"/>
-                                        <TextBlock Style="{StaticResource Caption}" Text="{Binding State}" Margin="0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="StateText" Style="{StaticResource Caption}" Text="{Binding State}" Margin="0" VerticalAlignment="Center"/>
+                                        <!-- Its app's sound cannot be captured: one link, to record all PC sound together instead (-3: the
+                                             link's words keep a caption's 3 px top margin; the state beside it has none) -->
+                                        <Button Style="{StaticResource Link}" Content="{l:T audio.useTogether}" Command="{Binding DataContext.UseTogetherCommand, ElementName=Page}"
+                                                Margin="8,-3,0,0" VerticalAlignment="Center" Visibility="{Binding CaptureFailed, Converter={StaticResource Vis}}"
+                                                AutomationProperties.Name="{l:T audio.useTogether}"/>
                                     </WrapPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="12,0,8,0" Background="Transparent"
-                                                ToolTip="{Binding OwnTrackTip}" ToolTipService.ShowOnDisabled="True">
-                                        <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.ownTrack}" Margin="0,0,10,0" VerticalAlignment="Center"
-                                                   IsEnabled="{Binding CanOwnTrack}"/>
-                                        <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding OwnTrack}" IsEnabled="{Binding CanOwnTrack}"
-                                                  AutomationProperties.Name="{l:T audio.ownTrack}"/>
-                                    </StackPanel>
-                                    <ToggleButton Grid.Column="3" Style="{StaticResource MuteButton}" IsChecked="{Binding Muted}"
+                                    <ToggleButton Grid.Column="2" Style="{StaticResource MuteButton}" IsChecked="{Binding Muted}"
                                                   ToolTip="{l:T audio.mute}" AutomationProperties.Name="{l:T audio.mute}"/>
-                                    <Button Grid.Column="4" Style="{StaticResource IconButton}" Margin="4,0,0,0"
+                                    <Button Grid.Column="3" Style="{StaticResource IconButton}" Margin="4,0,0,0"
                                             Visibility="{Binding Removable, Converter={StaticResource Vis}}"
                                             Command="{Binding DataContext.RemoveAudioRowCommand, ElementName=Page}" CommandParameter="{Binding}"
                                             ToolTip="{l:T audio.remove}" AutomationProperties.Name="{l:T audio.remove}">
-                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="12" Foreground="{StaticResource TextSecondary}"/>
+                                        <l:PhIcon Kind="x" Size="14" Foreground="{DynamicResource TextSecondary}"/>
                                     </Button>
                                 </Grid>
                                 <Grid Margin="30,6,0,0">
@@ -127,15 +129,6 @@
                                         <Run Text="{Binding Volume, Mode=OneWay}"/><Run Text="%"/>
                                     </TextBlock>
                                 </Grid>
-                                <Grid Margin="30,8,0,0" Visibility="{Binding IsGame, Converter={StaticResource Vis}}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="288"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.gameFollows}" Margin="0" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" ItemsSource="{Binding DataContext.GameFollowChoices, ElementName=Page}" DisplayMemberPath="Label" SelectedValuePath="Value"
-                                              SelectedValue="{Binding Follows}" AutomationProperties.Name="{l:T audio.gameFollows}"/>
-                                </Grid>
                                 <StackPanel Margin="30,8,0,0" Visibility="{Binding IsMicrophone, Converter={StaticResource Vis}}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -147,7 +140,7 @@
                                                   SelectedValue="{Binding DataContext.MicDevice, ElementName=Page}" AutomationProperties.Name="{l:T audio.device}"/>
                                     </Grid>
                                     <!-- A mixer's whole mix as the microphone: the other rows would be in it twice -->
-                                    <TextBlock Style="{StaticResource Caption}" Text="{Binding DataContext.MicDeviceWarning, ElementName=Page}" Foreground="{StaticResource Warning}"
+                                    <TextBlock Style="{StaticResource Caption}" Text="{Binding DataContext.MicDeviceWarning, ElementName=Page}" Foreground="{DynamicResource Warning}"
                                                Margin="0,6,0,0" Visibility="{Binding DataContext.MicDeviceWarning, ElementName=Page, Converter={StaticResource Vis}}"/>
                                 </StackPanel>
                             </StackPanel>
@@ -155,6 +148,9 @@
                                 <Trigger Property="ItemsControl.AlternationIndex" Value="0">
                                     <Setter TargetName="Line" Property="Visibility" Value="Collapsed"/>
                                 </Trigger>
+                                <DataTrigger Binding="{Binding CaptureFailed}" Value="True">
+                                    <Setter TargetName="StateText" Property="Foreground" Value="{DynamicResource Warning}"/>
+                                </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -167,8 +163,8 @@
                     </Grid.ColumnDefinitions>
                     <Button x:Name="AddSourceButton" Grid.Column="1" Style="{StaticResource Ghost}" Padding="14,7" Click="OnAddSource" AutomationProperties.Name="{l:T audio.add}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" Margin="0,0,8,0"/>
-                            <TextBlock Text="{l:T audio.add}" FontSize="13.5" VerticalAlignment="Center"/>
+                            <l:PhIcon Kind="plus" Size="14" Margin="0,0,8,0"/>
+                            <TextBlock Text="{l:T audio.add}" FontSize="13" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                 </Grid>
@@ -185,7 +181,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE767;" FontSize="18" Foreground="{DynamicResource Accent}" Margin="0,0,12,0"/>
+                        <l:PhIcon Kind="speaker-high" Size="20" Foreground="{DynamicResource AccentText}" Margin="0,0,12,0"/>
                         <TextBlock Grid.Column="1" Style="{StaticResource Section}" Text="{l:T audio.system}" VerticalAlignment="Center"/>
                         <CheckBox Grid.Column="2" Style="{StaticResource Switch}" IsChecked="{Binding AudioSystem}" AutomationProperties.Name="{l:T audio.system}"/>
                     </Grid>
@@ -200,7 +196,7 @@
                             <ComboBox Grid.Column="1" ItemsSource="{Binding Speakers}" DisplayMemberPath="Label" SelectedValuePath="Value"
                                       SelectedValue="{Binding SystemDevice}" AutomationProperties.Name="{l:T audio.device}"/>
                         </Grid>
-                        <TextBlock Style="{StaticResource Caption}" Text="{Binding SystemDeviceWarning}" Foreground="{StaticResource Warning}" Margin="0,-4,0,10"
+                        <TextBlock Style="{StaticResource Caption}" Text="{Binding SystemDeviceWarning}" Foreground="{DynamicResource Warning}" Margin="0,-4,0,10"
                                    Visibility="{Binding SystemDeviceWarning, Converter={StaticResource Vis}}"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -227,7 +223,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE720;" FontSize="18" Foreground="{DynamicResource Accent}" Margin="0,0,12,0"/>
+                        <l:PhIcon Kind="microphone" Size="20" Foreground="{DynamicResource AccentText}" Margin="0,0,12,0"/>
                         <TextBlock Grid.Column="1" Style="{StaticResource Section}" Text="{l:T audio.mic}" VerticalAlignment="Center"/>
                         <CheckBox Grid.Column="2" Style="{StaticResource Switch}" IsChecked="{Binding Mic}" AutomationProperties.Name="{l:T audio.mic}"/>
                     </Grid>
@@ -242,7 +238,7 @@
                             <ComboBox Grid.Column="1" ItemsSource="{Binding Mics}" DisplayMemberPath="Label" SelectedValuePath="Value"
                                       SelectedValue="{Binding MicDevice}" AutomationProperties.Name="{l:T audio.device}"/>
                         </Grid>
-                        <TextBlock Style="{StaticResource Caption}" Text="{Binding MicDeviceWarning}" Foreground="{StaticResource Warning}" Margin="0,-4,0,10"
+                        <TextBlock Style="{StaticResource Caption}" Text="{Binding MicDeviceWarning}" Foreground="{DynamicResource Warning}" Margin="0,-4,0,10"
                                    Visibility="{Binding MicDeviceWarning, Converter={StaticResource Vis}}"/>
                         <Grid IsEnabled="{Binding Mic}">
                             <Grid.ColumnDefinitions>
@@ -271,14 +267,11 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,16,0">
-                            <TextBlock Style="{StaticResource Label}" Text="{l:T audio.separate}"/>
-                            <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.separateTip}"/>
-                        </StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Text="{l:T audio.separate}" Margin="0,0,16,0" VerticalAlignment="Center"/>
                         <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding SeparateTracks}" AutomationProperties.Name="{l:T audio.separate}"/>
                     </Grid>
                     <Border Style="{StaticResource Divider}"/>
-                    <!-- Apps and Games only: the full screen has no app or game of its own to keep -->
+                    <!-- Apps keep their apps' own sound, Games and screen the game's (Windows 10 2004 or later) -->
                     <StackPanel Visibility="{Binding SourceAudioPossible, Converter={StaticResource Vis}}">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -291,6 +284,15 @@
                         <Border Style="{StaticResource Divider}"/>
                     </StackPanel>
                 </StackPanel>
+                <Grid ToolTip="{l:T audio.noiseTip}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Label}" Text="{l:T audio.noise}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                    <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding NoiseSuppression}" AutomationProperties.Name="{l:T audio.noise}"/>
+                </Grid>
+                <Border Style="{StaticResource Divider}"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>

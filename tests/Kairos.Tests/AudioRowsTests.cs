@@ -22,9 +22,90 @@ public static class AudioRowsTests
     public static void The_rows_follow_the_separate_layout()
     {
         var vm = Vm(AudioLayout.Separate);
-        Assert.Equal("Game,Discord,Microphone,Other sounds", string.Join(",", vm.AudioRows.Select(r => r.Name)), "the built-in rows");
-        Assert.True(vm.AudioRows.All(r => !r.Removable && r.OwnTrack), "built in: each on its own track, none removable");
+        Assert.Equal("Microphone,Game,Discord,Other sounds", string.Join(",", vm.AudioRows.Select(r => r.Name)), "the built-in rows");
+        Assert.Equal("Discord", string.Join(",", vm.AudioRows.Where(r => r.Removable).Select(r => r.Name)), "built in: only Discord can go");
         Assert.Equal(0, Vm(AudioLayout.Together).AudioRows.Count, "the together layout has no rows");
+    }
+
+    /// <summary>
+    /// The owner: Discord is there from the start, under the game, and goes with its X like an added app (it takes one of
+    /// the five sources); "+ Add source" offers it back, to the same place, as Discord's own row.
+    /// </summary>
+    [Test]
+    public static void Discord_can_go_and_come_back_under_the_game()
+    {
+        var was = SettingsViewModel.OpenApps;
+        SettingsViewModel.OpenApps = () => [new("Spotify", "Spotify")];
+        try
+        {
+            var vm = Vm(AudioLayout.Separate);
+            string Ids() => string.Join(",", vm.AudioRows.Select(r => r.Id));
+            var discord = vm.AudioRows.Single(r => r.Id == "discord");
+            Assert.True(discord.Removable, "its X");
+            Assert.Equal("Spotify", string.Join(",", vm.AddAudioApps.Select(o => o.Label)), "not offered while it has its row");
+            vm.RemoveAudioRow(discord);
+            Assert.Equal("mic,game,other", Ids(), "gone");
+            Assert.Equal("Discord,Spotify", string.Join(",", vm.AddAudioApps.Select(o => o.Label)), "offered again, first (running or not)");
+            vm.AddAudioApp((NameValue)vm.AddAudioApps[0].Value);
+            Assert.Equal("mic,game,discord,other", Ids(), "back under the game");
+            Assert.Equal(AudioSourceKind.Discord, vm.AudioRows.Single(r => r.Id == "discord").Row.Kind, "Discord's own row (all its versions, its logo)");
+        }
+        finally
+        {
+            SettingsViewModel.OpenApps = was;
+        }
+    }
+
+    /// <summary>The owner's order: the microphone, the game, Discord, the added apps and devices, Other sounds always last.</summary>
+    [Test]
+    public static void An_added_source_goes_above_other_sounds()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.AddAudioApp(new NameValue("Spotify", "Spotify"));
+        Assert.Equal("mic,game,discord,app:spotify,other", string.Join(",", vm.AudioRows.Select(r => r.Id)), "an app above Other sounds");
+        vm.RemoveAudioRow(vm.AudioRows.Single(r => r.Id == "app:spotify"));
+        vm.AddAudioDevice(new NameValue("Line In", "line"));
+        Assert.True(vm.AudioRows[^2].Id.StartsWith("input:", StringComparison.Ordinal) && vm.AudioRows[^1].Id == "other", "a device too");
+    }
+
+    /// <summary>
+    /// A file from before: the game first, Other sounds before the added apps, more than five sources (the last ones
+    /// shared a track, which confused the owner), and the game row maybe pinned to an app (its list is gone).
+    /// </summary>
+    [Test]
+    public static void An_older_file_takes_the_new_order_and_keeps_five_sources()
+    {
+        var s = new AppSettings();
+        s.Audio.Layout = AudioLayout.Separate;
+        s.Audio.Sources =
+        [
+            new() { Id = "game", Kind = AudioSourceKind.Game, Target = "Spotify" },
+            new() { Id = "discord", Kind = AudioSourceKind.Discord },
+            new() { Id = "mic", Kind = AudioSourceKind.Microphone },
+            new() { Id = "other", Kind = AudioSourceKind.OtherSounds },
+            new() { Id = "app:spotify", Kind = AudioSourceKind.App, Target = "Spotify" },
+            new() { Id = "app:brave", Kind = AudioSourceKind.App, Target = "brave" },
+        ];
+        s.Normalize();
+        Assert.Equal("mic,game,discord,app:spotify,other", string.Join(",", s.Audio.Sources.Select(r => r.Id)),
+            "the microphone first, Other sounds last; Brave, added last past the five, is gone (its sound is Other sounds')");
+        Assert.Equal("", s.Audio.Sources.Single(r => r.Id == "game").Target, "no pin: the game row follows the game");
+    }
+
+    /// <summary>A browser's row (Brave) was saved with no app: its id still names it, so it is heard in its own row again.</summary>
+    [Test]
+    public static void An_added_app_saved_without_its_name_gets_it_back()
+    {
+        var s = new AppSettings();
+        s.Audio.Layout = AudioLayout.Separate;
+        s.Audio.Sources = [.. AudioSettings.BuiltInSources(), new AudioSource { Id = "app:brave", Kind = AudioSourceKind.App, Target = "", Label = "Brave Browser" }];
+        s.Normalize();
+        Assert.Equal("brave", s.Audio.Sources.Single(r => r.Id == "app:brave").Target, "its app again");
+        var processes = new List<Kairos.Engine.Audio.ProcInfo> { new(4, 0, "explorer"), new(40, 4, "brave"), new(41, 40, "brave") };
+        var a = Kairos.Engine.Audio.AudioPartition.Assign(processes, new HashSet<uint> { 41 },
+            new Kairos.Engine.Audio.PartitionInput(0, s.Audio.Sources, "Kairos"));
+        Assert.Equal("40", string.Join(",", a["app:brave"]), "Brave's sound in Brave's row");
+        Assert.True(!a.ContainsKey("other"), "none of it in Other sounds");
     }
 
     [Test]
@@ -32,26 +113,50 @@ public static class AudioRowsTests
     {
         var vm = Vm(AudioLayout.Separate);
         vm.AddAudioApp(new NameValue("Spotify", "Spotify"));
-        var spotify = vm.AudioRows[^1];
-        Assert.True(spotify.Name == "Spotify" && spotify.Removable && spotify.OwnTrack, "its row, on its own track (one was left)");
+        var spotify = vm.AudioRows[^2];
+        Assert.True(spotify.Name == "Spotify" && spotify.Removable, "its row, above Other sounds");
         Assert.True(vm.IsDirty, "unsaved until Save");
         vm.RemoveAudioRow(spotify);
         Assert.Equal(4, vm.AudioRows.Count, "gone again");
     }
 
+    /// <summary>
+    /// The owner: a "Shared track" past the six confused (two rows on one track); a clip has six tracks, the first all
+    /// of them, so five sources at most, each on its own. A sixth is refused, and "+ Add source" says to remove one.
+    /// </summary>
     [Test]
-    public static void Own_track_is_greyed_when_no_track_is_left()
+    public static void Five_sources_at_most_and_add_source_says_so() => OnSta(() =>
+    {
+        var vm = Vm(AudioLayout.Separate);
+        Assert.True(!vm.AudioSourcesFull, "four rows: room for one");
+        vm.AddAudioApp(new NameValue("Spotify", "Spotify"));
+        Assert.True(vm.AudioSourcesFull, "five: full");
+        vm.AddAudioApp(new NameValue("Brave", "brave"));
+        Assert.Equal(5, vm.AudioRows.Count, "a sixth is refused");
+        var menu = Kairos.Ui.Pages.AudioPage.AddSourceMenu(vm, new System.Windows.Controls.Button());
+        Assert.True(menu.Items.Count == 1 && menu.Items[0] is System.Windows.Controls.MenuItem { IsEnabled: false } line
+            && (string)line.Header == Text.Get("audio.sourcesFull"), "the menu says why, and offers nothing");
+        vm.RemoveAudioRow(vm.AudioRows.Single(r => r.Name == "Spotify"));
+        Assert.True(!vm.AudioSourcesFull, "one gone: room again");
+    });
+
+    /// <summary>
+    /// Every row had a drawn icon, an added app the same one as the next: a row shows its app's real mark where it has
+    /// one (Discord's and Spotify's logos, an added app's own icon from its program), and the rest keep their icons.
+    /// </summary>
+    [Test]
+    public static void The_rows_show_the_apps_real_marks()
     {
         var vm = Vm(AudioLayout.Separate);
         vm.AddAudioApp(new NameValue("Spotify", "Spotify"));
-        vm.AddAudioApp(new NameValue("Brave", "brave"));
-        var spotify = vm.AudioRows.Single(r => r.Name == "Spotify");
-        var brave = vm.AudioRows.Single(r => r.Name == "Brave");
-        Assert.True(!brave.OwnTrack && !brave.CanOwnTrack, "six tracks used: it shares the last");
-        Assert.True(!spotify.OwnTrack, "the shared track takes the last own one");
-        Assert.True(vm.AudioRows.Single(r => r.Name == "Game").OwnTrack, "the first rows keep theirs");
-        vm.AudioRows.Single(r => r.Name == "Discord").OwnTrack = false;
-        Assert.True(spotify.OwnTrack, "Discord shares now: Spotify has a track again");
+        var discord = vm.AudioRows.Single(r => r.Name == "Discord");
+        Assert.True(discord.HasMark && discord.Mark == Kairos.Ui.Edit.TrackLogos.For("Discord")!.Mark, "Discord's logo");
+        Assert.True(vm.AudioRows.Single(r => r.Name == "Spotify").Mark == Kairos.Ui.Edit.TrackLogos.For("Spotify")!.Mark, "Spotify's");
+        vm.RemoveAudioRow(vm.AudioRows.Single(r => r.Name == "Spotify")); // five sources at most: room for the next
+        vm.AddAudioApp(new NameValue("This Test", System.Diagnostics.Process.GetCurrentProcess().ProcessName));
+        Assert.True(vm.AudioRows.Single(r => r.Name == "This Test").Mark is System.Windows.Media.Imaging.BitmapSource, "an added app that runs: its program's own icon");
+        foreach (string plain in new[] { "Game", "Microphone", "Other sounds" })
+            Assert.True(vm.AudioRows.Single(r => r.Name == plain) is { Mark: null, HasMark: false }, $"{plain}: its icon");
     }
 
     [Test]
@@ -95,8 +200,8 @@ public static class AudioRowsTests
     }
 
     /// <summary>
-    /// A user's RØDECaster Duo: he added Main Stereo (Windows's default, where every app plays) and Chat as rows, so each
-    /// app's sound went to those tracks and his Game, Discord and Other sounds rows stayed silent ("Call of Duty is not
+    /// A user's RØDECaster Duo: Main Stereo (Windows's default, where every app plays) and Chat added as rows, so each
+    /// app's sound went to those tracks and the Game, Discord and Other sounds rows stayed silent ("Call of Duty is not
     /// recorded"). "+ Add source" no longer offers the device every app plays on, a row of it says to remove it, and a
     /// row whose app is heard on a device row says which one.
     /// </summary>
@@ -104,26 +209,34 @@ public static class AudioRowsTests
     public static void The_device_every_app_plays_on_is_not_offered_and_rows_say_where_their_sound_went()
     {
         Text.Language = "en";
-        var s = new AppSettings();
-        s.Audio.Layout = AudioLayout.Separate;
-        s.Normalize();
-        s.Audio.Sources.Add(new AudioSource { Id = "output:main", Kind = AudioSourceKind.Output, Target = "main", Label = "Speakers (RODECaster Duo Main Stereo)" });
-        s.Audio.Sources.Add(new AudioSource { Id = "output:chat", Kind = AudioSourceKind.Output, Target = "chat", Label = "Speakers (RODECaster Duo Chat)" });
-        var vm = new SettingsViewModel();
-        vm.SeedSettings(s);
         var caps = new CapsDto([], [], [new("Default", "default")],
             [new("Default", "default"), new("Speakers (RODECaster Duo Main Stereo)", "main"), new("Speakers (RODECaster Duo Chat)", "chat"),
-             new("LG ULTRAGEAR (NVIDIA High Definition Audio)", "lg")], [], "32.2.2") { DefaultSpeaker = "main" };
-        vm.Seed(new StatusDto(new Kairos.Engine.EngineStatus(true, false, 60, 0, 0, 0, 300, 300, "x", 1920, 1080, 0, 0, @"D:\Clips", false, null,
-            QuietAudioRows: ["game", "discord", "other"], AudioRowsHeardOn: new Dictionary<string, string> { ["game"] = "main", ["discord"] = "chat" }), null, null, false, false, "1.1.1"), caps);
-        Assert.Equal("LG ULTRAGEAR (NVIDIA High Definition Audio)", string.Join(",", vm.AddAudioOutputs.Select(o => o.Label)),
-            "Main Stereo (every app plays there) and the rows' own devices left out");
-        string State(string id) => vm.AudioRows.Single(r => r.Id == id).State;
-        Assert.Equal(Text.Format("audio.heardOnRow", "Speakers (RODECaster Duo Main Stereo)"), State("game"), "the game: heard on Main Stereo's row");
-        Assert.Equal(Text.Format("audio.heardOnRow", "Speakers (RODECaster Duo Chat)"), State("discord"), "Discord: on Chat's row");
-        Assert.Equal(Text.Get("audio.nothingPlaying"), State("other"), "Other sounds as before");
-        Assert.Equal(Text.Get("audio.outputIsDefault"), State("output:main"), "Main Stereo's own row: remove it");
-        Assert.Equal("", State("output:chat"), "Chat: a channel of its own, fine");
+             new("Monitor 1 (NVIDIA High Definition Audio)", "monitor1")], [], "32.2.2") { DefaultSpeaker = "main" };
+        var status = new StatusDto(new Kairos.Engine.EngineStatus(true, false, 60, 0, 0, 0, 300, 300, "x", 1920, 1080, 0, 0, @"D:\Clips", false, null,
+            QuietAudioRows: ["game", "discord", "other"], AudioRowsHeardOn: new Dictionary<string, string> { ["game"] = "main", ["discord"] = "chat" }), null, null, false, false, "1.1.1");
+        // One device row at a time: the four built-in rows and it are the five sources there can be.
+        SettingsViewModel With(string device, string label)
+        {
+            var s = new AppSettings();
+            s.Audio.Layout = AudioLayout.Separate;
+            s.Audio.Sources = [.. AudioSettings.BuiltInSources(), new AudioSource { Id = "output:" + device, Kind = AudioSourceKind.Output, Target = device, Label = label }];
+            s.Normalize();
+            var vm = new SettingsViewModel();
+            vm.SeedSettings(s);
+            vm.Seed(status, caps);
+            return vm;
+        }
+        var main = With("main", "Speakers (RODECaster Duo Main Stereo)");
+        string State(SettingsViewModel vm, string id) => vm.AudioRows.Single(r => r.Id == id).State;
+        Assert.True(main.AddAudioOutputs.All(o => o.Label != "Speakers (RODECaster Duo Main Stereo)"), "Main Stereo (every app plays there) not offered");
+        Assert.Equal(Text.Format("audio.heardOnRow", "Speakers (RODECaster Duo Main Stereo)"), State(main, "game"), "the game: heard on Main Stereo's row");
+        Assert.Equal(Text.Get("audio.nothingPlaying"), State(main, "other"), "Other sounds as before");
+        Assert.Equal(Text.Get("audio.outputIsDefault"), State(main, "output:main"), "Main Stereo's own row: remove it");
+        var chat = With("chat", "Speakers (RODECaster Duo Chat)");
+        Assert.Equal("Monitor 1 (NVIDIA High Definition Audio)", string.Join(",", chat.AddAudioOutputs.Select(o => o.Label)),
+            "Main Stereo and the row's own device left out");
+        Assert.Equal(Text.Format("audio.heardOnRow", "Speakers (RODECaster Duo Chat)"), State(chat, "discord"), "Discord: on Chat's row");
+        Assert.Equal("", State(chat, "output:chat"), "Chat: a channel of its own, fine");
     }
 
     /// <summary>
@@ -225,47 +338,84 @@ public static class AudioRowsTests
         Assert.True(vm.AudioRows.Single(r => r.Name == "Spotify").State != "Starts when you save", "saved: it runs");
     }
 
+    /// <summary>A level is heard at once and saved with the other live changes: closing the window keeps it, the engine told last.</summary>
     [Test]
-    public static void The_game_row_can_follow_a_pinned_app()
+    public static void Closing_the_window_keeps_the_levels_it_heard()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "kairos-levels-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var vm = Vm(AudioLayout.Separate);
+            vm.SettingsPath = path;
+            var sent = new List<string>();
+            vm.Send = (message, _) =>
+            {
+                lock (sent)
+                    sent.Add(message);
+                return "ok";
+            };
+            vm.AudioRows[0].Volume = 40;
+            vm.Stop();
+            Assert.Near(0.4, SettingsStore.Load(path).Audio.Sources[0].Volume, 0.001, "saved as the window closed");
+            lock (sent)
+                Assert.True(sent.Count == 2 && sent[0].StartsWith("live ", StringComparison.Ordinal) && sent[^1] == "apply",
+                    $"heard at once, then the engine told to read the saved levels (no older line after it): {string.Join(" | ", sent)}");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    static StatusDto Failed(params string[] rows) => new(new Kairos.Engine.EngineStatus(true, false, 60, 0, 0, 0, 300, 300, "x", 1920, 1080, 0, 0,
+        @"D:\Clips", false, null, QuietAudioRows: ["discord"], FailedAudioRows: rows), null, null, false, false, "1.2.0");
+
+    /// <summary>A game row whose capture kept failing looked like any other: the clip had no game sound and nothing said so.</summary>
+    [Test]
+    public static void A_row_whose_capture_failed_says_so_and_offers_all_pc_sound()
     {
         var vm = Vm(AudioLayout.Separate);
-        vm.Seed(null, new CapsDto([], [], [], [], [], "32.2.2", [new("Spotify", "Spotify")]));
-        Assert.Equal("The full-screen game,Spotify", string.Join(",", vm.GameFollowChoices.Select(o => o.Label)), "auto, then the apps with sound");
-        var game = vm.AudioRows.Single(r => r.IsGame);
-        game.Follows = "Spotify";
-        Assert.True(vm.IsDirty && vm.AudioRows.Single(r => r.IsGame).Follows == "Spotify", "pinned, unsaved");
-        vm.Seed(null, new CapsDto([], [], [], [], [], "32.2.2", []));
-        Assert.True(vm.GameFollowChoices.Any(o => (string)o.Value == "Spotify"), "a pinned app that went away is still offered, so it can be unpinned");
+        vm.Seed(Failed("game"), null);
+        var game = vm.AudioRows.Single(r => r.Id == "game");
+        Assert.Equal(Text.Get("audio.captureFailed"), game.State, "the game row says its sound cannot be captured");
+        Assert.True(game.CaptureFailed, "and offers all PC sound together");
+        Assert.True(vm.AudioRows.Where(r => r != game).All(r => !r.CaptureFailed), "no other row offers it");
+        Assert.Equal(Text.Get("audio.notRunning"), vm.AudioRows.Single(r => r.Name == "Discord").State, "a quiet row still says why");
+        vm.Seed(Failed(), null);
+        Assert.True(game.State == "" && !game.CaptureFailed, "captured again: nothing to say");
     }
 
     [Test]
-    public static void Closing_the_window_with_unsaved_levels_puts_the_saved_ones_back()
+    public static void The_offer_switches_to_all_pc_sound_together()
     {
         var vm = Vm(AudioLayout.Separate);
-        var sent = new List<string>();
-        vm.Send = (message, _) => { sent.Add(message); return "ok"; };
-        vm.AudioRows[0].Volume = 40;
-        vm.Stop();
-        var saved = new AppSettings();
-        saved.Audio.Layout = AudioLayout.Separate;
-        saved.Normalize();
-        Assert.Equal(Ipc.LiveLine(saved.Audio), sent[^1], "the engine hears the saved volumes again");
+        vm.Seed(Failed("game"), null);
+        vm.UseTogetherCommand.Execute(null);
+        Assert.Equal(AudioLayout.Together, vm.AudioLayout, "all PC sound together");
+        Assert.True(vm.IsDirty && vm.AudioRows.Count == 0, "unsaved like the layout card's own change, the rows gone with it");
     }
 
     [Test]
-    public static void Choosing_what_the_game_row_follows_keeps_its_list_and_the_choice()
+    public static void A_failed_row_not_saved_yet_says_it_starts_after_saving()
     {
         var vm = Vm(AudioLayout.Separate);
-        vm.Seed(null, new CapsDto([], [], [], [], [], "32.2.2", [new("Spotify", "Spotify"), new("Roblox", "RobloxPlayerBeta")]));
-        var choices = vm.GameFollowChoices;
-        Assert.True(ReferenceEquals(choices, vm.GameFollowChoices), "the same list while nothing in it changes (a new one empties the list's choice)");
-        var game = vm.AudioRows.Single(r => r.IsGame);
-        game.Follows = "RobloxPlayerBeta";
-        Assert.True(ReferenceEquals(choices, vm.GameFollowChoices), "an app from the list chosen: still the same list");
-        Assert.Equal("RobloxPlayerBeta", game.Follows, "kept");
-        Assert.True(vm.IsDirty, "the choice is a change");
-        var fresh = Vm(AudioLayout.Separate);
-        fresh.AudioRows.Single(r => r.IsGame).Follows = "";
-        Assert.True(!fresh.IsDirty, "the same choice again changes nothing");
+        vm.AddAudioApp(new NameValue("Spotify", "Spotify"));
+        vm.Seed(Failed("app:spotify"), null);
+        var spotify = vm.AudioRows.Single(r => r.Id == "app:spotify");
+        Assert.Equal(Text.Get("audio.startsAfterSave"), spotify.State, "the engine has no such row until Save");
+        Assert.True(!spotify.CaptureFailed, "nothing offered for a row the engine does not have");
+    }
+
+    /// <summary>Two failed captures of a process in a row, the one now not running: a device switch (one failure) never shows.</summary>
+    [Test]
+    public static void A_capture_counts_as_failing_after_two_failures_in_a_row()
+    {
+        Assert.True(!Kairos.Engine.Audio.ProcessAudioSource.FailingAfter(0, started: true, failed: false), "running");
+        Assert.True(!Kairos.Engine.Audio.ProcessAudioSource.FailingAfter(0, started: true, failed: true), "stopped once (the device went away)");
+        Assert.True(!Kairos.Engine.Audio.ProcessAudioSource.FailingAfter(1, started: false, failed: false), "tried again after one failure, starting");
+        Assert.True(!Kairos.Engine.Audio.ProcessAudioSource.FailingAfter(1, started: true, failed: false), "tried again and runs");
+        Assert.True(Kairos.Engine.Audio.ProcessAudioSource.FailingAfter(1, started: false, failed: true), "failed again: two in a row");
+        Assert.True(Kairos.Engine.Audio.ProcessAudioSource.FailingAfter(2, started: false, failed: false), "still failing while tried again");
+        Assert.True(!Kairos.Engine.Audio.ProcessAudioSource.FailingAfter(5, started: true, failed: false), "runs at last");
     }
 }

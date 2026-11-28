@@ -31,6 +31,14 @@ public sealed class CameraPlacer : FrameworkElement
         Cursor = Cursors.SizeAll;
         Focusable = true;
         FlowDirection = FlowDirection.LeftToRight; // the picture is never mirrored
+        // It reads its colours as it draws; a theme chosen while it shows draws it again.
+        void Redraw()
+        {
+            if (CheckAccess())
+                InvalidateVisual();
+        }
+        Loaded += (_, _) => Settings.ThemeColors.Changed += Redraw;
+        Unloaded += (_, _) => Settings.ThemeColors.Changed -= Redraw;
     }
 
     protected override Size MeasureOverride(Size available)
@@ -51,7 +59,7 @@ public sealed class CameraPlacer : FrameworkElement
         var frame = new Rect(0, 0, ActualWidth, ActualHeight);
         dc.DrawRoundedRectangle(Resource("Bg"), new Pen(Resource("Stroke"), 1), frame, 8, 8);
         var box = Box();
-        var accent = Resource("Accent");
+        var accent = Resource("AccentText"); // a line and a tint on the page's own background, not on a picture
         var fill = accent.Clone();
         fill.Opacity = 0.28;
         var pen = new Pen(accent, IsKeyboardFocused ? 2.5 : 1.5);

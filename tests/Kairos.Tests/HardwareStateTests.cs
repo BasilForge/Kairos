@@ -9,25 +9,18 @@ namespace Kairos.Tests;
 /// <summary>What the engine learns about a PC's encoders, the NVIDIA driver note, the report, Automatic on the Quality page.</summary>
 public static class HardwareStateTests
 {
-    static string Folder()
-    {
-        string dir = Path.Combine(Path.GetTempPath(), "kairos-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
     [Test]
     public static void Failed_encoders_are_kept_until_the_hardware_changes()
     {
         string path = Path.Combine(Folder(), "hardware.json");
         var state = HardwareState.Load(path, "gtx960|560.94");
         state.Failed = ["obs_nvenc_hevc_tex"];
-        state.AutoStep = 1;
+        state.Relieve("Game", T0, LagRelief.HalfRate);
         state.Save(path);
         var again = HardwareState.Load(path, "gtx960|560.94");
-        Assert.True(again.Failed.SequenceEqual(["obs_nvenc_hevc_tex"]) && again.AutoStep == 1, "the same PC: remembered");
+        Assert.True(again.Failed.SequenceEqual(["obs_nvenc_hevc_tex"]) && again.ReliefFor("game") == LagRelief.HalfRate, "the same PC: remembered");
         var updated = HardwareState.Load(path, "gtx960|581.57");
-        Assert.True(updated.Failed.Count == 0 && updated.AutoStep == 0, "a new driver: tried again from the start");
+        Assert.True(updated.Failed.Count == 0 && updated.ReliefFor("game") == 0, "a new driver: tried again from the start");
     }
 
     /// <summary>
@@ -52,22 +45,6 @@ public static class HardwareStateTests
     static readonly DateTime T0 = new(2026, 10, 24, 20, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
-    /// 1.1.1 numbered its steps with REALTIME second; REALTIME runs from the start now, so a step it kept goes on as the
-    /// same recording: its REALTIME step is the light encoder it came after, the later ones one number lower.
-    /// </summary>
-    [Test]
-    public static void Lighter_recording_kept_by_1_1_1_goes_on_as_the_same_step()
-    {
-        string path = Path.Combine(Folder(), "hardware.json");
-        foreach (var (kept, now) in new[] { (1, LagRelief.LightEncoder), (2, LagRelief.LightEncoder), (3, LagRelief.Capped), (4, LagRelief.HalfRate), (5, LagRelief.Cpu) })
-        {
-            File.WriteAllText(path, $$"""{ "Fingerprint": "pc", "Relief": {{kept}}, "ReliefAt": "2026-10-23T20:00:00Z", "ReliefNumbering": 1 }""");
-            var state = HardwareState.Load(path, "pc");
-            Assert.True(state.Relief == now && state.ReliefNumbering == LagRelief.Numbering && state.ReliefAt != null, $"1.1.1's step {kept}: step {now} here, its week kept");
-        }
-    }
-
-    /// <summary>
     /// The screen was kept on Windows Graphics Capture for good after one black look (a PC on 1.1.1: a copy of every
     /// one of 280 refreshes a second under Apex). The file's old field is left unread: Desktop Duplication first again.
     /// </summary>
@@ -75,27 +52,54 @@ public static class HardwareStateTests
     public static void A_screen_kept_on_windows_graphics_capture_is_tried_with_duplication_again()
     {
         string path = Path.Combine(Folder(), "hardware.json");
-        File.WriteAllText(path, $$"""{ "Fingerprint": "pc", "Relief": 1, "ReliefNumbering": {{LagRelief.Numbering}}, "ScreenWgc": true }""");
+        File.WriteAllText(path, """{ "Fingerprint": "pc", "Failed": [ "obs_qsv11_v2" ], "ScreenWgc": true }""");
         var state = HardwareState.Load(path, "pc");
-        Assert.True(state.Fingerprint == "pc" && state.Relief == 1, "the rest of the file still read");
+        Assert.True(state.Fingerprint == "pc" && state.Failed.SequenceEqual(["obs_qsv11_v2"]), "the rest of the file still read");
         state.Save(path);
         Assert.True(!File.ReadAllText(path).Contains("ScreenWgc"), "gone from the file");
     }
 
     /// <summary>
-    /// A user's 30 fps was step 3 before the REALTIME step came in, and step 3 is 60 fps and 1080p now: kept as it was,
-    /// his recording would pass the new step by. A step kept under older numbers starts again from none.
+    /// One PC-wide step made the desktop and every game record lighter for one game that fell behind (a PC held
+    /// relief 4: x264 1080p30 instead of 1440p60). Now only that game records lighter.
     /// </summary>
     [Test]
-    public static void Lighter_recording_kept_under_older_step_numbers_starts_again()
+    public static void Lighter_recording_is_kept_for_the_game_that_fell_behind_only()
     {
         string path = Path.Combine(Folder(), "hardware.json");
-        File.WriteAllText(path, """{ "Fingerprint": "pc", "Relief": 3, "ReliefAt": "2026-10-23T20:00:00" }""");
-        var old = HardwareState.Load(path, "pc");
-        Assert.True(old.Relief == 0 && old.ReliefAt == null, "an older Kairos's step: as chosen again");
-        old.Relieve(new DateTime(2026, 10, 24), LagRelief.Capped);
-        old.Save(path);
-        Assert.Equal(LagRelief.Capped, HardwareState.Load(path, "pc").Relief, "this Kairos's own step: kept");
+        var state = HardwareState.Load(path, "pc");
+        state.Relieve("R5Apex", T0, LagRelief.HalfRate);
+        Assert.True(state.ReliefFor("r5apex") == LagRelief.HalfRate && state.ReliefFor("R5APEX") == LagRelief.HalfRate, "that game, by its exe name");
+        Assert.True(state.ReliefFor("eldenring") == 0 && state.ReliefFor(null) == 0, "any other game and the desktop: as chosen");
+        state.Relieve("r5apex", T0.AddMinutes(2), LagRelief.P1080);
+        state.Save(path);
+        var again = HardwareState.Load(path, "pc");
+        Assert.True(again.ReliefFor("R5Apex") == LagRelief.P1080 && again.Games.Count == 1, "one entry a game, kept in hardware.json");
+    }
+
+    /// <summary>A relief 4, kept for the whole PC by an older Kairos, goes at the first start: as chosen again.</summary>
+    [Test]
+    public static void A_relief_an_older_kairos_kept_for_the_whole_pc_is_dropped()
+    {
+        string path = Path.Combine(Folder(), "hardware.json");
+        File.WriteAllText(path, """{ "Fingerprint": "pc", "Failed": [], "AutoStep": 2, "AutoStepAt": "2026-10-01T12:00:00Z", "Relief": 4, "ReliefAt": "2026-10-02T12:00:00Z", "ReliefNumbering": 2, "AutoStepNumbering": 1 }""");
+        var state = HardwareState.Load(path, "pc");
+        Assert.True(state.Games.Count == 0 && state.ReliefFor("r5apex") == 0, "no game relieved");
+        state.Save(path);
+        string saved = File.ReadAllText(path);
+        Assert.True(!saved.Contains("\"Relief\":") && !saved.Contains("\"AutoStep") && !saved.Contains("ReliefAt"), "the old fields gone from the file");
+        File.WriteAllText(path, """{ "Fingerprint": "pc", "ReliefNumbering": 2, "Games": { "r5apex": { "Relief": 3 } } }""");
+        Assert.Equal(0, HardwareState.Load(path, "pc").ReliefFor("r5apex"), "a step kept under other numbers: from none again");
+    }
+
+    [Test]
+    public static void New_video_settings_clear_every_game_relief()
+    {
+        var state = new HardwareState();
+        Assert.True(!state.ChoseVideo(), "nothing kept: nothing to save");
+        state.Relieve("r5apex", T0, LagRelief.HalfRate);
+        state.Relieve("eldenring", T0, LagRelief.LightEncoder);
+        Assert.True(state.ChoseVideo() && state.Games.Count == 0, "the user's new choice: every game as chosen");
     }
 
     [Test]
@@ -165,21 +169,18 @@ public static class HardwareStateTests
     }
 
     [Test]
-    public static void Automatic_hides_the_manual_choices_and_the_frame_rate_says_when_it_is_too_high()
+    public static void The_frame_rate_says_when_it_is_too_high()
     {
         Text.Language = "en";
-        var s = new AppSettings();
-        s.Video.Auto = true;
         var vm = new SettingsViewModel();
-        vm.SeedSettings(s);
-        Assert.True(vm.AutoQuality && !vm.ManualQuality, "Automatic on: the choices are hidden");
-        vm.AutoQuality = false;
+        vm.SeedSettings(new AppSettings());
         vm.Fps = 144;
         vm.Seed(null, new CapsDto([], [], [], [], [], "32.2.2", RefreshHz: 60));
         Assert.Equal("Your screen shows 60 frames a second: more are never seen", vm.FpsWarning, "above the screen's rate");
         vm.Fps = 60;
         Assert.Equal("", vm.FpsWarning, "at the screen's rate");
-        Assert.True(SettingsStore.Load(Path.Combine(Folder(), "none.json")).Video.Auto, "a new install starts on Automatic");
+        var fresh = SettingsStore.Load(Path.Combine(Folder(), "none.json")).Video;
+        Assert.True(fresh is { Auto: false, Codec: VideoCodec.H264, Quality: QualityPreset.High }, "a new install: H.264 at High, no Automatic (owner, 2026-11-26)");
     }
 
     [Test]
@@ -200,28 +201,47 @@ public static class HardwareStateTests
     }
 
     [Test]
+    public static void An_encoder_left_out_for_good_is_tried_again_after_a_week()
+    {
+        var day = new DateTime(2026, 11, 21, 12, 0, 0, DateTimeKind.Utc);
+        var state = new HardwareState { Suspect = ["obs_qsv11_v2"] };
+        state.NoteFailure("obs_qsv11_v2", day);
+        Assert.True(!state.RetryFailedIfOld(day.AddDays(6)), "not within the week");
+        Assert.True(state.Failed.SequenceEqual(["obs_qsv11_v2"]), "still left out");
+        Assert.True(state.RetryFailedIfOld(day.AddDays(7)), "a week later");
+        Assert.True(state.Failed.Count == 0 && state.FailedAt.Count == 0 && state.Suspect.SequenceEqual(["obs_qsv11_v2"]), "suspected again: the next start tries it");
+        state.NoteFailure("obs_qsv11_v2", day.AddDays(7));
+        Assert.True(state.Failed.SequenceEqual(["obs_qsv11_v2"]), "one more failure: left out for another week");
+    }
+
+    [Test]
+    public static void An_encoder_that_works_on_a_later_try_is_no_longer_left_out()
+    {
+        var state = new HardwareState { Suspect = ["obs_qsv11_v2"] };
+        state.NoteFailure("obs_qsv11_v2"); // the second run it fails in: left out
+        Assert.True(state.NoteWorked("obs_qsv11_v2"), "half an hour later it started: something to keep");
+        Assert.True(state.Failed.Count == 0 && state.FailedAt.Count == 0 && state.Suspect.Count == 0, "the next start picks it again");
+    }
+
+    [Test]
+    public static void An_old_file_without_dates_is_read()
+    {
+        string path = Path.Combine(Folder(), "hardware.json");
+        File.WriteAllText(path, """{ "Fingerprint": "pc", "Failed": ["obs_qsv11_v2"] }""");
+        var day = new DateTime(2026, 11, 21, 12, 0, 0, DateTimeKind.Utc);
+        var state = HardwareState.Load(path, "pc");
+        Assert.True(state.RetryFailedIfOld(day), "its failure is dated: something to keep");
+        Assert.True(state.Failed.SequenceEqual(["obs_qsv11_v2"]) && state.FailedAt["obs_qsv11_v2"] == day, "counted as failed today");
+        Assert.True(!state.RetryFailedIfOld(day.AddDays(6)) && state.RetryFailedIfOld(day.AddDays(7)), "and tried again a week from then");
+    }
+
+    [Test]
     public static void An_encoder_that_works_again_is_no_longer_suspected()
     {
         var state = new HardwareState();
         state.NoteFailure("obs_nvenc_hevc_tex");
         Assert.True(state.NoteWorked("obs_nvenc_hevc_tex") && state.Suspect.Count == 0, "a passing failure (a driver reset) is forgotten");
         Assert.True(!state.NoteWorked("obs_nvenc_hevc_tex"), "nothing to forget");
-    }
-
-    [Test]
-    public static void Automatic_steps_back_up_after_a_quiet_week()
-    {
-        var t0 = new DateTime(2026, 10, 20, 1, 0, 0, DateTimeKind.Utc);
-        var state = new HardwareState();
-        state.StepDown(t0);
-        state.StepDown(t0.AddMinutes(5));
-        Assert.Equal(2, state.AutoStep, "two steps lighter");
-        Assert.True(!state.StepUpIfQuiet(t0.AddDays(3)), "a few days: kept");
-        Assert.True(state.StepUpIfQuiet(t0.AddDays(8)) && state.AutoStep == 1, "a week without skipping: one step back");
-        Assert.True(!state.StepUpIfQuiet(t0.AddDays(9)), "the next one a week later");
-        var old = new HardwareState { AutoStep = 1 };
-        Assert.True(!old.StepUpIfQuiet(t0), "no date yet: the week starts now");
-        Assert.True(old.StepUpIfQuiet(t0.AddDays(7)) && old.AutoStep == 0, "and ends a week later");
     }
 
     [Test]
@@ -234,5 +254,23 @@ public static class HardwareStateTests
         Assert.Equal(60, Displays.NominalHz(60), "60 as it is");
         Assert.Equal(165, Displays.NominalHz(165), "165 as it is");
         Assert.Equal(100, Displays.NominalHz(100), "100 as it is");
+    }
+
+    [Test]
+    public static void A_game_eases_a_step_after_a_quiet_day_and_after_a_week_when_it_came_back()
+    {
+        var t0 = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var state = new HardwareState();
+        state.Relieve("r5apex", t0, LagRelief.P1080);
+        state.Relieve("eldenring", t0.AddHours(2), LagRelief.LightEncoder);
+        Assert.True(!state.EaseQuiet(t0.AddHours(20)), "under a day: kept");
+        Assert.True(state.EaseQuiet(t0.AddHours(25)) && state.ReliefFor("r5apex") == LagRelief.Fps60, "one stall: a day");
+        Assert.Equal(LagRelief.LightEncoder, state.ReliefFor("eldenring"), "each game on its own day");
+        state.Relieve("r5apex", t0.AddDays(2), LagRelief.P1080); // behind again soon after
+        Assert.True(state.EaseQuiet(t0.AddDays(5)) && state.ReliefFor("r5apex") == LagRelief.P1080, "it came back: not after a day (the other eased)");
+        Assert.True(state.EaseQuiet(t0.AddDays(10)) && state.ReliefFor("r5apex") == LagRelief.Fps60, "a week");
+        Assert.True(state.EaseQuiet(t0.AddDays(11)) && state.ReliefFor("r5apex") == LagRelief.LightEncoder, "no stall since: a day again");
+        Assert.True(state.Games.ContainsKey("eldenring") && state.ReliefFor("eldenring") == 0, "as chosen again, remembered for a week");
+        Assert.True(state.EaseQuiet(t0.AddDays(12)) && !state.Games.ContainsKey("eldenring") && state.ReliefFor("r5apex") == 0, "then forgotten");
     }
 }

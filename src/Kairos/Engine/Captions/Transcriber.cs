@@ -1,17 +1,16 @@
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Kairos.Engine.Captions;
 
 /// <summary>
-/// Listens to one sound track with Whisper on the graphics card and returns what was said, line by line, in source
-/// seconds. The language is detected. The model is loaded for this call only and freed before it returns.
+/// Listens to a clip's voice tracks, each alone, and returns what was said, line by line, in source seconds, each line
+/// with the track it was heard in. Every piece of speech gets its language; Arabic goes to the Arabic model when it is
+/// on this PC, everything else to Whisper. One model is loaded at a time, and none when nobody talks.
 /// </summary>
-public static unsafe class Transcriber
+public static class Transcriber
 {
-    /// <summary>Reading the sound and finding the speech are these shares of the progress; listening is the rest.</summary>
-    const double ReadShare = 0.1, FindShare = 0.15;
+    /// <summary>Reading the tracks and finding the speech is this share of the progress, guessing the languages the next; the words are the rest.</summary>
+    const double FindShare = 0.15, GuessShare = 0.10;
 
     /// <summary>
     /// Whisper's longest line, which it counts in bytes: an Arabic letter is two, so twice <see cref="Captions.MaxLine"/>
@@ -19,99 +18,232 @@ public static unsafe class Transcriber
     /// </summary>
     public const int LineBytes = 2 * Captions.MaxLine;
 
-    /// <param name="streams">Which audio streams, heard together (<see cref="Captions.Streams"/>).</param>
-    /// <param name="modelPath">Default: the downloaded model.</param>
-    /// <param name="runtimeFolder">Default: the downloaded engine (<see cref="CaptionRuntime.Default"/>).</param>
-    public static IReadOnlyList<Caption> Run(string clip, IReadOnlyList<int> streams, IProgress<double>? progress, CancellationToken ct,
-        string? modelPath = null, string? runtimeFolder = null)
+    /// <summary>Whisper's own "no speech here" above this leaves the line out (high on purpose: it is for a whole 30 s window).</summary>
+    internal const float NoSpeechLimit = 0.8f;
+
+    internal static bool Keeps(float noSpeech) => noSpeech < NoSpeechLimit;
+
+    /// <summary>Less speech than this (samples) is nothing to listen to.</summary>
+    const int MinSpeech = TrackAudio.Rate / 4;
+
+    /// <summary>Whisper guesses a language from a second of sound at least: a shorter piece gets quiet after it.</summary>
+    const int GuessSamples = TrackAudio.Rate;
+
+    /// <summary>Arabic is the Arabic model's when it is on this PC; every other language, and Arabic without it, is Whisper's.</summary>
+    internal static SpeechModel ModelFor(string language, bool hasArabic) => language == "ar" && hasArabic ? SpeechModel.Arabic : SpeechModel.Whisper;
+
+    /// <summary>A stretch of speech in one track: where it starts in the clip (source seconds) and its sound.</summary>
+    sealed record Piece(CaptionSource Source, double Start, short[] Samples)
     {
-        modelPath ??= CaptionModel.Default.Path;
-        if (!File.Exists(modelPath))
-            throw new CaptionException("The captions model is not downloaded.");
-        WhisperNative.Load(runtimeFolder ?? CaptionRuntime.Default.Folder);
+        public double Seconds => Samples.Length / (double)TrackAudio.Rate;
 
-        var sound = TrackAudio.Read(clip, streams, progress == null ? null : new ScaledProgress(progress, 0, ReadShare), ct);
-        double soundStart = sound.Start;
-        // Only where someone talks, one part after another: no lines made up in the quiet, and each line timed from
-        // its own words.
-        var regions = SpeechRegions.Find(sound.Samples, ct, progress == null ? null : new ScaledProgress(progress, ReadShare, FindShare));
-        var speech = SpeechMap.Join(sound.Samples, regions);
-        sound = null; // the whole track is not needed while Whisper listens (an hour of it is 230 MB)
-        progress?.Report(FindShare);
-        if (speech.Samples.Length < TrackAudio.Rate / 4)
-        {
-            progress?.Report(1);
-            return [];
-        }
+        /// <summary>What its lines remember as their source: its track, or the game's characters (<see cref="VoiceChat"/>).</summary>
+        public string Key { get; init; } = Source.Key;
 
-        var context = WhisperNative.ContextDefaultParams();
-        context.UseGpu = 1;
-        nint whisper;
-        fixed (byte* path = Encoding.UTF8.GetBytes(modelPath + "\0"))
-            whisper = WhisperNative.InitFromFile(path, context);
-        if (whisper == 0)
-            throw new CaptionException("The captions model could not be loaded.");
+        /// <summary>Its track in the log (<see cref="CaptionSource.LogName"/>), or the game's characters.</summary>
+        public string LogName => Key == CaptionSource.Characters ? Key : Source.LogName;
+    }
 
-        var listening = new Listening(progress == null ? null : new ScaledProgress(progress, FindShare, 1), ct);
-        var handle = GCHandle.Alloc(listening);
+    /// <param name="sources">The tracks to hear, each alone (<see cref="Captions.Sources"/>).</param>
+    /// <param name="language">A <see cref="CaptionLanguage"/> code, or auto (detected).</param>
+    /// <param name="uiLanguage">Kairos's own language: what "detected" expects to hear, beside English.</param>
+    /// <param name="engine">Default: the downloaded engine and models.</param>
+    /// <param name="read">Default: <see cref="TrackAudio.Read(string, int, IProgress{double}?, CancellationToken)"/>.</param>
+    /// <param name="regions">Default: <see cref="SpeechRegions.Find"/>.</param>
+    /// <param name="note">Told each piece's source, time, language chances and choice (the log; never what was said).</param>
+    /// <param name="wide">The sound of a game track's pieces (source seconds) at <see cref="VoiceChat.Rate"/>, to tell players
+    /// from the game's characters. Default: <see cref="TrackAudio.ReadPieces"/>; with a made-up <paramref name="read"/>, none,
+    /// and nothing is sorted.</param>
+    public static IReadOnlyList<Caption> Run(string clip, IReadOnlyList<CaptionSource> sources, string language, string uiLanguage,
+        IProgress<double>? progress, CancellationToken ct, ISpeechEngine? engine = null, Func<string, int, TrackSound>? read = null,
+        Func<float[], IReadOnlyList<(double Start, double End)>>? regions = null, Action<string>? note = null,
+        Func<CaptionSource, IReadOnlyList<(double Start, double End)>, IReadOnlyList<float[]>>? wide = null)
+    {
+        if (read == null)
+            wide ??= (source, windows) => TrackAudio.ReadPieces(clip, source.Stream, windows, VoiceChat.Rate, ct);
+        CrispEngine? own = null;
+        engine ??= own = new CrispEngine(CaptionModel.Default.Path, CaptionModel.DefaultArabic.IsPresent ? CaptionModel.DefaultArabic.Path : null,
+            CaptionRuntime.Default.Folder);
         try
         {
-            // Beam search: five candidate lines weighed together, not the first that comes (more accurate, a few
-            // seconds more while listening; nothing to download).
-            var full = WhisperNative.FullDefaultParams(1);
-            full.Threads = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
-            full.PrintSpecial = full.PrintProgress = full.PrintRealtime = full.PrintTimestamps = 0;
-            full.DetectLanguage = 0;
-            full.SuppressNonSpeech = 1;
-            full.TokenTimestamps = 1;
-            full.MaxLength = LineBytes;
-            full.SplitOnWord = 1;
-            full.Progress = &OnProgress;
-            full.ProgressData = GCHandle.ToIntPtr(handle);
-            full.Abort = &OnAbort;
-            full.AbortData = GCHandle.ToIntPtr(handle);
-            int result;
-            fixed (byte* auto = "auto\0"u8)
-            fixed (float* samples = speech.Samples)
+            var pieces = Pieces(clip, sources, progress, ct, read, regions, wide, note);
+            progress?.Report(FindShare);
+            if (pieces.Count == 0)
             {
-                full.Language = auto; // detect the language
-                result = WhisperNative.Full(whisper, full, samples, speech.Samples.Length);
+                progress?.Report(1);
+                return [];
             }
-            ct.ThrowIfCancellationRequested();
-            if (result != 0)
-                throw new CaptionException($"Listening failed ({result}).");
+            string[] told = Languages(pieces, language, uiLanguage, engine, ct, note);
+            progress?.Report(FindShare + GuessShare);
 
+            bool hasArabic = engine.Has(SpeechModel.Arabic);
             var lines = new List<Caption>();
-            int count = WhisperNative.SegmentCount(whisper);
-            for (int i = 0; i < count; i++)
+            double total = pieces.Sum(p => p.Seconds), done = 0, wordsFrom = FindShare + GuessShare;
+            foreach (var model in new[] { SpeechModel.Whisper, SpeechModel.Arabic }) // Whisper is loaded already when it guessed
             {
-                string text = Marshal.PtrToStringUTF8((nint)WhisperNative.SegmentText(whisper, i)) ?? "";
-                // Times are in hundredths of a second from the start of the spoken parts.
-                var (from, to) = speech.ToSource(WhisperNative.SegmentT0(whisper, i) / 100.0, WhisperNative.SegmentT1(whisper, i) / 100.0);
-                double start = Math.Max(0, soundStart + from);
-                double end = Math.Max(start, soundStart + to);
-                lines.Add(new Caption(start, end, text.Trim()));
+                var mine = Enumerable.Range(0, pieces.Count).Where(i => ModelFor(told[i], hasArabic) == model).ToList();
+                if (mine.Count == 0)
+                    continue;
+                double seconds = mine.Sum(i => pieces[i].Seconds);
+                var share = progress == null ? null
+                    : new ScaledProgress(progress, wordsFrom + (1 - wordsFrom) * done / total, wordsFrom + (1 - wordsFrom) * (done + seconds) / total);
+                var heard = engine.Words(model, mine.Select(i => (pieces[i].Samples, told[i])).ToList(), share, ct);
+                for (int k = 0; k < mine.Count; k++)
+                    lines.AddRange(Lines(pieces[mine[k]], heard[k]));
+                done += seconds;
             }
             progress?.Report(1);
-            return lines;
+            return [.. lines.OrderBy(l => l.Start)];
         }
         finally
         {
-            WhisperNative.Free(whisper);
-            handle.Free();
+            own?.Dispose();
         }
     }
 
-    sealed class Listening(IProgress<double>? progress, CancellationToken ct)
+    /// <summary>Each track read alone and cut into its pieces of speech; a track's sound is let go before the next is read
+    /// (an hour of it is 230 MB).</summary>
+    static List<Piece> Pieces(string clip, IReadOnlyList<CaptionSource> sources, IProgress<double>? progress, CancellationToken ct,
+        Func<string, int, TrackSound>? read, Func<float[], IReadOnlyList<(double Start, double End)>>? regions,
+        Func<CaptionSource, IReadOnlyList<(double Start, double End)>, IReadOnlyList<float[]>>? wide, Action<string>? note)
     {
-        public void Report(int percent) => progress?.Report(Math.Clamp(percent, 0, 100) / 100.0);
-        public bool Cancelled => ct.IsCancellationRequested;
+        IProgress<double>? step = null; // the track being read, then searched, reports here
+        read ??= (path, stream) => TrackAudio.Read(path, stream, step, ct);
+        regions ??= samples => SpeechRegions.Find(samples, ct, step);
+        var pieces = new List<Piece>();
+        for (int i = 0; i < sources.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            double from = FindShare * i / sources.Count, to = FindShare * (i + 1) / sources.Count, found = from + (to - from) * 0.6;
+            step = progress == null ? null : new ScaledProgress(progress, from, found);
+            var sound = read(clip, sources[i].Stream);
+            step = progress == null ? null : new ScaledProgress(progress, found, to);
+            foreach (var (start, end) in SpeechPieces.From(regions(sound.Samples)))
+            {
+                int first = Math.Clamp((int)Math.Round(start * TrackAudio.Rate), 0, sound.Samples.Length);
+                int last = Math.Clamp((int)Math.Round(end * TrackAudio.Rate), first, sound.Samples.Length);
+                if (last - first < MinSpeech)
+                    continue;
+                var samples = new short[last - first];
+                for (int k = 0; k < samples.Length; k++)
+                    samples[k] = (short)Math.Round(Math.Clamp(sound.Samples[first + k], -1f, 1f) * short.MaxValue);
+                pieces.Add(new Piece(sources[i], sound.Start + first / (double)TrackAudio.Rate, samples));
+            }
+            if (sources[i].Role == Audio.TrackRole.Game && wide != null)
+                Sort(pieces, sources[i], wide, note);
+        }
+        return pieces;
     }
 
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static void OnProgress(nint context, nint state, int percent, nint data) =>
-        ((Listening)GCHandle.FromIntPtr(data).Target!).Report(percent);
+    /// <summary>
+    /// A game track's pieces told apart: a short full-band one is a character's line (<see cref="VoiceChat"/>), and its
+    /// lines are kept under the characters' own source.
+    /// </summary>
+    static void Sort(List<Piece> pieces, CaptionSource game, Func<CaptionSource, IReadOnlyList<(double Start, double End)>, IReadOnlyList<float[]>> wide,
+        Action<string>? note)
+    {
+        // Longer talking is a player whatever it sounds like: only the short pieces are read again.
+        var mine = Enumerable.Range(0, pieces.Count).Where(i => pieces[i].Source == game && pieces[i].Seconds < VoiceChat.MaxSeconds).ToList();
+        if (mine.Count == 0)
+            return;
+        var sounds = wide(game, [.. mine.Select(i => (pieces[i].Start, pieces[i].Start + pieces[i].Seconds))]);
+        int characters = 0;
+        for (int k = 0; k < mine.Count && k < sounds.Count; k++)
+        {
+            var piece = pieces[mine[k]];
+            double share = VoiceChat.HighShare(sounds[k], VoiceChat.Rate);
+            bool character = VoiceChat.IsCharacter(share, piece.Seconds);
+            // What the rule measured, never what was said: the rule can be tuned from a report.
+            note?.Invoke(FormattableString.Invariant($"{game.LogName} at {piece.Start:0.0} s for {piece.Seconds:0.0} s: {share * 100:0.000} % above 8 kHz -> {(character ? "character" : "player")}"));
+            if (!character)
+                continue;
+            pieces[mine[k]] = piece with { Key = CaptionSource.Characters };
+            characters++;
+        }
+        note?.Invoke(FormattableString.Invariant($"{game.LogName}: {characters} of {mine.Count} short pieces taken for the game's characters (a rule checked on one game only)"));
+    }
 
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static byte OnAbort(nint data) => ((Listening)GCHandle.FromIntPtr(data).Target!).Cancelled ? (byte)1 : (byte)0;
+    /// <summary>
+    /// The language each piece is told. One candidate (English chosen): that one, without a guess. Otherwise Whisper's
+    /// chances for each piece, held to the candidates; with "detected", what the clip mostly speaks is a candidate too.
+    /// </summary>
+    static string[] Languages(List<Piece> pieces, string language, string uiLanguage, ISpeechEngine engine, CancellationToken ct, Action<string>? note)
+    {
+        var candidates = CaptionLanguage.Candidates(language, uiLanguage);
+        bool detected = CaptionLanguage.Known(language) == CaptionLanguage.Auto;
+        if (!detected && candidates.Count == 1)
+            return [.. pieces.Select(_ => candidates[0])];
+        var chances = engine.Languages([.. pieces.Select(p => Padded(p.Samples))], ct);
+        if (detected)
+            candidates = CaptionLanguage.Candidates(language, uiLanguage, CaptionLanguage.Dominant(pieces.Zip(chances, (p, c) => (p.Seconds, c))));
+        var told = new string[pieces.Count];
+        for (int i = 0; i < told.Length; i++)
+        {
+            told[i] = CaptionLanguage.Pick(candidates, chances[i]);
+            var c = chances[i];
+            note?.Invoke(FormattableString.Invariant($"{pieces[i].LogName} at {pieces[i].Start:0.0} s for {pieces[i].Seconds:0.0} s: ") +
+                         string.Join(" ", candidates.Select(code => FormattableString.Invariant($"{code} {c.GetValueOrDefault(code):0.000}"))) + " -> " + told[i]);
+        }
+        return told;
+    }
+
+    static short[] Padded(short[] samples)
+    {
+        if (samples.Length >= GuessSamples)
+            return samples;
+        var padded = new short[GuessSamples];
+        samples.CopyTo(padded, 0);
+        return padded;
+    }
+
+    /// <summary>A piece's lines in the clip's time, each named for its track, without the loops a model makes (an empty line goes).</summary>
+    static IEnumerable<Caption> Lines(Piece piece, IReadOnlyList<Caption> heard)
+    {
+        foreach (var line in heard)
+        {
+            string text = CaptionGuard.Text(line.Text);
+            if (text.Length == 0)
+                continue;
+            double start = Math.Max(0, piece.Start + Math.Clamp(line.Start, 0, piece.Seconds));
+            double end = Math.Max(start, piece.Start + Math.Clamp(line.End, 0, piece.Seconds));
+            var words = line.Words == null ? null : CaptionGuard.Words(line.Words).Select(w =>
+            {
+                double s = Math.Clamp(piece.Start + w.Start, start, end);
+                return new CaptionWord(s, Math.Clamp(piece.Start + w.End, s, end), w.Text);
+            }).ToList();
+            yield return new Caption(start, end, text) { Words = words is { Count: > 0 } ? words : null, Source = piece.Key };
+        }
+    }
+
+    /// <summary>
+    /// Tokens made into words: a token starting with a space starts a new word; a word's bytes are joined before they are
+    /// read (an Arabic letter can be split between two tokens); its time runs from its first token's start to its last's end.
+    /// </summary>
+    internal static List<(string Text, long T0, long T1)> JoinWords(IEnumerable<(byte[] Bytes, long T0, long T1)> tokens)
+    {
+        var words = new List<(string, long, long)>();
+        var bytes = new List<byte>();
+        long t0 = 0, t1 = 0;
+        void Flush()
+        {
+            string word = Encoding.UTF8.GetString([.. bytes]).Trim();
+            if (word.Length > 0)
+                words.Add((word, t0, t1));
+            bytes.Clear();
+        }
+        foreach (var (token, start, end) in tokens)
+        {
+            if (token.Length == 0)
+                continue;
+            if (token[0] == (byte)' ' || bytes.Count == 0)
+            {
+                Flush();
+                t0 = start;
+            }
+            bytes.AddRange(token);
+            t1 = end;
+        }
+        Flush();
+        return words;
+    }
 }

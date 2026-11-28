@@ -10,7 +10,7 @@ public sealed record TextFont(string Key, string Label, FontFamily Family, FontW
 }
 
 /// <summary>
-/// The text tool's fonts: Windows' Segoe UI, and nine free fonts that write Arabic and English (SIL Open Font License,
+/// The text tool's fonts: Windows' Segoe UI, nine free fonts that write Arabic and English and three for Latin and Cyrillic (SIL Open Font License,
 /// from Google Fonts) shipped in fonts\ beside Kairos.exe.
 /// </summary>
 public static class TextFonts
@@ -31,7 +31,20 @@ public static class TextFonts
         Shipped("changa", "Changa", FontWeights.SemiBold),
         Shipped("reemkufi", "Reem Kufi", FontWeights.Normal),
         Shipped("lemonada", "Lemonada", FontWeights.SemiBold),
+        // Latin with accents and Cyrillic, for the other languages (shown first to them, last in Arabic).
+        Shipped("montserrat", "Montserrat", FontWeights.ExtraBold),
+        Shipped("oswald", "Oswald", FontWeights.Bold),
+        Shipped("russo", "Russo One", FontWeights.Normal),
     ];
+
+    static readonly string[] Latin = ["montserrat", "oswald", "russo"];
+
+    /// <summary>The list as a language sees it: Arabic as it was; the others Segoe UI, the Latin fonts, then the Arabic ones.</summary>
+    public static IReadOnlyList<TextFont> ForLanguage(string language) => language == "ar" ? All
+        : [All[0], .. All.Where(f => Latin.Contains(f.Key)), .. All.Skip(1).Where(f => !Latin.Contains(f.Key))];
+
+    /// <summary>A new text's font: Segoe UI in Arabic and Chinese (the Latin fonts have neither), Montserrat in the rest.</summary>
+    public static string DefaultFor(string language) => language is "ar" or "zh-Hans" ? Default : "montserrat";
 
     /// <summary>The font for <paramref name="key"/>; an unknown one is the default font.</summary>
     public static TextFont For(string? key) => All.FirstOrDefault(f => f.Key == key) ?? All[0];

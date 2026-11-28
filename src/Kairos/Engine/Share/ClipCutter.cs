@@ -10,51 +10,80 @@ namespace Kairos.Engine.Share;
 public static unsafe class ClipCutter
 {
     /// <param name="movflags">How the MP4 is laid out ("+faststart": index first; tests also write fragmented files).</param>
+    /// <summary>
+    /// A cut from <paramref name="start"/> can be copied exactly: a copy has to begin on a key frame, and an edit must begin
+    /// where the user put it, not up to seconds before.
+    /// </summary>
+    public static bool StartsOnKeyFrame(string source, double start, double fps)
+    {
+        double frame = 1 / (fps > 0 ? fps : 60);
+        if (start <= frame)
+            return true;
+        ClipTranscoder.RequireLoaded();
+        AVFormatContext* input = null;
+        AVPacket* packet = ffmpeg.av_packet_alloc();
+        try
+        {
+            if (ClipTranscoder.OpenInput(&input, source) < 0 || ClipTranscoder.ReadStreams(input) < 0)
+                return false;
+            int video = ffmpeg.av_find_best_stream(input, AVMediaType.AVMEDIA_TYPE_VIDEO, -1, -1, null, 0);
+            if (video < 0)
+                return false;
+            AVStream* v = input->streams[video];
+            long origin = v->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : v->start_time;
+            long target = (long)((start + frame / 2) / ffmpeg.av_q2d(v->time_base)) + origin;
+            ffmpeg.avformat_seek_file(input, video, long.MinValue, target, target, 0);
+            while (ffmpeg.av_read_frame(input, packet) >= 0)
+            {
+                try
+                {
+                    if (packet->stream_index == video && (packet->flags & ffmpeg.AV_PKT_FLAG_KEY) != 0)
+                        return Math.Abs((packet->pts - origin) * ffmpeg.av_q2d(v->time_base) - start) <= frame;
+                }
+                finally
+                {
+                    ffmpeg.av_packet_unref(packet);
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            ffmpeg.av_packet_free(&packet);
+            ffmpeg.avformat_close_input(&input);
+        }
+    }
+
+    /// <param name="allTracks">Every sound track with its name, as an edit keeps them; otherwise the first, the full mix.</param>
     public static ShareResult Cut(string source, string target, double start, double end, IProgress<double>? progress, CancellationToken ct,
-        string movflags = "+faststart")
+        string movflags = "+faststart", bool allTracks = false)
     {
         ClipTranscoder.RequireLoaded();
         if (!File.Exists(source))
-            throw new ShareException($"The clip was not found: {source}");
+            throw new ShareException($"The clip was not found: {source}", "share.err.gone");
         string temp = $"{target}.{Guid.NewGuid():N}.part";
         AVFormatContext* input = null;
         AVFormatContext* output = null;
         AVPacket* packet = ffmpeg.av_packet_alloc();
         try
         {
-            ClipTranscoder.Check(ffmpeg.avformat_open_input(&input, source, null, null), "Opening the clip");
-            ClipTranscoder.Check(ffmpeg.avformat_find_stream_info(input, null), "Reading the clip");
+            ClipTranscoder.Check(ClipTranscoder.OpenInput(&input, source), "Opening the clip");
+            ClipTranscoder.Check(ClipTranscoder.ReadStreams(input), "Reading the clip");
             int video = ffmpeg.av_find_best_stream(input, AVMediaType.AVMEDIA_TYPE_VIDEO, -1, -1, null, 0);
             if (video < 0)
-                throw new ShareException("The clip has no video.");
-            int audio = -1;
-            for (int i = 0; i < input->nb_streams && audio < 0; i++)
+                throw new ShareException("The clip has no video.", "share.err.clip");
+            var audio = new List<int>();
+            for (int i = 0; i < input->nb_streams && (allTracks || audio.Count == 0); i++)
             {
                 if (input->streams[i]->codecpar->codec_type == AVMediaType.AVMEDIA_TYPE_AUDIO)
-                    audio = i;
+                    audio.Add(i);
             }
 
             ClipTranscoder.Check(ffmpeg.avformat_alloc_output_context2(&output, null, "mp4", temp), "Preparing the file");
             var map = new Dictionary<int, int>();
-            foreach (int index in audio < 0 ? new[] { video } : new[] { video, audio })
-            {
-                AVStream* outStream = ffmpeg.avformat_new_stream(output, null);
-                ClipTranscoder.Check(ffmpeg.avcodec_parameters_copy(outStream->codecpar, input->streams[index]->codecpar), "Preparing the file");
-                outStream->codecpar->codec_tag = 0;
-                outStream->time_base = input->streams[index]->time_base;
-                map[index] = outStream->index;
-            }
-            ClipTranscoder.Check(ffmpeg.avio_open(&output->pb, temp, ffmpeg.AVIO_FLAG_WRITE), "Creating the file");
-            AVDictionary* options = null;
-            ffmpeg.av_dict_set(&options, "movflags", movflags, 0);
-            try
-            {
-                ClipTranscoder.Check(ffmpeg.avformat_write_header(output, &options), "Writing the file");
-            }
-            finally
-            {
-                ffmpeg.av_dict_free(&options);
-            }
+            foreach (int index in audio.Prepend(video))
+                map[index] = ClipTranscoder.CopyStream(output, input->streams[index], named: allTracks);
+            ClipTranscoder.WriteHeader(output, temp, movflags);
 
             // Back to the key frame at or before the start.
             AVStream* v = input->streams[video];
@@ -62,12 +91,15 @@ public static unsafe class ClipCutter
             ffmpeg.avformat_seek_file(input, video, long.MinValue, target_ts, target_ts, 0);
 
             double origin = double.NaN; // seconds: the first key frame's decode time = 0 in the copy
-            bool videoDone = false, audioDone = audio < 0;
+            double zero = ClipTranscoder.VideoOrigin(v) / (double)ffmpeg.AV_TIME_BASE; // start and end count from here
+            double endAt = zero + end;
+            bool videoDone = false;
+            var audioLeft = new HashSet<int>(audio);
             double span = Math.Max(0.001, end - start);
-            while (!(videoDone && audioDone))
+            while (!(videoDone && audioLeft.Count == 0))
             {
                 ct.ThrowIfCancellationRequested();
-                if (ffmpeg.av_read_frame(input, packet) < 0)
+                if (!ClipTranscoder.Next(input, packet))
                     break;
                 try
                 {
@@ -85,21 +117,22 @@ public static unsafe class ClipCutter
                                 continue; // never start between key frames
                             origin = (packet->dts != ffmpeg.AV_NOPTS_VALUE ? packet->dts : packet->pts) * ffmpeg.av_q2d(tb);
                         }
-                        if (time >= end)
+                        // From the first picture past the end on, none: a B-frame decoded after it needs it.
+                        if (videoDone || time >= endAt)
                         {
                             videoDone = true;
                             continue;
                         }
-                        progress?.Report(Math.Clamp((time - start) / span, 0, 1));
+                        progress?.Report(Math.Clamp((time - zero - start) / span, 0, 1));
                     }
                     else
                     {
                         // Sound from the first picture on, up to the end.
                         if (double.IsNaN(origin) || time < origin)
                             continue;
-                        if (time >= end)
+                        if (time >= endAt)
                         {
-                            audioDone = true;
+                            audioLeft.Remove(index);
                             continue;
                         }
                     }

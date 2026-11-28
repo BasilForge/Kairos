@@ -73,6 +73,24 @@ public static class CloudTests
     }
 
     [Test]
+    public static void A_file_that_cannot_be_asked_counts_as_local()
+    {
+        string file = Path.Combine(Path.GetTempPath(), "kairos-tests", Guid.NewGuid().ToString("N") + ".mp4");
+        Assert.True(CloudFiles.IsLocal(file), "gone: local, nothing thrown");
+        Assert.True(CloudFiles.IsLocal(""), "no path: local");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "clip");
+        try
+        {
+            Assert.True(CloudFiles.IsLocal(file), "an ordinary file");
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Test]
     public static void In_a_cloud_folder_the_limit_counts_and_frees_only_local_copies()
     {
         var t0 = new DateTime(2026, 10, 1);

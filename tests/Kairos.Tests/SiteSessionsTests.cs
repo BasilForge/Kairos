@@ -61,20 +61,57 @@ public static class SiteSessionsTests
         string? failure = WithBrowser(async core =>
         {
             var before = await SiteSessions.SignedIn(core);
-            Assert.Equal("X:False TikTok:False Instagram:False", string.Join(" ", before.Select(p => $"{p.Key}:{p.Value}")), "a new profile");
+            Assert.Equal("X:False TikTok:False Instagram:False YouTube:False", string.Join(" ", before.Select(p => $"{p.Key}:{p.Value}")), "a new profile");
 
             Add(core, "auth_token", ".x.com");
             Add(core, "ct0", ".x.com");
             Add(core, "sessionid", ".instagram.com");
             Add(core, "keep", ".example.com");
             var signedIn = await SiteSessions.SignedIn(core);
-            Assert.Equal("X:True TikTok:False Instagram:True", string.Join(" ", signedIn.Select(p => $"{p.Key}:{p.Value}")), "signed in to X and Instagram");
+            Assert.Equal("X:True TikTok:False Instagram:True YouTube:False", string.Join(" ", signedIn.Select(p => $"{p.Key}:{p.Value}")), "signed in to X and Instagram");
 
             await SiteSessions.SignOut(core, SharePlatform.X);
             var after = await SiteSessions.SignedIn(core);
-            Assert.Equal("X:False TikTok:False Instagram:True", string.Join(" ", after.Select(p => $"{p.Key}:{p.Value}")), "only X signed out");
+            Assert.Equal("X:False TikTok:False Instagram:True YouTube:False", string.Join(" ", after.Select(p => $"{p.Key}:{p.Value}")), "only X signed out");
             var left = (await core.CookieManager.GetCookiesAsync(null)).Select(c => c.Name).OrderBy(n => n).ToList();
             Assert.Equal("keep sessionid", string.Join(" ", left), "X's cookies gone, the others kept");
+        });
+        Assert.True(failure == null, failure ?? "");
+    }
+
+    [Test]
+    public static void Signing_in_keeps_the_sites_session_and_forgets_the_sign_in_services()
+    {
+        string? failure = WithBrowser(async core =>
+        {
+            Add(core, "auth_token", ".x.com");
+            Add(core, "LOGIN_INFO", ".youtube.com"); // YouTube signed in: its own session lives on youtube.com
+            Add(core, "SID", ".google.com");
+            Add(core, "SID", ".google.com.au");
+            Add(core, "myacinfo", ".apple.com");
+            Add(core, "keep", ".example.com");
+            await SiteSessions.ForgetSignInServices(core);
+            var left = (await core.CookieManager.GetCookiesAsync(null)).Select(c => c.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+            Assert.Equal("LOGIN_INFO auth_token keep", string.Join(" ", left), "the sites' sessions and other cookies stay");
+            var signedIn = await SiteSessions.SignedIn(core);
+            Assert.True(signedIn[SharePlatform.X] && signedIn[SharePlatform.YouTube], "X and YouTube still signed in");
+        });
+        Assert.True(failure == null, failure ?? "");
+    }
+
+    [Test]
+    public static void The_sign_in_window_counts_the_sites_page_only_without_a_sign_in_form_or_a_security_check()
+    {
+        string? failure = WithBrowser(async core =>
+        {
+            async Task<string> SitePage(string body) =>
+                await core.ExecuteScriptAsync($"document.body.innerHTML = {System.Text.Json.JsonSerializer.Serialize(body)}; {PublishRecipe.SitePageJs}");
+            Assert.Equal("true", await SitePage("<p>Home</p>"), "the site's own page");
+            Assert.Equal("false", await SitePage("<input type=password>"), "a sign-in form");
+            Assert.Equal("false", await SitePage("<div id=captcha-verify-container-main-page style='height:100px;width:200px'></div>"),
+                "a security check drawn in the page, on an address with no sign-in words");
+            Assert.Equal("true", await SitePage("<div id=captcha-verify-container-main-page style='height:100px;width:200px;visibility:hidden'></div>"),
+                "a hidden check frame does not count");
         });
         Assert.True(failure == null, failure ?? "");
     }

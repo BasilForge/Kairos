@@ -11,13 +11,6 @@ namespace Kairos.Tests;
 /// </summary>
 public static class FilePlaceTests
 {
-    static string Folder()
-    {
-        string dir = Path.Combine(Path.GetTempPath(), "kairos-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
     /// <summary>Holds <paramref name="path"/> open with no sharing for <paramref name="ms"/>, as a scanner does.</summary>
     static Task Hold(string path, int ms)
     {

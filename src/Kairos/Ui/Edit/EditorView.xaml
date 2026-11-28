@@ -3,855 +3,449 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:l="clr-namespace:Kairos.Ui"
              xmlns:e="clr-namespace:Kairos.Ui.Edit"
-             xmlns:ed="clr-namespace:Kairos.Engine.Edit"
-             Background="{StaticResource Bg}" Focusable="True">
+             Background="{DynamicResource EditorFrame}" Focusable="True">
     <UserControl.Resources>
-        <!-- A small choice tile (fonts, styles, speeds, places): the content is the sample -->
-        <Style x:Key="Tile" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,0,5,0"/>
-            <Setter Property="Height" Value="32"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" Background="{StaticResource Bg}" BorderBrush="{StaticResource Stroke}" BorderThickness="1.5" CornerRadius="8">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource StrokeStrong}"/>
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
-                                <Setter Property="FontWeight" Value="SemiBold"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <!-- A colour look: the clip's frame through the look, its name over it -->
-        <Style x:Key="LookTile" TargetType="RadioButton">
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,0,4,4"/>
-            <Setter Property="Height" Value="40"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Grid>
-                            <Border CornerRadius="7" Background="{StaticResource Surface}" ClipToBounds="True">
-                                <Border.OpacityMask>
-                                    <VisualBrush>
-                                        <VisualBrush.Visual>
-                                            <Border Width="56" Height="40" CornerRadius="7" Background="Black"/>
-                                        </VisualBrush.Visual>
-                                    </VisualBrush>
-                                </Border.OpacityMask>
-                                <Grid>
-                                    <Image Source="{Binding Thumb}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                    <Border VerticalAlignment="Bottom" Height="20">
-                                        <Border.Background>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                <GradientStop Color="#00000000" Offset="0"/>
-                                                <GradientStop Color="#B0000000" Offset="1"/>
-                                            </LinearGradientBrush>
-                                        </Border.Background>
-                                    </Border>
-                                    <TextBlock Text="{Binding Label}" FontSize="9.5" FontWeight="SemiBold" Foreground="White" Margin="3,0,1,3"
-                                               VerticalAlignment="Bottom" TextTrimming="CharacterEllipsis"/>
-                                </Grid>
-                            </Border>
-                            <Border x:Name="Ring" CornerRadius="7" BorderBrush="{StaticResource Stroke}" BorderThickness="1.5"/>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource StrokeStrong}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                <Setter TargetName="Ring" Property="BorderThickness" Value="2"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="SmallLookTile" TargetType="RadioButton">
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,0,4,0"/>
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Grid>
-                            <Border CornerRadius="6" Background="{StaticResource Bg}" ClipToBounds="True">
-                                <Image Source="{Binding Thumb}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                            </Border>
-                            <Border x:Name="Ring" CornerRadius="6" BorderBrush="{StaticResource Stroke}" BorderThickness="1.5"/>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource StrokeStrong}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                <Setter TargetName="Ring" Property="BorderThickness" Value="2"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <!-- A key cap in the shortcuts sheet -->
-        <Style x:Key="KeyCap" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource Bg}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource StrokeStrong}"/>
-            <Setter Property="BorderThickness" Value="1,1,1,2"/>
-            <Setter Property="CornerRadius" Value="5"/>
-            <Setter Property="Padding" Value="6,1"/>
-            <Setter Property="Margin" Value="4,0,0,0"/>
-            <Setter Property="MinWidth" Value="22"/>
-        </Style>
-        <Style x:Key="Sample" TargetType="TextBlock">
-            <Setter Property="Text" Value="{l:T editor.fontSample}"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-        <!-- A section's name in the inspector -->
-        <Style x:Key="Sec" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Margin" Value="0,10,0,5"/>
-        </Style>
-        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="TextWrapping" Value="Wrap"/>
-            <Setter Property="Margin" Value="0,12,0,0"/>
-            <Setter Property="LineHeight" Value="17"/>
-        </Style>
-        <Style x:Key="ValueText" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Width" Value="40"/>
-            <Setter Property="TextAlignment" Value="Right"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="FlowDirection" Value="LeftToRight"/>
-        </Style>
-        <!-- An icon button that mutes a sound: dim while muted -->
-        <Style x:Key="MuteIcon" TargetType="ToggleButton">
-            <Setter Property="Width" Value="28"/>
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ToggleButton">
-                        <Border x:Name="Bd" Background="Transparent" CornerRadius="6">
-                            <Grid>
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                <Line x:Name="Slash" X1="7" Y1="21" X2="21" Y2="7" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.6"
-                                      Visibility="Collapsed" FlowDirection="LeftToRight"/>
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHover}"/>
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="False">
-                                <Setter TargetName="Slash" Property="Visibility" Value="Visible"/>
-                                <Setter Property="Opacity" Value="0.6"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <!-- The Add pill's buttons: icon and name (the name hides when the bar is narrow) -->
-        <Style x:Key="AddButton" TargetType="ButtonBase">
-            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="Padding" Value="9,0"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ButtonBase">
-                        <Border x:Name="Bd" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Style="{StaticResource Icon}" Text="{TemplateBinding Tag}" FontSize="14" VerticalAlignment="Center"/>
-                                <ContentPresenter x:Name="Label" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHover}"/>
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
-                            </Trigger>
-                            <Trigger Property="ToggleButton.IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4"/>
-                            </Trigger>
-                            <DataTrigger Binding="{Binding Compact, RelativeSource={RelativeSource AncestorType=e:EditorView}}" Value="True">
-                                <Setter TargetName="Label" Property="Visibility" Value="Collapsed"/>
-                            </DataTrigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <!-- A square icon button of the play bar and the top bar -->
-        <!-- The main button, low enough for the title row -->
-        <Style x:Key="TopPrimary" TargetType="Button" BasedOn="{StaticResource Primary}">
-            <Setter Property="FontSize" Value="13.5"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{DynamicResource Accent}" CornerRadius="8" Padding="18,0" BorderThickness="2" BorderBrush="Transparent">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentHover}"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="White"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.4"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <!-- A slider row: an icon or letter, the slider, its value -->
-        <Style x:Key="EditSlider" TargetType="Slider" BasedOn="{StaticResource {x:Type Slider}}">
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="8,0"/>
-        </Style>
-        <Style x:Key="TrackSlider" TargetType="Slider" BasedOn="{StaticResource EditSlider}">
-            <Setter Property="Minimum" Value="0"/>
-            <Setter Property="Maximum" Value="2"/>
-            <Setter Property="SmallChange" Value="0.05"/>
-            <Setter Property="LargeChange" Value="0.1"/>
-        </Style>
-        <!-- A sound track: the whole clip's switch (with its icon) or a part's icon, then its level and percent -->
-        <DataTemplate x:Key="TrackRow">
-            <Grid Margin="0,0,0,4">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <ToggleButton x:Name="Switch" Style="{StaticResource MuteIcon}" IsChecked="{Binding On}" ToolTip="{Binding Name}"
-                              AutomationProperties.Name="{Binding Name}">
-                    <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="14"/>
-                </ToggleButton>
-                <TextBlock x:Name="Glyph" Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="14" Width="28" TextAlignment="Center"
-                           VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" ToolTip="{Binding Name}" Visibility="Collapsed"/>
-                <Slider Grid.Column="1" Style="{StaticResource TrackSlider}" Value="{Binding Level}" IsEnabled="{Binding Enabled}" ToolTip="{Binding Name}"
-                        AutomationProperties.Name="{Binding Name}"/>
-                <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding Label}"/>
-            </Grid>
-            <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding HasSwitch}" Value="False">
-                    <Setter TargetName="Switch" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="Glyph" Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
-        <!-- Short of room, in two columns: no percent (the name and level are in the tooltip) -->
-        <DataTemplate x:Key="TrackCell">
-            <Grid Margin="0,0,0,4" ToolTip="{Binding Tip}" Background="Transparent">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <ToggleButton x:Name="Switch" Style="{StaticResource MuteIcon}" IsChecked="{Binding On}" AutomationProperties.Name="{Binding Name}">
-                    <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="14"/>
-                </ToggleButton>
-                <TextBlock x:Name="Glyph" Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="14" Width="28" TextAlignment="Center"
-                           VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" Visibility="Collapsed"/>
-                <Slider Grid.Column="1" Style="{StaticResource TrackSlider}" Value="{Binding Level}" IsEnabled="{Binding Enabled}"
-                        AutomationProperties.Name="{Binding Name}"/>
-            </Grid>
-            <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding HasSwitch}" Value="False">
-                    <Setter TargetName="Switch" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="Glyph" Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
-        <ItemsPanelTemplate x:Key="TwoColumns">
-            <UniformGrid Columns="2"/>
-        </ItemsPanelTemplate>
-        <Style x:Key="TwoColumnCell" TargetType="ContentPresenter">
-            <Setter Property="Margin" Value="0,0,8,0"/>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- The inspector's sections, and the editor's styles under them -->
+                <e:EditorSections/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="40"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-
-        <!-- Top: in the window's title row, beside its own buttons (the empty part still drags the window) -->
-        <Grid Margin="14,4,150,4">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Button Style="{StaticResource Ghost}" Command="{Binding CloseCommand}" Padding="11,0" Height="32" AutomationProperties.Name="{l:T editor.back}"
-                    WindowChrome.IsHitTestVisibleInChrome="True">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="BackIcon" Style="{StaticResource Icon}" Text="&#xE72B;" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{l:T editor.back}" FontSize="13" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-            <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Margin="14,0" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" HorizontalAlignment="Left" IsHitTestVisible="False"/>
-            <Button Grid.Column="2" Style="{StaticResource IconButton}" Command="{Binding ShortcutsCommand}" Margin="0,0,6,0"
-                    ToolTip="{l:T editor.shortcutsTip}" AutomationProperties.Name="{l:T editor.shortcuts}" WindowChrome.IsHitTestVisibleInChrome="True">
-                <TextBlock Style="{StaticResource Icon}" Text="&#xE765;" FontSize="14"/>
-            </Button>
-            <Button Grid.Column="3" Style="{StaticResource IconButton}" Command="{Binding UndoCommand}" Margin="0,0,6,0"
-                    ToolTip="{l:T editor.undoTip}" AutomationProperties.Name="{l:T editor.undo}" WindowChrome.IsHitTestVisibleInChrome="True">
-                <TextBlock x:Name="UndoIcon" Style="{StaticResource Icon}" Text="&#xE7A7;" FontSize="13"/>
-            </Button>
-            <Button Grid.Column="4" Style="{StaticResource IconButton}" Command="{Binding RedoCommand}" Margin="0,0,10,0"
-                    ToolTip="{l:T editor.redoTip}" AutomationProperties.Name="{l:T editor.redo}" WindowChrome.IsHitTestVisibleInChrome="True">
-                <TextBlock x:Name="RedoIcon" Style="{StaticResource Icon}" Text="&#xE7A6;" FontSize="13"/>
-            </Button>
-            <Button Grid.Column="5" Style="{StaticResource Ghost}" Command="{Binding ResetCommand}" Padding="11,0" Height="32" Margin="0,0,10,0"
-                    ToolTip="{l:T editor.resetTip}" AutomationProperties.Name="{l:T editor.reset}" WindowChrome.IsHitTestVisibleInChrome="True">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{l:T editor.reset}" FontSize="13" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-            <Button Grid.Column="6" Style="{StaticResource TopPrimary}" Command="{Binding PrimaryCommand}" Content="{Binding PrimaryLabel}" MinWidth="88"
-                    Height="32" WindowChrome.IsHitTestVisibleInChrome="True"/>
-        </Grid>
-
-        <!-- Middle: the preview with its play bar, and the inspector beside both -->
-        <Grid Grid.Row="1" Margin="16,6,16,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="272"/>
-            </Grid.ColumnDefinitions>
+        <!-- The host, one grid for both looks: ApplyLook sets its rows (top bar, picture, Simple's transport and tiles, timeline),
+             its columns (Advanced's library, a picture's layers list, the picture, the properties) and where the panels sit; Advanced's
+             are cards 8 apart (their margins). Nothing here is made again by a look switch: the picture keeps its place in the tree -->
+        <Grid x:Name="Host">
             <Grid.RowDefinitions>
+                <RowDefinition Height="52"/>
                 <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="0"/>
+                <RowDefinition Height="0"/>
+                <RowDefinition Height="396"/>
             </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="0"/>
+                <ColumnDefinition Width="0"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="340"/>
+            </Grid.ColumnDefinitions>
 
-            <!-- The preview gets the most room; never mirrored -->
-            <Border CornerRadius="10" Background="Black" ClipToBounds="True" Margin="0,0,12,0">
-                <Grid x:Name="PreviewHost" FlowDirection="LeftToRight">
-                    <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <!-- The top bar on the page itself: back and the title (they give way first: the title trims), then at its end the look
+                 switch, undo and the main button, always whole. Its empty parts and the title drag the window; it leaves room at its
+                 end for the window's buttons -->
+            <Border x:Name="TopBar" Grid.ColumnSpan="4" Background="Transparent">
+                <Grid Margin="14,0,146,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <DockPanel HorizontalAlignment="Left" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button x:Name="BackButton" Style="{StaticResource TopButton}" Command="{Binding CloseCommand}" Padding="10,0" Margin="0,0,10,0" AutomationProperties.Name="{l:T editor.back}">
+                            <StackPanel Orientation="Horizontal">
+                                <l:PhIcon x:Name="BackIcon" Kind="arrow-left" Mirrors="True" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="BackWord" Text="{l:T editor.back}" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Grid VerticalAlignment="Center">
+                            <StackPanel VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding HasDraft, Converter={StaticResource Vis}, ConverterParameter=invert}">
+                                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" HorizontalAlignment="Left"/>
+                                <TextBlock Text="{Binding TitleNote}" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"
+                                           FlowDirection="LeftToRight" HorizontalAlignment="Left" Visibility="{Binding TitleNote, Converter={StaticResource Vis}}"/>
+                            </StackPanel>
+                            <!-- While this clip's draft is on offer, its question stands in the title's place (the question trims, its buttons never) -->
+                            <Border Background="{DynamicResource FieldFill}" CornerRadius="16" Height="32" Padding="12,0,4,0"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="{Binding HasDraft, Converter={StaticResource Vis}}">
+                                <Grid VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <l:PhIcon Kind="clock-counter-clockwise" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="1" Text="{l:T editor.draft.ask}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{l:T editor.draft.ask}"/>
+                                    <Button Grid.Column="2" Style="{StaticResource Ghost}" Command="{Binding ContinueDraftCommand}" Padding="10,0" Height="28" Margin="8,0,0,0"
+                                            VerticalAlignment="Center" Content="{l:T editor.draft.continue}" FontSize="12"/>
+                                    <Button Grid.Column="3" Style="{StaticResource ToolIcon}" Content="x" Command="{Binding DropDraftCommand}" MinWidth="28" Width="28" Height="28"
+                                            ToolTip="{l:T editor.draft.drop}" AutomationProperties.Name="{l:T editor.draft.drop}"/>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </DockPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0" WindowChrome.IsHitTestVisibleInChrome="True">
+                        <!-- Simple | Advanced: the same edit, laid out two ways -->
+                        <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Surface}" BorderThickness="1" CornerRadius="11" Padding="3" Margin="0,0,8,0"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <!-- At the Small size only their icons (ApplyLook), their names in the tooltips -->
+                                <RadioButton x:Name="SimpleSide" Style="{StaticResource LookSide}" Tag="magic-wand" Content="{l:T editor.look.simple}" GroupName="EditorLook"
+                                             Command="{Binding SetLayoutCommand}" CommandParameter="Simple" ToolTip="{l:T editor.look.simple}" AutomationProperties.Name="{l:T editor.look.simple}"
+                                             IsChecked="{Binding EditorLayout, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=Simple}"/>
+                                <RadioButton x:Name="AdvancedSide" Style="{StaticResource LookSide}" Tag="stack" Content="{l:T editor.look.advanced}" GroupName="EditorLook" Margin="3,0,0,0"
+                                             Command="{Binding SetLayoutCommand}" CommandParameter="Advanced" ToolTip="{l:T editor.look.advanced}" AutomationProperties.Name="{l:T editor.look.advanced}"
+                                             IsChecked="{Binding EditorLayout, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=Advanced}"/>
+                            </StackPanel>
+                        </Border>
+                        <Button x:Name="UndoButton" Style="{StaticResource TopButton}" Command="{Binding UndoCommand}" AutomationProperties.Name="{l:T editor.undo}">
+                            <l:PhIcon Kind="arrow-counter-clockwise" Mirrors="True"/>
+                        </Button>
+                        <Button x:Name="RedoButton" Style="{StaticResource TopButton}" Command="{Binding RedoCommand}" Margin="4,0,0,0" AutomationProperties.Name="{l:T editor.redo}">
+                            <l:PhIcon Kind="arrow-clockwise" Mirrors="True"/>
+                        </Button>
+                        <Button x:Name="ShortcutsButton" Style="{StaticResource ToolIcon}" Content="keyboard" Command="{Binding ShortcutsCommand}" Margin="4,0,0,0"
+                                AutomationProperties.Name="{l:T editor.shortcuts}"/>
+                        <Button Style="{StaticResource ToolIcon}" Content="arrows-counter-clockwise" Command="{Binding ResetCommand}" Margin="4,0,0,0"
+                                ToolTip="{l:T editor.resetTip}" AutomationProperties.Name="{l:T editor.reset}"/>
+                        <Button x:Name="PrimaryButton" Style="{StaticResource TopPrimary}" Command="{Binding PrimaryCommand}" MinWidth="104" Height="36" Margin="10,0,0,0" VerticalAlignment="Center"
+                                AutomationProperties.Name="{Binding PrimaryLabel}">
+                            <StackPanel Orientation="Horizontal">
+                                <l:PhIcon x:Name="PrimaryIcon" Kind="export" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="PrimaryWord" Text="{Binding PrimaryLabel}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- Play bar: play and time, the Add pill, split, delete and zoom -->
-            <Grid x:Name="PlayBar" Grid.Row="1" Margin="0,8,12,8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel x:Name="LeftGroup" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="PlayButton" Style="{StaticResource IconButton}" Click="OnPlay" AutomationProperties.Name="{l:T viewer.play}"
-                            Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
-                        <TextBlock x:Name="PlayIcon" Style="{StaticResource Icon}" Text="&#xF5B0;" FontSize="13"/>
-                    </Button>
-                    <TextBlock x:Name="TimeText" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Foreground="{StaticResource TextSecondary}"
-                               Margin="10,0,8,0" VerticalAlignment="Center" FlowDirection="LeftToRight"
-                               Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}"/>
-                </StackPanel>
+            <!-- Advanced's library card at the start: its rail of tabs and the open tab's pane, made from code (MakeLibrary) -->
+            <Border x:Name="LibraryCard" Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Surface}" BorderThickness="1" CornerRadius="12"/>
+            <!-- The open pane where it has no room beside its rail: over the picture's start, shut by a press elsewhere -->
+            <Border x:Name="LibraryFlyout" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Width="328" HorizontalAlignment="Left" Panel.ZIndex="20" Visibility="Collapsed"
+                    Background="{DynamicResource PanelSolid}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="12"/>
+            <!-- Advanced's picture card, behind the picture's room (the room keeps its place in the tree for both looks); the
+                 picture's own dark in every theme, as the room is in Simple -->
+            <Border x:Name="PictureCard" Grid.Row="1" Grid.Column="2" Background="{DynamicResource Hero}" BorderBrush="{DynamicResource Surface}" BorderThickness="1" CornerRadius="12"/>
 
-                <StackPanel x:Name="MidGroup" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,0">
-                    <Border x:Name="AddPill" Background="{StaticResource Surface}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="10"
-                            Padding="3" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <Button Style="{StaticResource AddButton}" Tag="&#xE8D2;" Content="{l:T editor.add.text}" Command="{Binding AddTextCommand}"
-                                    ToolTip="{l:T editor.add.text}" AutomationProperties.Name="{l:T editor.add.text}"/>
-                            <ToggleButton Style="{StaticResource AddButton}" Tag="&#xEDFB;" Content="{l:T editor.add.draw}" Command="{Binding DrawCommand}"
-                                          IsChecked="{Binding IsDrawMode, Mode=OneWay}" ToolTip="{l:T editor.add.draw}" AutomationProperties.Name="{l:T editor.add.draw}"/>
-                            <ToggleButton Style="{StaticResource AddButton}" Tag="&#xE879;" Content="{l:T editor.add.shapes}" Command="{Binding ShapesCommand}"
-                                          IsChecked="{Binding IsShapesMode, Mode=OneWay}" ToolTip="{l:T editor.add.shapes}" AutomationProperties.Name="{l:T editor.add.shapes}"/>
-                            <ToggleButton Style="{StaticResource AddButton}" Tag="&#xED1A;" Content="{l:T editor.add.blur}" Command="{Binding BlurCommand}"
-                                          IsChecked="{Binding IsBlurMode, Mode=OneWay}" ToolTip="{l:T editor.add.blur}" AutomationProperties.Name="{l:T editor.add.blur}"/>
-                            <ToggleButton Style="{StaticResource AddButton}" Tag="&#xE7A8;" Content="{l:T editor.add.crop}" Command="{Binding CropCommand}"
-                                          IsChecked="{Binding IsCropMode, Mode=OneWay}" ToolTip="{l:T editor.add.crop}" AutomationProperties.Name="{l:T editor.add.crop}"
-                                          Visibility="{Binding CanCrop, Converter={StaticResource Vis}}"/>
-                            <!-- Zoom (videos): the chosen parts zoom into an area drawn on the picture -->
-                            <ToggleButton Style="{StaticResource AddButton}" Tag="&#xE71E;" Content="{l:T editor.add.zoom}" Command="{Binding ZoomCommand}"
-                                          IsChecked="{Binding IsZoomMode, Mode=OneWay}" ToolTip="{l:T editor.zoomTip}" AutomationProperties.Name="{l:T editor.add.zoom}"
-                                          Visibility="{Binding CanZoom, Converter={StaticResource Vis}}"/>
-                            <Button Style="{StaticResource AddButton}" Tag="&#xE7F0;" Content="{l:T editor.add.captions}" Command="{Binding CaptionsCommand}"
-                                    ToolTip="{l:T editor.captionsTip}" AutomationProperties.Name="{l:T editor.captions}"
-                                    Visibility="{Binding ShowsCaptionsButton, Converter={StaticResource Vis}}"/>
-                        </StackPanel>
+            <!-- The picture takes all the room the panels leave, on the dark canvas: what is on it (the play bar, the frame's shape,
+                 the recording chip) in Kairos's dark colours in every theme (OnVideo) -->
+            <Grid x:Name="PictureRoom" Grid.Row="1" Grid.Column="2" Background="{DynamicResource Player}" l:OnVideo.Area="True">
+                <Grid x:Name="PreviewArea" Margin="24,44,24,18">
+                    <!-- The picture's own shape, as big as the room allows: what is left of the room is the page, never a frame around it -->
+                    <l:Fitted x:Name="PictureFrame" Aspect="{Binding FrameAspect}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Grid>
+                            <!-- The frame the edit is made on (9:16 or the clip's own); never mirrored -->
+                            <Grid x:Name="FrameHost" FlowDirection="LeftToRight" Background="{DynamicResource Player}" ClipToBounds="True">
+                                <Grid x:Name="FrameContent">
+                                    <!-- Blurred background: the picture itself, mirrored and blurred by WPF behind it (nothing drawn by Kairos) -->
+                                    <Rectangle x:Name="Backdrop" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+                                        <Rectangle.Fill>
+                                            <VisualBrush x:Name="BackdropBrush" Stretch="UniformToFill"/>
+                                        </Rectangle.Fill>
+                                        <Rectangle.RenderTransform>
+                                            <ScaleTransform ScaleX="-1"/>
+                                        </Rectangle.RenderTransform>
+                                        <Rectangle.Effect>
+                                            <BlurEffect Radius="40" RenderingBias="Performance"/>
+                                        </Rectangle.Effect>
+                                    </Rectangle>
+                                    <Grid x:Name="PreviewHost" ClipToBounds="True">
+                                        <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Grid>
+                                    <Image x:Name="CameraPicture" Stretch="UniformToFill" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Grid>
+                            <!-- Drawn over the picture: a round clip on it would add a layer for every frame -->
+                            <l:RoundCorners x:Name="PictureCorners" Radius="6" Fill="{DynamicResource Player}" IsHitTestVisible="False"/>
+                        </Grid>
+                    </l:Fitted>
+                    <!-- The surface to draw on comes here from code, over the picture and the room inside these margins -->
+                    <!-- Simple's play bar floats over the picture's bottom, as the clip viewer's does (PlaceTransport brings it here, PlaceOverlay
+                         keeps it on the picture): there while the mouse is on the picture, never over what is chosen on it (EditorView.WakeOverlay) -->
+                    <Border x:Name="PlayOverlay" Panel.ZIndex="5" HorizontalAlignment="Center" VerticalAlignment="Bottom" Height="48" CornerRadius="24"
+                            Background="{DynamicResource FloatingBar}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="6,0" Cursor="Arrow">
+                        <Grid x:Name="OverlayHost"/>
                     </Border>
-                    <!-- Auto captions at work: how far they are with a cancel mark, then for a moment how it went -->
-                    <Border x:Name="CaptionsBusyChip" Background="{StaticResource Surface}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="10"
-                            Padding="10,0,4,0" Height="36" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="{Binding CaptionsBusy, Converter={StaticResource Vis}}">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <StackPanel VerticalAlignment="Center" Width="116">
-                                <TextBlock Text="{Binding CaptionsStatus}" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
-                                <ProgressBar Height="3" Minimum="0" Maximum="1" Value="{Binding CaptionsProgress, Mode=OneWay}" Margin="0,4,0,0"/>
-                            </StackPanel>
-                            <Button Style="{StaticResource Ghost}" Command="{Binding CancelCaptionsCommand}" BorderThickness="0" Padding="7,5" Margin="4,0,0,0"
-                                    ToolTip="{l:T editor.cancel}" AutomationProperties.Name="{l:T editor.cancel}">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="10"/>
-                            </Button>
-                        </StackPanel>
-                    </Border>
-                    <Border x:Name="CaptionsNote" Background="{StaticResource Surface}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="10"
-                            Padding="12,0" Height="36" Margin="8,0,0,0" VerticalAlignment="Center" Cursor="Hand"
-                            Visibility="{Binding HasCaptionsNote, Converter={StaticResource Vis}}" MouseLeftButtonUp="OnCaptionsNote">
-                        <TextBlock Text="{Binding CaptionsStatus}" FontSize="12" VerticalAlignment="Center" MaxWidth="180" TextTrimming="CharacterEllipsis"/>
-                    </Border>
-                </StackPanel>
-
-                <StackPanel x:Name="RightGroup" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Style="{StaticResource IconButton}" Command="{Binding SplitCommand}" Margin="0,0,6,0" ToolTip="{l:T editor.splitTip}"
-                            AutomationProperties.Name="{l:T editor.split}" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8C6;" FontSize="14"/>
-                    </Button>
-                    <Button Style="{StaticResource IconButton}" Command="{Binding DeleteCommand}" ToolTip="{l:T editor.deleteTip}"
-                            AutomationProperties.Name="{l:T editor.delete}">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="14"/>
-                    </Button>
-                    <StackPanel x:Name="ZoomBox" Orientation="Horizontal" Margin="10,0,0,0">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE71E;" FontSize="13" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                        <Slider Width="60" MinWidth="0" Minimum="1" Maximum="20" Value="{Binding TimelineZoom}" SmallChange="0.5" LargeChange="2" Margin="6,0,0,0"
-                                VerticalAlignment="Center" ToolTip="{l:T editor.zoom}" AutomationProperties.Name="{l:T editor.zoom}"/>
+                </Grid>
+                <!-- The frame's shape and, while it has one, its position: their one place in Advanced (Simple has its 9:16 tile) -->
+                <StackPanel x:Name="FrameBar" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,6,0,0">
+                    <ComboBox x:Name="FrameShapeBox" Height="32" MinWidth="150"
+                              ItemsSource="{Binding Shapes}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding ShapeKey, Mode=TwoWay}"
+                              ToolTip="{l:T editor.frameShape}" AutomationProperties.Name="{l:T editor.frameShape}"/>
+                    <StackPanel Orientation="Horizontal" Margin="14,0,0,0" Visibility="{Binding ShowsShapePosition, Converter={StaticResource Vis}}">
+                        <l:PhIcon Kind="arrows-horizontal" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" ToolTip="{l:T editor.shape.position}"/>
+                        <Slider Style="{StaticResource EditSlider}" Width="160" Margin="8,0,0,0" Minimum="0" Maximum="1" Value="{Binding ShapePosition}"
+                                SmallChange="0.01" LargeChange="0.1" FlowDirection="LeftToRight" AutomationProperties.Name="{l:T editor.shape.position}"/>
                     </StackPanel>
                 </StackPanel>
+                <!-- A voice-over, over the picture's card: its count before the microphone records, then that it records, for how long
+                     and how loud, with Stop (Record itself is in Advanced's tool row and its Sound tab) -->
+                <Border Width="88" Height="88" CornerRadius="44" Background="{DynamicResource FloatingBar}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding IsCountingIn, Converter={StaticResource Vis}}">
+                    <TextBlock Text="{Binding RecordCount}" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
+                </Border>
+                <Border x:Name="RecordingChip" Height="32" CornerRadius="16" Background="{DynamicResource FloatingBar}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
+                        Padding="12,0,2,0" Margin="0,6,12,0" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="{Binding IsRecordingVoice, Converter={StaticResource Vis}}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <l:PhIcon Kind="record" Size="13" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{l:T status.recordIdle}" FontSize="12" VerticalAlignment="Center" Margin="8,0"/>
+                        <TextBlock Text="{Binding RecordTime}" FontFamily="{StaticResource MonoFont}" FontSize="12" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
+                        <ProgressBar Width="44" Height="3" Minimum="0" Maximum="1" Value="{Binding RecordLevel, Mode=OneWay}" Margin="10,0,4,0" VerticalAlignment="Center"
+                                     FlowDirection="LeftToRight" AutomationProperties.Name="{l:T audio.mic}"/>
+                        <Button x:Name="RecordStopButton" Style="{StaticResource ToolIcon}" Content="stop" Command="{Binding RecordVoiceCommand}" MinWidth="28" Width="28" Height="28"
+                                ToolTip="{l:T status.stopRecord}" AutomationProperties.Name="{l:T status.stopRecord}"/>
+                    </StackPanel>
+                </Border>
+                <!-- Advanced's play row at the bottom of the picture's card (PlaceTransport brings the play bar here) -->
+                <Grid x:Name="PreviewTransport" Height="52" VerticalAlignment="Bottom" Margin="12,0"/>
             </Grid>
 
-            <!-- The inspector: only what is chosen (or the whole clip), never scrolling -->
-            <Border Grid.Column="1" Grid.RowSpan="2" Background="{StaticResource Surface}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
-                    CornerRadius="12" Padding="16,12,16,12" Margin="0,0,0,8">
+            <!-- The properties card (Advanced) at the end: the chosen thing's header, its page's tabs, its sections -->
+            <Border x:Name="PropertiesPanel" Grid.Row="1" Grid.Column="3" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Surface}" BorderThickness="1" CornerRadius="12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <!-- The layer's header: its kind, its name, its note (a part's time) -->
+                    <Grid Margin="16,12,16,6" MinHeight="32">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="KindTile" Width="28" Height="28" CornerRadius="8" Margin="0,0,10,0" VerticalAlignment="Center">
+                            <Grid>
+                                <l:PhIcon x:Name="KindIcon" Kind="{Binding PageGlyph}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          Visibility="{Binding HasNoPageLogo, Converter={StaticResource Vis}}"/>
+                                <Image Width="18" Height="18" Source="{Binding PageLogo}" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasPageLogo, Converter={StaticResource Vis}}"/>
+                            </Grid>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding PageTitle}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <!-- Its times are held left to right inside the words (the model's PageNote); a long one (the Add page's, a narrow
+                                 panel) takes a second line rather than being cut -->
+                            <TextBlock Text="{Binding PageNote}" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
+                                       Visibility="{Binding PageNote, Converter={StaticResource Vis}}"/>
+                        </StackPanel>
+                        <!-- A part of a split clip: a link to all its parts; a tool's page: Done. One row, so neither covers the other -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource Ghost}" Command="{Binding AllPartsCommand}" Content="{l:T editor.allParts}" FontSize="12" Padding="10,0" Height="28"
+                                    Margin="8,0,0,0" Visibility="{Binding ShowsAllParts, Converter={StaticResource Vis}}"/>
+                            <Button Style="{StaticResource Ghost}" Command="{Binding ModeDoneCommand}" Padding="10,0" Height="28" Margin="8,0,0,0"
+                                    Visibility="{Binding ShowsModeDone, Converter={StaticResource Vis}}" AutomationProperties.Name="{l:T editor.done}">
+                                <StackPanel Orientation="Horizontal">
+                                    <l:PhIcon Kind="check" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{l:T editor.done}" FontSize="12" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- The page's tabs (the Video page's, the text's), made from code (ShowTabs) in the look switch's family; a page without tabs has no strip -->
+                    <Border x:Name="TabStrip" Grid.Row="1" Margin="16,4,16,8" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Surface}" BorderThickness="1"
+                            CornerRadius="11" Padding="3">
+                        <e:TabRow x:Name="PanelTabs"/>
+                    </Border>
+
+                    <!-- The sections of what is chosen, from code: short of room each leaves out its own optional lines; only when even that does not fit, they scroll -->
+                    <e:SheetScroll x:Name="PanelScroller" Grid.Row="2" Margin="16,0,8,12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <e:SectionStack x:Name="Sections" Margin="0,0,8,0"/>
+                    </e:SheetScroll>
+                </Grid>
+            </Border>
+
+            <!-- Simple's pieces come before the timeline panel, so Tab reaches them in the order they show: the open sheet docked
+                 beside the picture, the tiles under both, then the card's tools -->
+            <!-- Simple's old transport row (its play bar now floats over the picture): no height in either look -->
+            <Grid x:Name="SimpleTransport" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"/>
+
+            <!-- Simple's sheet: the open tile's options beside the picture, in column 3 (mirrored in Arabic, still at the
+                 window's edge). Its card keeps the sheet's width (ApplyLook) and is clipped while the column springs open, so it slides in whole -->
+            <Grid x:Name="Sheet" Grid.Row="1" Grid.RowSpan="2" Grid.Column="3" ClipToBounds="True">
+                <Border x:Name="SheetCard" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Surface}" BorderThickness="1" CornerRadius="16"
+                        Padding="16,8,8,14" Margin="0,12,16,12">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <!-- Its title, then its links and the close mark, in reading order (Tab follows it) -->
+                        <Grid Height="30">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="SheetTitle" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Idle}" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <Button x:Name="AdvancedLink" Grid.Column="1" Style="{StaticResource TopButton}" Command="{Binding SetLayoutCommand}" CommandParameter="Advanced"
+                                    Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="12" Content="{l:T editor.editInAdvanced}"/>
+                            <Button x:Name="WholeClipLink" Grid.Column="2" Style="{StaticResource TopButton}" Click="OnWholeClip" Height="28" Padding="10,0" Margin="0,0,4,0"
+                                    FontSize="12" Content="{l:T editor.wholeClip}"/>
+                            <Button x:Name="SheetCloseButton" Grid.Column="3" Style="{StaticResource ToolIcon}" Content="x" Click="OnCloseSheet" MinWidth="30" Width="30" Height="30"
+                                    ToolTip="{l:T editor.close}" AutomationProperties.Name="{l:T editor.close}"/>
+                        </Grid>
+                        <!-- Short of room the sections leave out their optional lines; only when even that does not fit, they scroll. The hint
+                             right under them: docked under the scroller, both at the card's top, so short sections leave the room below empty -->
+                        <DockPanel Grid.Row="1" VerticalAlignment="Top">
+                            <TextBlock x:Name="SheetHint" DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,4,8,0"/>
+                            <e:SheetScroll x:Name="SheetScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                                <e:SectionStack x:Name="SheetStack" Margin="0,0,8,0"/>
+                            </e:SheetScroll>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Simple's tiles in one centred row, made from code (SimpleSheet.Tiles), then for a clip Add media and Delete; mirrored in Arabic -->
+            <StackPanel x:Name="TileRow" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+
+            <!-- The timeline panel: its transport, then the layers on time (a picture: its layers list beside the picture, no time) -->
+            <Border x:Name="TimelinePanel" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Surface}" BorderThickness="1">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <Grid Height="32">
+                    <Border x:Name="TransportStrip" Height="44" BorderBrush="{DynamicResource FieldFill}" BorderThickness="0,0,0,1">
+                        <Grid x:Name="TransportGrid" Margin="12,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <!-- Where the clip is and its play controls, never mirrored (PlaceTransport moves this group into Simple's transport) -->
+                            <StackPanel x:Name="PlayBar" Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock x:Name="TimeBlock" FontFamily="{StaticResource MonoFont}" VerticalAlignment="Center" Margin="0,0,12,0" FlowDirection="LeftToRight">
+                                    <Run x:Name="TimeNow" FontSize="15" Foreground="{DynamicResource TextPrimary}"/><Run Text=" / " FontSize="13" Foreground="{DynamicResource Idle}"/><Run
+                                        x:Name="TimeText" FontSize="13" Foreground="{DynamicResource Idle}"/>
+                                </TextBlock>
+                                <Button x:Name="FrameBackButton" Style="{StaticResource ToolIcon}" Content="skip-back" Click="OnFrameBack" AutomationProperties.Name="{l:T editor.frameBack}"/>
+                                <Button x:Name="PlayButton" Style="{StaticResource BarPlay}" Width="36" Height="36" Click="OnPlay" Margin="4,0" AutomationProperties.Name="{l:T viewer.play}">
+                                    <l:PhIcon x:Name="PlayIcon" Kind="play"/>
+                                </Button>
+                                <Button x:Name="FrameNextButton" Style="{StaticResource ToolIcon}" Content="skip-forward" Click="OnFrameNext" AutomationProperties.Name="{l:T editor.frameNext}"/>
+                                <!-- The clip's picture at the playhead, saved as a screenshot -->
+                                <Button x:Name="PictureButton" Style="{StaticResource ToolIcon}" Content="camera" Click="OnPicture" Margin="6,0,0,0" ToolTip="{l:T viewer.picture}"
+                                        AutomationProperties.Name="{l:T viewer.picture}"/>
+                                <!-- How loud the preview is heard (the players' shared loudness: never in the edit) -->
+                                <Button x:Name="MuteButton" Style="{StaticResource ToolIcon}" Content="speaker-high" Click="OnMute" Margin="6,0,0,0"/>
+                                <Slider x:Name="VolumeBar" Width="66" Minimum="0" Maximum="1" Value="1" SmallChange="0.05" LargeChange="0.1" IsMoveToPointEnabled="True"
+                                        FlowDirection="LeftToRight" VerticalAlignment="Center" Margin="2,0,4,0" ValueChanged="OnVolumeChanged" AutomationProperties.Name="{l:T viewer.volume}"/>
+                            </StackPanel>
+                            <!-- The captions' progress and the timeline's tools (PlaceTimelineTools moves them into Simple's card header) -->
+                            <StackPanel x:Name="ToolRow" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Auto captions at work: how far they are with a cancel mark, then for a moment how it went -->
+                                <Border x:Name="CaptionsBusyChip" Background="{DynamicResource FieldFill}" CornerRadius="16"
+                                        Padding="12,0,4,0" Height="32" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="{Binding CaptionsBusy, Converter={StaticResource Vis}}">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <StackPanel VerticalAlignment="Center" Width="116">
+                                            <TextBlock Text="{Binding CaptionsStatus}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                            <ProgressBar Height="3" Minimum="0" Maximum="1" Value="{Binding CaptionsProgress, Mode=OneWay}" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                        <Button Style="{StaticResource ToolIcon}" Content="x" Command="{Binding CancelCaptionsCommand}" MinWidth="28" Width="28" Height="28" Margin="4,0,0,0"
+                                                ToolTip="{l:T editor.cancel}" AutomationProperties.Name="{l:T editor.cancel}"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border x:Name="CaptionsNote" Background="{DynamicResource FieldFill}" CornerRadius="16"
+                                        Padding="12,0" Height="32" Margin="0,0,8,0" VerticalAlignment="Center" Cursor="Hand"
+                                        Visibility="{Binding HasCaptionsNote, Converter={StaticResource Vis}}" MouseLeftButtonUp="OnCaptionsNote">
+                                    <TextBlock Text="{Binding CaptionsStatus}" FontSize="12" VerticalAlignment="Center" MaxWidth="180" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding CaptionsStatus}"/>
+                                </Border>
+                                <!-- Advanced's timeline tools: choose, cut at the playhead, trim to it, delete | freeze, reverse | record, marker | snap; then the zoom -->
+                                <StackPanel x:Name="TimelineTools" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <!-- A radio button: pressed while on it stays on (a toggle would untick itself, and setting None again changes nothing) -->
+                                    <RadioButton x:Name="SelectTool" Style="{StaticResource ToolIcon}" GroupName="SelectTool" Content="cursor" Command="{Binding ModeDoneCommand}"
+                                                 IsChecked="{Binding EditMode, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=None}" AutomationProperties.Name="{l:T keys.select}"/>
+                                    <Button x:Name="SplitButton" Style="{StaticResource ToolIcon}" Content="scissors" Command="{Binding SplitCommand}" Margin="4,0,0,0"
+                                            AutomationProperties.Name="{l:T editor.split}"/>
+                                    <Button x:Name="TrimStartButton" Style="{StaticResource ToolIcon}" Content="trim-start" Command="{Binding TrimStartCommand}" Margin="4,0,0,0"
+                                            AutomationProperties.Name="{l:T editor.trimStart}"/>
+                                    <Button x:Name="TrimEndButton" Style="{StaticResource ToolIcon}" Content="trim-end" Command="{Binding TrimEndCommand}" Margin="4,0,0,0"
+                                            AutomationProperties.Name="{l:T editor.trimEnd}"/>
+                                    <Button x:Name="DeleteButton" Style="{StaticResource ToolIcon}" Content="trash" Command="{Binding DeleteCommand}" Margin="4,0,0,0"
+                                            AutomationProperties.Name="{l:T editor.delete}"/>
+                                    <Border Width="1" Height="18" Background="{DynamicResource Stroke}" Margin="10,0"/>
+                                    <Button x:Name="FreezeButton" Style="{StaticResource ToolIcon}" Content="snowflake" Command="{Binding FreezeCommand}"
+                                            ToolTip="{l:T editor.part.freezeTip}" AutomationProperties.Name="{l:T editor.part.freeze}"/>
+                                    <Button x:Name="ReverseButton" Style="{StaticResource ToolIcon}" Content="rewind" Command="{Binding ReverseCommand}" Margin="4,0,0,0"
+                                            ToolTip="{l:T editor.part.reverse}" AutomationProperties.Name="{l:T editor.part.reverse}"/>
+                                    <Border Width="1" Height="18" Background="{DynamicResource Stroke}" Margin="10,0"/>
+                                    <!-- Record voice-over: a count of three, then the microphone records while the edit plays; pressed again, it stops -->
+                                    <Button x:Name="RecordButton" Style="{StaticResource ToolIcon}" Content="{Binding RecordGlyph}" Command="{Binding RecordVoiceCommand}"
+                                            ToolTip="{l:T editor.voice.record}" AutomationProperties.Name="{l:T editor.voice.record}"/>
+                                    <!-- A marker at the playhead (M): a flag on the ruler to come back to, and for dragged bars to meet -->
+                                    <Button x:Name="MarkerButton" Style="{StaticResource ToolIcon}" Content="flag" Command="{Binding AddMarkerCommand}" Margin="4,0,0,0"
+                                            AutomationProperties.Name="{l:T editor.marker.add}"/>
+                                    <Border Width="1" Height="18" Background="{DynamicResource Stroke}" Margin="10,0"/>
+                                    <!-- Dragged bars and ends meet what is near; Alt turns it the other way while held -->
+                                    <ToggleButton x:Name="SnapButton" Style="{StaticResource ToolIcon}" Content="magnet" IsChecked="{Binding Snap}"
+                                                  ToolTip="{l:T editor.snap}" AutomationProperties.Name="{l:T editor.snap}"/>
+                                </StackPanel>
+                                <StackPanel x:Name="ZoomBox" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                                    <l:PhIcon Kind="magnifying-glass-minus" Size="13" Foreground="{DynamicResource Idle}" VerticalAlignment="Center"/>
+                                    <Slider Width="120" MinWidth="0" Margin="8,0" Minimum="0" Maximum="1" Value="{Binding TimelineZoomStep}" SmallChange="0.02" LargeChange="0.1"
+                                            VerticalAlignment="Center" ToolTip="{l:T editor.zoom}" AutomationProperties.Name="{l:T editor.zoom}"/>
+                                    <l:PhIcon Kind="magnifying-glass-plus" Size="13" Foreground="{DynamicResource Idle}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <!-- Simple's card header: how many parts and how long, what to press next; the timeline's zoom at its end (split and
+                         delete are tiles there) -->
+                    <Grid x:Name="SimpleHeader" Height="34" Margin="14,0,8,0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource Icon}" Text="{Binding PageGlyph}" FontSize="15" VerticalAlignment="Center" Margin="0,0,9,0"/>
-                        <TextBlock Grid.Column="1" Text="{Binding PageTitle}" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="2" Text="{Binding PageNote}" Style="{StaticResource Caption}" FontSize="12" Margin="9,0,0,0" VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"/>
-                        <Button Grid.Column="3" Style="{StaticResource Ghost}" Command="{Binding ModeDoneCommand}" Padding="10,0" Height="28"
-                                Visibility="{Binding ShowsModeDone, Converter={StaticResource Vis}}" AutomationProperties.Name="{l:T editor.done}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <TextBlock Text="{l:T editor.done}" FontSize="12.5" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
+                        <l:PhIcon Kind="film-strip" Size="13" Foreground="{DynamicResource Idle}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <!-- Then Select all parts while the clip is split and not all of it is chosen: Simple has no names column to press -->
+                        <Grid Grid.Column="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondary}">
+                                <Run x:Name="PartsCount" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}"/><Run Text=" · "/><Run
+                                    x:Name="PartsLength" FontFamily="{StaticResource MonoFont}"/><Run Text=" · "/><Run x:Name="PartsHint"/>
+                            </TextBlock>
+                            <Button x:Name="SimpleAllParts" Grid.Column="1" Style="{StaticResource Ghost}" Command="{Binding AllPartsCommand}" Content="{l:T editor.selectAllParts}"
+                                    FontSize="12" Padding="10,0" Height="28" Margin="8,0" Visibility="{Binding ShowsAllParts, Converter={StaticResource Vis}}"/>
+                        </Grid>
                     </Grid>
-
                     <Grid Grid.Row="1">
-                        <!-- The whole clip (or picture): colour look and sound -->
-                        <e:FitPanel x:Name="ClipPage" Visibility="{Binding IsClipPage, Converter={StaticResource Vis}}">
-                            <!-- The speed's label and tiles go last when room runs short; the slider stays -->
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.speed}" e:FitPanel.Optional="True" e:FitPanel.Priority="2"
-                                       Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}"/>
-                            <ItemsControl ItemsSource="{Binding ClipSpeeds}" Focusable="False" Margin="0,0,-5,0" FlowDirection="LeftToRight"
-                                          e:FitPanel.Optional="True" e:FitPanel.Priority="2" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <UniformGrid Columns="6"/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <RadioButton Style="{StaticResource Tile}" GroupName="clipSpeed" Content="{Binding Label}" FontSize="11.5"
-                                                     IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Grid Margin="0,6,0,0" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Slider Style="{StaticResource EditSlider}" Margin="0,0,8,0" Minimum="0" Maximum="1" Value="{Binding ClipSpeedSlider}"
-                                        SmallChange="0.0125" LargeChange="0.0625" FlowDirection="LeftToRight" AutomationProperties.Name="{l:T editor.speed}"/>
-                                <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding ClipSpeedLabel}"/>
-                            </Grid>
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.look}" e:FitPanel.Optional="True"/>
-                            <ItemsControl ItemsSource="{Binding Looks}" Focusable="False" Margin="0,4,-4,0" e:FitPanel.Optional="True">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <UniformGrid Columns="5"/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <RadioButton Style="{StaticResource LookTile}" GroupName="look" IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                     ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <!-- Short of room (a clip with many sound tracks): the part page's small tiles instead -->
-                            <ItemsControl ItemsSource="{Binding Looks}" Focusable="False" Margin="0,4,-4,0" e:FitPanel.StandIn="True">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <UniformGrid Columns="7"/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <RadioButton Style="{StaticResource SmallLookTile}" GroupName="smallLook" IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                     ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Grid Margin="0,2,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.strength}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0" Maximum="1" Value="{Binding LookStrength}" SmallChange="0.05"
-                                        LargeChange="0.1" AutomationProperties.Name="{l:T editor.strength}" Margin="10,0,0,0"/>
-                            </Grid>
-                            <!-- The clip's own tracks (two columns when room runs short), or a one-track clip's level -->
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.clipSound}" Visibility="{Binding HasSound, Converter={StaticResource Vis}}"/>
-                            <ItemsControl ItemsSource="{Binding ClipTracks}" ItemTemplate="{StaticResource TrackRow}" Focusable="False"
-                                          e:FitPanel.Optional="True" e:FitPanel.Priority="1"/>
-                            <ItemsControl ItemsSource="{Binding ClipTracks}" ItemTemplate="{StaticResource TrackCell}" Focusable="False" Margin="0,0,-8,0"
-                                          ItemsPanel="{StaticResource TwoColumns}" ItemContainerStyle="{StaticResource TwoColumnCell}" e:FitPanel.StandIn="True"/>
-                            <Grid Visibility="{Binding HasOneTrack, Converter={StaticResource Vis}}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE767;" FontSize="14" Width="28" TextAlignment="Center" VerticalAlignment="Center"
-                                           Foreground="{StaticResource TextSecondary}"/>
-                                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0" Maximum="2" Value="{Binding AllLevel}" SmallChange="0.05"
-                                        LargeChange="0.1" AutomationProperties.Name="{l:T editor.allSound}"/>
-                                <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding AllLabel}"/>
-                            </Grid>
-                            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True"
-                                       Visibility="{Binding PageHint, Converter={StaticResource Vis}}"/>
-                        </e:FitPanel>
-
-                        <!-- The chosen parts: speed and sound of their own -->
-                        <e:FitPanel Visibility="{Binding IsPartPage, Converter={StaticResource Vis}}">
-                            <!-- A zoomed part: its zoom can go -->
-                            <DockPanel Margin="0,4,0,6" Visibility="{Binding PartZoomed, Converter={StaticResource Vis}}">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="10,4" FontSize="12.5"
-                                        Command="{Binding RemoveZoomCommand}" Content="{l:T editor.zoomRemove}"/>
-                                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.zoomPart}" Margin="0" VerticalAlignment="Center"/>
-                            </DockPanel>
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.speed}" e:FitPanel.Optional="True" e:FitPanel.Priority="2"/>
-                            <ItemsControl ItemsSource="{Binding Speeds}" Focusable="False" Margin="0,0,-5,0" FlowDirection="LeftToRight"
-                                          e:FitPanel.Optional="True" e:FitPanel.Priority="2">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <UniformGrid Columns="6"/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <RadioButton Style="{StaticResource Tile}" GroupName="speed" Content="{Binding Label}" FontSize="11.5"
-                                                     IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Slider Style="{StaticResource EditSlider}" Margin="0,0,8,0" Minimum="0" Maximum="1" Value="{Binding PartSpeedSlider}"
-                                        SmallChange="0.0125" LargeChange="0.0625" FlowDirection="LeftToRight" AutomationProperties.Name="{l:T editor.speed}"/>
-                                <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding PartSpeedLabel}"/>
-                            </Grid>
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.look}" e:FitPanel.Optional="True"/>
-                            <ItemsControl ItemsSource="{Binding PartLooks}" Focusable="False" Margin="0,4,-4,0">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <UniformGrid Columns="7"/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <RadioButton Style="{StaticResource SmallLookTile}" GroupName="partLook" IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                     ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Slider Style="{StaticResource EditSlider}" Margin="0,6,0,0" Minimum="0" Maximum="1" Value="{Binding PartLookStrength}" SmallChange="0.05"
-                                    LargeChange="0.1" ToolTip="{l:T editor.strength}" AutomationProperties.Name="{l:T editor.strength}"/>
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.partSound}" Visibility="{Binding HasSound, Converter={StaticResource Vis}}"/>
-                            <ItemsControl ItemsSource="{Binding PartTracks}" ItemTemplate="{StaticResource TrackRow}" Focusable="False"
-                                          Visibility="{Binding HasSound, Converter={StaticResource Vis}}" e:FitPanel.Optional="True" e:FitPanel.Priority="1"/>
-                            <ItemsControl ItemsSource="{Binding PartTracks}" ItemTemplate="{StaticResource TrackCell}" Focusable="False" Margin="0,0,-8,0"
-                                          ItemsPanel="{StaticResource TwoColumns}" ItemContainerStyle="{StaticResource TwoColumnCell}"
-                                          Visibility="{Binding HasSound, Converter={StaticResource Vis}}" e:FitPanel.StandIn="True"/>
-                            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True"/>
-                        </e:FitPanel>
-
-                        <!-- The chosen texts or captions -->
-                        <e:FitPanel Visibility="{Binding IsTextPage, Converter={StaticResource Vis}}">
-                            <TextBox x:Name="WordsBox" Text="{Binding Words, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,2" FontSize="13"
-                                     Visibility="{Binding HasWords, Converter={StaticResource Vis}}" AutomationProperties.Name="{l:T editor.words}"/>
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.font}" e:FitPanel.Optional="True"/>
-                            <ComboBox ItemsSource="{Binding Fonts}" SelectedValue="{Binding TextFont, Mode=TwoWay}" SelectedValuePath="Key" Margin="0,4,0,0"
-                                      Height="34" AutomationProperties.Name="{l:T editor.font}">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding Label}" FontFamily="{Binding Family}" FontWeight="{Binding Weight}" FontSize="14" VerticalAlignment="Center"/>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.style}" e:FitPanel.Optional="True"/>
-                            <!-- Each style shows itself on a sample, with its name -->
-                            <UniformGrid Columns="4" Margin="0,4,-5,0">
-                                <RadioButton Style="{StaticResource Tile}" Height="46" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.plain}"
-                                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Plain}}">
-                                    <StackPanel>
-                                        <Grid Height="22"><TextBlock Style="{StaticResource Sample}"/></Grid>
-                                        <TextBlock Text="{l:T editor.effect.plain}" FontSize="11" HorizontalAlignment="Center" Margin="0,1,0,0"/>
-                                    </StackPanel>
-                                </RadioButton>
-                                <RadioButton Style="{StaticResource Tile}" Height="46" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.box}"
-                                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Box}}">
-                                    <StackPanel>
-                                        <Grid Height="22">
-                                            <Border Background="#E0141010" CornerRadius="4" Padding="6,0" HorizontalAlignment="Center">
-                                                <TextBlock Style="{StaticResource Sample}"/>
-                                            </Border>
-                                        </Grid>
-                                        <TextBlock Text="{l:T editor.effect.box}" FontSize="11" HorizontalAlignment="Center" Margin="0,1,0,0"/>
-                                    </StackPanel>
-                                </RadioButton>
-                                <RadioButton Style="{StaticResource Tile}" Height="46" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.shadow}"
-                                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Shadow}}">
-                                    <StackPanel>
-                                        <Grid Height="22">
-                                            <TextBlock Style="{StaticResource Sample}" HorizontalAlignment="Center">
-                                                <TextBlock.Effect>
-                                                    <DropShadowEffect Color="Black" ShadowDepth="2.5" Direction="315" BlurRadius="0" Opacity="1"/>
-                                                </TextBlock.Effect>
-                                            </TextBlock>
-                                        </Grid>
-                                        <TextBlock Text="{l:T editor.effect.shadow}" FontSize="11" HorizontalAlignment="Center" Margin="0,1,0,0"/>
-                                    </StackPanel>
-                                </RadioButton>
-                                <RadioButton Style="{StaticResource Tile}" Height="46" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.outline}"
-                                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Outline}}">
-                                    <StackPanel>
-                                        <Grid Height="22" HorizontalAlignment="Center">
-                                            <TextBlock Style="{StaticResource Sample}" Foreground="Black" Margin="-1.5,0,1.5,0"/>
-                                            <TextBlock Style="{StaticResource Sample}" Foreground="Black" Margin="1.5,0,-1.5,0"/>
-                                            <TextBlock Style="{StaticResource Sample}" Foreground="Black" Margin="0,-1.5,0,1.5"/>
-                                            <TextBlock Style="{StaticResource Sample}" Foreground="Black" Margin="0,1.5,0,-1.5"/>
-                                            <TextBlock Style="{StaticResource Sample}"/>
-                                        </Grid>
-                                        <TextBlock Text="{l:T editor.effect.outline}" FontSize="11" HorizontalAlignment="Center" Margin="0,1,0,0"/>
-                                    </StackPanel>
-                                </RadioButton>
-                                <RadioButton Style="{StaticResource Tile}" Height="46" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.glow}"
-                                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Glow}}">
-                                    <StackPanel>
-                                        <Grid Height="22">
-                                            <TextBlock Style="{StaticResource Sample}" HorizontalAlignment="Center">
-                                                <TextBlock.Effect>
-                                                    <DropShadowEffect Color="White" ShadowDepth="0" BlurRadius="9" Opacity="0.95"/>
-                                                </TextBlock.Effect>
-                                            </TextBlock>
-                                        </Grid>
-                                        <TextBlock Text="{l:T editor.effect.glow}" FontSize="11" HorizontalAlignment="Center" Margin="0,1,0,0"/>
-                                    </StackPanel>
-                                </RadioButton>
-                                <RadioButton Style="{StaticResource Tile}" Height="46" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.neon}"
-                                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Neon}}">
-                                    <StackPanel>
-                                        <Grid Height="22">
-                                            <TextBlock Style="{StaticResource Sample}" Foreground="#FFD5E0" HorizontalAlignment="Center">
-                                                <TextBlock.Effect>
-                                                    <DropShadowEffect Color="#F48BA4" ShadowDepth="0" BlurRadius="10" Opacity="1"/>
-                                                </TextBlock.Effect>
-                                            </TextBlock>
-                                        </Grid>
-                                        <TextBlock Text="{l:T editor.effect.neon}" FontSize="11" HorizontalAlignment="Center" Margin="0,1,0,0"/>
-                                    </StackPanel>
-                                </RadioButton>
-                                <RadioButton Style="{StaticResource Tile}" Height="46" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.pill}"
-                                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Pill}}">
-                                    <StackPanel>
-                                        <Grid Height="22">
-                                            <Border Background="#E0141010" CornerRadius="10" Padding="8,0" HorizontalAlignment="Center">
-                                                <TextBlock Style="{StaticResource Sample}"/>
-                                            </Border>
-                                        </Grid>
-                                        <TextBlock Text="{l:T editor.effect.pill}" FontSize="11" HorizontalAlignment="Center" Margin="0,1,0,0"/>
-                                    </StackPanel>
-                                </RadioButton>
-                            </UniformGrid>
-                            <e:ColourRow Swatches="{Binding TextSwatches}" Colour="{Binding TextColor, Mode=TwoWay}" GroupName="text" Margin="0,12,0,0"/>
-                            <Grid Margin="0,8,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="A" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0.03" Maximum="0.15" Value="{Binding TextSize}" SmallChange="0.005"
-                                        LargeChange="0.02" ToolTip="{l:T editor.size}" AutomationProperties.Name="{l:T editor.size}"/>
-                                <TextBlock Grid.Column="2" Text="A" FontSize="18" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                            </Grid>
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.place}" e:FitPanel.Optional="True"/>
-                            <UniformGrid Columns="3" Margin="0,4,-5,0">
-                                <RadioButton Style="{StaticResource Tile}" GroupName="place" Content="{l:T editor.place.top}"
-                                             IsChecked="{Binding TextPlace, Converter={StaticResource Eq}, ConverterParameter=top}"/>
-                                <RadioButton Style="{StaticResource Tile}" GroupName="place" Content="{l:T editor.place.middle}"
-                                             IsChecked="{Binding TextPlace, Converter={StaticResource Eq}, ConverterParameter=middle}"/>
-                                <RadioButton Style="{StaticResource Tile}" GroupName="place" Content="{l:T editor.place.bottom}"
-                                             IsChecked="{Binding TextPlace, Converter={StaticResource Eq}, ConverterParameter=bottom}"/>
-                            </UniformGrid>
-                            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True"
-                                       Visibility="{Binding PageHint, Converter={StaticResource Vis}}"/>
-                        </e:FitPanel>
-
-                        <!-- Lines: the brush for the next one (Draw), or the chosen ones -->
-                        <e:FitPanel Visibility="{Binding IsLinePage, Converter={StaticResource Vis}}">
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.color}"/>
-                            <e:ColourRow Swatches="{Binding PenSwatches}" Colour="{Binding PenColor, Mode=TwoWay}" GroupName="pen"/>
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.thickness}"/>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="12" Height="1.5" Background="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0.003" Maximum="0.025" Value="{Binding PenThickness}" SmallChange="0.001"
-                                        LargeChange="0.004" AutomationProperties.Name="{l:T editor.thickness}"/>
-                                <Border Grid.Column="2" Width="14" Height="6" CornerRadius="3" Background="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                            </Grid>
-                            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True"
-                                       Visibility="{Binding PageHint, Converter={StaticResource Vis}}"/>
-                        </e:FitPanel>
-
-                        <!-- Shapes: the next one (Shapes), or the chosen ones -->
-                        <e:FitPanel Visibility="{Binding IsShapePage, Converter={StaticResource Vis}}">
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.kind}"/>
-                            <UniformGrid Columns="3" Margin="0,0,-5,0">
-                                <RadioButton Style="{StaticResource Tile}" GroupName="shape" ToolTip="{l:T editor.arrow}" AutomationProperties.Name="{l:T editor.arrow}"
-                                             IsChecked="{Binding ShapeKind, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:ShapeKind.Arrow}}">
-                                    <Path Data="M3,15 L19,3 M11,3 L19,3 L19,11" Width="22" Height="18" FlowDirection="LeftToRight" StrokeThickness="2"
-                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                </RadioButton>
-                                <RadioButton Style="{StaticResource Tile}" GroupName="shape" ToolTip="{l:T editor.ellipse}" AutomationProperties.Name="{l:T editor.ellipse}"
-                                             IsChecked="{Binding ShapeKind, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:ShapeKind.Ellipse}}">
-                                    <Ellipse Width="22" Height="16" StrokeThickness="2"
-                                             Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                </RadioButton>
-                                <RadioButton Style="{StaticResource Tile}" GroupName="shape" ToolTip="{l:T editor.rectangle}" AutomationProperties.Name="{l:T editor.rectangle}"
-                                             IsChecked="{Binding ShapeKind, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:ShapeKind.Rectangle}}">
-                                    <Rectangle Width="22" Height="16" StrokeThickness="2" RadiusX="2" RadiusY="2"
-                                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                                </RadioButton>
-                            </UniformGrid>
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.color}"/>
-                            <e:ColourRow Swatches="{Binding ShapeSwatches}" Colour="{Binding ShapeColor, Mode=TwoWay}" GroupName="shape"/>
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.thickness}"/>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="12" Height="1.5" Background="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0.003" Maximum="0.025" Value="{Binding ShapeThickness}" SmallChange="0.001"
-                                        LargeChange="0.004" AutomationProperties.Name="{l:T editor.thickness}"/>
-                                <Border Grid.Column="2" Width="14" Height="6" CornerRadius="3" Background="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                            </Grid>
-                        </e:FitPanel>
-
-                        <!-- A blur box: moved and resized on the picture -->
-                        <e:FitPanel Visibility="{Binding IsBlurPage, Converter={StaticResource Vis}}">
-                            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" Margin="0,8,0,0"/>
-                        </e:FitPanel>
-
-                        <!-- Several kinds chosen: one colour for all of them -->
-                        <e:FitPanel Visibility="{Binding IsMixedPage, Converter={StaticResource Vis}}">
-                            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.color}"/>
-                            <e:ColourRow Swatches="{Binding MixedSwatches}" Colour="{Binding MixedColor, Mode=TwoWay}" GroupName="mixed"/>
-                            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True"/>
-                        </e:FitPanel>
-
-                        <!-- Crop (pictures) -->
-                        <e:FitPanel Visibility="{Binding IsCropPage, Converter={StaticResource Vis}}">
-                            <UniformGrid Columns="2" Margin="0,8,-6,0">
-                                <Button Style="{StaticResource Ghost}" Command="{Binding CropRatioCommand}" CommandParameter="free" Content="{l:T editor.free}"
-                                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
-                                <Button Style="{StaticResource Ghost}" Command="{Binding CropRatioCommand}" CommandParameter="16:9" Content="16:9"
-                                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
-                                <Button Style="{StaticResource Ghost}" Command="{Binding CropRatioCommand}" CommandParameter="9:16" Content="9:16"
-                                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
-                                <Button Style="{StaticResource Ghost}" Command="{Binding CropRatioCommand}" CommandParameter="1:1" Content="1:1"
-                                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
-                            </UniformGrid>
-                        </e:FitPanel>
+                        <ContentControl x:Name="TimelineHost" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                        <!-- A track's new name, typed over its old one (a double press on it) -->
+                        <TextBox x:Name="TrackRenameBox" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" FontSize="13" Padding="4,0" MinHeight="0"
+                                 VerticalContentAlignment="Center" MaxLength="40" LostKeyboardFocus="OnTrackRenameDone" PreviewKeyDown="OnTrackRenameKey"
+                                 AutomationProperties.Name="{l:T editor.track.name}"/>
+                        <!-- The names column's heading, over the ruler's row (a picture's list: above it) -->
+                        <StackPanel x:Name="LayersHeading" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Height="20" Margin="12,0,0,0"
+                                    IsHitTestVisible="False">
+                            <l:PhIcon Kind="stack" Size="13" Foreground="{DynamicResource Idle}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Text="{l:T editor.layers}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Idle}" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Grid>
+                    <!-- Advanced's card: the page's colour over what the layers draw into its corners (a round clip would add a layer) -->
+                    <l:RoundCorners x:Name="TimelineCorners" Grid.RowSpan="2" Radius="11" Fill="{DynamicResource EditorFrame}" IsHitTestVisible="False"/>
                 </Grid>
             </Border>
+
+            <!-- Advanced's drag dividers in the gaps between its cards (ApplyDividers shows them): the library's, the properties' and
+                 the timeline's, each the gap's own 8 DIPs with a line down its middle while pointed at. Dragged, an arrow key while
+                 focused, double-click for the size level's own -->
+            <Thumb x:Name="LibraryDivider" Grid.Row="1" Style="{StaticResource Divider}" Width="8" HorizontalAlignment="Right"
+                   Margin="0,8,-8,0" Padding="4,0,0,0" BorderThickness="1,0,0,0" Cursor="SizeWE" AutomationProperties.Name="{l:T editor.divider.library}"
+                   DragDelta="OnDividerDrag" DragCompleted="OnDividerDropped" KeyDown="OnDividerKey" MouseDoubleClick="OnDividerReset"/>
+            <Thumb x:Name="PanelDivider" Grid.Row="1" Grid.Column="3" Style="{StaticResource Divider}" Width="8" HorizontalAlignment="Left"
+                   Margin="0,8,0,0" Padding="4,0,0,0" BorderThickness="1,0,0,0" Cursor="SizeWE" AutomationProperties.Name="{l:T editor.divider.panel}"
+                   DragDelta="OnDividerDrag" DragCompleted="OnDividerDropped" KeyDown="OnDividerKey" MouseDoubleClick="OnDividerReset"/>
+            <Thumb x:Name="TimelineDivider" Grid.Row="4" Grid.ColumnSpan="4" Style="{StaticResource Divider}" Height="8" VerticalAlignment="Top"
+                   Margin="8,0" Padding="0,4,0,0" BorderThickness="0,1,0,0" Cursor="SizeNS" AutomationProperties.Name="{l:T editor.divider.timeline}"
+                   DragDelta="OnDividerDrag" DragCompleted="OnDividerDropped" KeyDown="OnDividerKey" MouseDoubleClick="OnDividerReset"/>
         </Grid>
 
-        <!-- Clips only: the timeline, full width -->
-        <Border Grid.Row="2" Margin="16,0,16,14" Background="{StaticResource NavBg}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="12"
-                Padding="0,2,0,2" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
-            <ContentControl x:Name="TimelineHost" Focusable="False"/>
-        </Border>
-
         <!-- Back with changes: asked before they are thrown away (keeping on is the default) -->
-        <Grid Grid.RowSpan="3" Background="#B01A1514" Visibility="{Binding AskingDiscard, Converter={StaticResource Vis}}">
-            <Border Style="{StaticResource Card}" Width="400" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,20" Margin="0">
+        <Grid Grid.RowSpan="3" Background="{DynamicResource Scrim}" Visibility="{Binding AskingDiscard, Converter={StaticResource Vis}}">
+            <Border Style="{StaticResource DialogCard}" Width="400" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,20" Margin="0">
                 <StackPanel>
                     <TextBlock Style="{StaticResource Section}" Text="{l:T editor.discard.title}" Margin="0,0,0,8"/>
                     <TextBlock Style="{StaticResource Caption}" Text="{l:T editor.discard.body}" Margin="0,0,0,18"/>
@@ -864,8 +458,8 @@
         </Grid>
 
         <!-- Reset: asked first (keeping the edits is the default); Ctrl+Z brings them back after -->
-        <Grid Grid.RowSpan="3" Background="#B01A1514" Visibility="{Binding AskingReset, Converter={StaticResource Vis}}">
-            <Border Style="{StaticResource Card}" Width="400" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,20" Margin="0">
+        <Grid Grid.RowSpan="3" Background="{DynamicResource Scrim}" Visibility="{Binding AskingReset, Converter={StaticResource Vis}}">
+            <Border Style="{StaticResource DialogCard}" Width="400" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,20" Margin="0">
                 <StackPanel>
                     <TextBlock Style="{StaticResource Section}" Text="{l:T editor.reset.title}" Margin="0,0,0,8"/>
                     <TextBlock Style="{StaticResource Caption}" Text="{l:T editor.reset.body}" TextWrapping="Wrap" Margin="0,0,0,18"/>
@@ -878,8 +472,8 @@
         </Grid>
 
         <!-- Captions again: asked first, so a press by mistake never throws edited captions away -->
-        <Grid Grid.RowSpan="3" Background="#B01A1514" Visibility="{Binding AskingRecaption, Converter={StaticResource Vis}}">
-            <Border Style="{StaticResource Card}" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,20" Margin="0">
+        <Grid Grid.RowSpan="3" Background="{DynamicResource Scrim}" Visibility="{Binding AskingRecaption, Converter={StaticResource Vis}}">
+            <Border Style="{StaticResource DialogCard}" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,20" Margin="0">
                 <StackPanel>
                     <TextBlock Style="{StaticResource Section}" Text="{l:T editor.recaption.title}" Margin="0,0,0,8"/>
                     <TextBlock Style="{StaticResource Caption}" Text="{l:T editor.recaption.body}" TextWrapping="Wrap" Margin="0,0,0,18"/>
@@ -892,44 +486,81 @@
             </Border>
         </Grid>
 
-        <!-- Auto captions, every press: what it does in two lines (and the one-time download, only once the user agrees) -->
-        <Grid Grid.RowSpan="3" Background="#B01A1514" Visibility="{Binding ShowingIntro, Converter={StaticResource Vis}}">
-            <Border Style="{StaticResource Card}" Width="470" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24,22" Margin="0">
+        <!-- Auto captions, every press: what it does in two lines, the language, the clip's voices (each turned off and on, with
+             its count of lines once they are made), and the one-time download, only once the user agrees -->
+        <Grid Grid.RowSpan="3" Background="{DynamicResource Scrim}" Visibility="{Binding ShowingIntro, Converter={StaticResource Vis}}">
+            <Border Style="{StaticResource DialogCard}" Width="470" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24,22" Margin="0">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE7F0;" FontSize="18" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <l:PhIcon Kind="closed-captioning" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                         <TextBlock Style="{StaticResource Section}" Text="{l:T editor.captions}" VerticalAlignment="Center" Margin="0"/>
                     </StackPanel>
-                    <TextBlock Text="{l:T editor.intro.what}" TextWrapping="Wrap" FontSize="13.5" Margin="0,0,0,6"/>
-                    <TextBlock Text="{l:T editor.intro.where}" TextWrapping="Wrap" FontSize="13.5"/>
-                    <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="12,10" Margin="0,16,0,18"
+                    <TextBlock Text="{l:T editor.intro.what}" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,6"/>
+                    <TextBlock Text="{l:T editor.intro.where}" TextWrapping="Wrap" FontSize="13"/>
+                    <DockPanel Margin="0,14,0,14">
+                        <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding CaptionLanguages}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectedValue="{Binding CaptionLanguage, Mode=TwoWay}" Height="32" AutomationProperties.Name="{l:T editor.captions.language}"/>
+                        <TextBlock Style="{StaticResource Caption}" Text="{l:T editor.captions.language}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Caption}" Text="{l:T editor.captions.sourcesTip}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <ItemsControl x:Name="CaptionSourceChips" ItemsSource="{Binding CaptionSources}" Focusable="False" Margin="0,0,-8,10">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <ToggleButton Style="{StaticResource LibraryChip}" IsChecked="{Binding IsOn, Mode=OneWay}" Margin="0,0,8,8"
+                                              Visibility="{Binding Shown, Converter={StaticResource Vis}}"
+                                              Command="{Binding DataContext.ToggleSourceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding Text}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <l:PhIcon Kind="{Binding Glyph}" Size="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="{Binding Text}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Border Background="{DynamicResource BoxFill}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="12,10" Margin="0,0,0,18"
                             Visibility="{Binding NeedsDownload, Converter={StaticResource Vis}}">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <l:PhIcon Kind="download-simple" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <TextBlock Text="{Binding DownloadQuestion}" FontWeight="SemiBold" FontSize="13"/>
                             </StackPanel>
-                            <TextBlock Style="{StaticResource Caption}" Text="{l:T editor.intro.stays}" TextWrapping="Wrap" FontSize="12.5" Margin="0,4,0,0"/>
+                            <TextBlock Style="{StaticResource Caption}" Text="{l:T editor.intro.stays}" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0"/>
                         </StackPanel>
                     </Border>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <!-- Nothing made yet (or making them again was agreed and a download comes first): start, or not now -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Visibility="{Binding AsksToStart, Converter={StaticResource Vis}}">
                         <Button Style="{StaticResource Ghost}" Content="{l:T editor.captions.notNow}" Command="{Binding NotNowCommand}" Padding="16,9" Margin="0,0,10,0"/>
                         <Button x:Name="IntroStartButton" Style="{StaticResource Primary}" Content="{Binding IntroButton}" Command="{Binding IntroStartCommand}" Padding="18,9"/>
+                    </StackPanel>
+                    <!-- Captions are made: the chips above are the whole of it; making them again is asked about first -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                Visibility="{Binding AsksToStart, Converter={StaticResource Vis}, ConverterParameter=invert}">
+                        <Button Style="{StaticResource Ghost}" Content="{l:T editor.recaption.yes}" Command="{Binding MakeAgainCommand}" Padding="16,9" Margin="0,0,10,0"/>
+                        <Button x:Name="CaptionsDoneButton" Style="{StaticResource Primary}" Content="{l:T editor.done}" Command="{Binding CaptionsDoneCommand}" Padding="18,9"/>
                     </StackPanel>
                 </StackPanel>
             </Border>
         </Grid>
 
         <!-- Every shortcut on one sheet (the keyboard button, or ?) -->
-        <Grid x:Name="ShortcutsSheet" Grid.RowSpan="3" Background="#B01A1514" Visibility="{Binding ShowingShortcuts, Converter={StaticResource Vis}}"
+        <Grid x:Name="ShortcutsSheet" Grid.RowSpan="3" Background="{DynamicResource Scrim}" Visibility="{Binding ShowingShortcuts, Converter={StaticResource Vis}}"
               MouseLeftButtonDown="OnShortcutsBackdrop">
-            <Border Style="{StaticResource Card}" Width="760" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="26,20" Margin="0"
+            <Border Style="{StaticResource DialogCard}" Width="760" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="26,20" Margin="0"
                     MouseLeftButtonDown="OnShortcutsCard">
                 <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE765;" FontSize="18" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <!-- Close beside the title: the sheet fits a 1024×600 screen whole -->
+                    <DockPanel Margin="0,0,0,4">
+                        <Button Style="{StaticResource Ghost}" Content="{l:T editor.close}" Command="{Binding CloseShortcutsCommand}" DockPanel.Dock="Right"
+                                Padding="16,6"/>
+                        <l:PhIcon Kind="keyboard" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                         <TextBlock Style="{StaticResource Section}" Text="{l:T editor.shortcuts}" VerticalAlignment="Center" Margin="0"/>
-                    </StackPanel>
+                    </DockPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -939,26 +570,24 @@
                         <StackPanel x:Name="KeysLeft"/>
                         <StackPanel x:Name="KeysRight" Grid.Column="2"/>
                     </Grid>
-                    <Button Style="{StaticResource Ghost}" Content="{l:T editor.close}" Command="{Binding CloseShortcutsCommand}" HorizontalAlignment="Right"
-                            Padding="16,8" Margin="0,16,0,0"/>
                 </StackPanel>
             </Border>
         </Grid>
 
         <!-- Saving: the editor stays until the edit is written (a ring fills to 100%, a check, then it goes by itself) -->
-        <Grid Grid.RowSpan="3" Background="#C01A1514" Visibility="{Binding IsSaving, Converter={StaticResource Vis}}">
-            <Border Style="{StaticResource Card}" Width="320" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28,26,28,22" Margin="0">
+        <Grid Grid.RowSpan="3" Background="{DynamicResource ScrimSaving}" Visibility="{Binding IsSaving, Converter={StaticResource Vis}}">
+            <Border Style="{StaticResource DialogCard}" Width="320" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28,26,28,22" Margin="0">
                 <StackPanel>
                     <Grid Width="124" Height="124" HorizontalAlignment="Center">
-                        <l:ProgressRing Value="{Binding SaveProgress}" Thickness="9" Fill="{DynamicResource Accent}" Track="{StaticResource Stroke}"/>
+                        <l:ProgressRing Value="{Binding SaveProgress}" Thickness="9" Fill="{DynamicResource AccentText}" Track="{DynamicResource Stroke}"/>
                         <TextBlock Text="{Binding SavePercent}" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    FlowDirection="LeftToRight" Visibility="{Binding SaveWorking, Converter={StaticResource Vis}}"/>
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="40" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" Visibility="{Binding SaveDone, Converter={StaticResource Vis}}"/>
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE783;" FontSize="36" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" Visibility="{Binding HasSaveError, Converter={StaticResource Vis}}"/>
+                        <l:PhIcon Kind="check" Size="40" Foreground="{DynamicResource AccentText}" HorizontalAlignment="Center"
+                                  VerticalAlignment="Center" Visibility="{Binding SaveDone, Converter={StaticResource Vis}}"/>
+                        <l:PhIcon Kind="warning-circle" Size="36" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"
+                                  VerticalAlignment="Center" Visibility="{Binding HasSaveError, Converter={StaticResource Vis}}"/>
                     </Grid>
-                    <TextBlock Text="{Binding SaveTitle}" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,4"/>
+                    <TextBlock Text="{Binding SaveTitle}" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,4"/>
                     <TextBlock Text="{Binding SaveNote}" Style="{StaticResource Caption}" FontSize="13" HorizontalAlignment="Center"
                                Visibility="{Binding HasSaveError, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
                     <TextBlock Text="{Binding SaveError}" Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" TextAlignment="Center"
@@ -967,31 +596,113 @@
                             Padding="18,7" Margin="0,18,0,0" Visibility="{Binding SaveWorking, Converter={StaticResource Vis}}"/>
                     <Button Style="{StaticResource Primary}" Content="{l:T editor.backToEditing}" Command="{Binding BackToEditingCommand}" HorizontalAlignment="Center"
                             Margin="0,18,0,0" Visibility="{Binding HasSaveError, Converter={StaticResource Vis}}"/>
-                    <!-- Keeps the card's height while done, so nothing jumps -->
-                    <Border Height="51" Visibility="{Binding SaveDone, Converter={StaticResource Vis}}"/>
+                    <!-- Saved: what comes next -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0" Visibility="{Binding SaveAsksNext, Converter={StaticResource Vis}}">
+                        <Button Style="{StaticResource Primary}" Command="{Binding NextCommand}" CommandParameter="share" Content="{l:T clips.share}" Padding="16,8" Margin="0,0,6,0"/>
+                        <Button Style="{StaticResource Ghost}" Command="{Binding NextCommand}" CommandParameter="folder" Content="{l:T export.openFolder}" Padding="12,8" Margin="0,0,6,0"/>
+                        <Button Style="{StaticResource Ghost}" Command="{Binding NextCommand}" CommandParameter="done" Content="{l:T export.done}" Padding="12,8"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </Grid>
 
-        <!-- Save: a new copy, or in place of the original (asked every time) -->
-        <Grid x:Name="SaveChoice" Grid.RowSpan="3" Background="#B01A1514" Visibility="Collapsed" MouseLeftButtonDown="OnSaveChoiceBackdrop">
-            <Border Style="{StaticResource Card}" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,20" Margin="0"
+        <ContentControl x:Name="PickerHost" Grid.RowSpan="3" Focusable="False"/>
+
+        <!-- Export: one page with everything about the file -->
+        <Grid x:Name="SaveChoice" Grid.RowSpan="3" Background="{DynamicResource Scrim}" Visibility="Collapsed" MouseLeftButtonDown="OnSaveChoiceBackdrop">
+            <Border Style="{StaticResource DialogCard}" Width="600" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24" Margin="0"
                     MouseLeftButtonDown="OnSaveChoiceCard">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource Section}" Text="{l:T editor.saveAs}" Margin="0,0,0,14"/>
-                    <Button x:Name="NewCopyButton" Style="{StaticResource Primary}" Click="OnNewCopy" HorizontalContentAlignment="Stretch" Padding="16,12" Margin="0,0,0,10">
-                        <StackPanel>
-                            <TextBlock Text="{l:T editor.newCopy}" FontWeight="SemiBold"/>
-                            <TextBlock Text="{l:T editor.newCopyTip}" FontSize="12.5" Opacity="0.8" Margin="0,2,0,0"/>
+                    <TextBlock Style="{StaticResource Section}" Text="{Binding ExportTitle}" Margin="0,0,0,16"/>
+                    <StackPanel x:Name="ExportFields">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="96"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Style="{StaticResource Sec}" Text="{l:T export.name}" VerticalAlignment="Center"/>
+                            <TextBox Grid.Column="1" Text="{Binding ExportName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{l:T export.name}"/>
+                            <TextBlock Grid.Row="1" Style="{StaticResource Sec}" Text="{l:T export.folder}" VerticalAlignment="Center" Margin="0,10,0,0"/>
+                            <Button Grid.Row="1" Grid.Column="1" Style="{StaticResource Ghost}" Command="{Binding ChooseExportFolderCommand}" HorizontalContentAlignment="Stretch" Margin="0,10,0,0" Padding="10,8"
+                                    AutomationProperties.Name="{l:T export.folder}">
+                                <TextBlock Text="{Binding ExportFolder}" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" HorizontalAlignment="Right"/>
+                            </Button>
+                            <TextBlock Grid.Row="2" Style="{StaticResource Sec}" Text="{l:T export.format}" VerticalAlignment="Center" Margin="0,14,0,0"/>
+                            <l:SegmentBar Grid.Row="2" Grid.Column="1" Margin="0,14,0,0" HorizontalAlignment="Stretch"><UniformGrid Rows="1">
+                                <RadioButton Style="{StaticResource Segment}" GroupName="ExportFormat" IsChecked="{Binding ExportIsH264}" Content="H.264"/>
+                                <RadioButton Style="{StaticResource Segment}" GroupName="ExportFormat" IsChecked="{Binding ExportIsHevc}" Content="HEVC"/>
+                                <RadioButton Style="{StaticResource Segment}" GroupName="ExportFormat" IsChecked="{Binding ExportIsAv1}" Content="AV1"/>
+                                <RadioButton Style="{StaticResource Segment}" GroupName="ExportFormat" IsChecked="{Binding ExportIsGif}" Content="GIF"/>
+                            </UniformGrid></l:SegmentBar>
+                            <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource Caption}" Text="{Binding ExportNote}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <TextBlock Grid.Row="4" Style="{StaticResource Sec}" Text="{l:T export.resolution}" VerticalAlignment="Center" Margin="0,14,0,0" Visibility="{Binding ExportHasPictureChoices, Converter={StaticResource Vis}}"/>
+                            <ComboBox Grid.Row="4" Grid.Column="1" Margin="0,14,0,0" ItemsSource="{Binding ExportHeights}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding ExportHeight}"
+                                      AutomationProperties.Name="{l:T export.resolution}" Visibility="{Binding ExportHasPictureChoices, Converter={StaticResource Vis}}"/>
+                            <TextBlock Grid.Row="5" Style="{StaticResource Sec}" Text="{l:T export.frames}" VerticalAlignment="Center" Margin="0,10,0,0" Visibility="{Binding ExportHasPictureChoices, Converter={StaticResource Vis}}"/>
+                            <ComboBox Grid.Row="5" Grid.Column="1" Margin="0,10,0,0" ItemsSource="{Binding ExportFrameRates}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding ExportFps}"
+                                      AutomationProperties.Name="{l:T export.frames}" Visibility="{Binding ExportHasPictureChoices, Converter={StaticResource Vis}}"/>
+                            <!-- Advanced's: how good it looks (the recorder's own, or a step down), before the size that caps it -->
+                            <TextBlock Grid.Row="6" Style="{StaticResource Sec}" Text="{l:T nav.quality}" VerticalAlignment="Center" Margin="0,10,0,0" Visibility="{Binding ShowsExportMore, Converter={StaticResource Vis}}"/>
+                            <ComboBox Grid.Row="6" Grid.Column="1" Margin="0,10,0,0" ItemsSource="{Binding ExportQualityLevels}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding ExportQualityLevel}"
+                                      AutomationProperties.Name="{l:T nav.quality}" Visibility="{Binding ShowsExportMore, Converter={StaticResource Vis}}"/>
+                            <!-- Custom: the picture's rate itself, the size below following it as it moves -->
+                            <Grid Grid.Row="7" Grid.Column="1" Margin="0,6,0,0" Visibility="{Binding ShowsExportCustom, Converter={StaticResource Vis}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Slider Style="{StaticResource EditSlider}" Minimum="1" Maximum="{Binding ExportMbpsMax}" Value="{Binding ExportMbps}" TickFrequency="1" IsSnapToTickEnabled="True"
+                                        SmallChange="1" LargeChange="5" Margin="0,0,12,0" VerticalAlignment="Center" AutomationProperties.Name="{l:T export.quality.custom}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding ExportMbpsLabel}" FontSize="13" FontWeight="SemiBold" MinWidth="64" TextAlignment="Right" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
+                            </Grid>
+                            <TextBlock Grid.Row="8" Style="{StaticResource Sec}" Text="{l:T export.size}" VerticalAlignment="Center" Margin="0,10,0,0" Visibility="{Binding ExportHasPictureChoices, Converter={StaticResource Vis}}"/>
+                            <ComboBox Grid.Row="8" Grid.Column="1" Margin="0,10,0,0" ItemsSource="{Binding ExportSizes}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding ExportMb}"
+                                      AutomationProperties.Name="{l:T export.size}" Visibility="{Binding ExportHasPictureChoices, Converter={StaticResource Vis}}"/>
+                        </Grid>
+                        <TextBlock Style="{StaticResource Caption}" Text="{Binding ExportTooLongNote}" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Visibility="{Binding ExportTooLong, Converter={StaticResource Vis}}"/>
+                        <!-- Advanced's: the picture at the playhead saved beside the clip -->
+                        <Grid Margin="0,16,0,0" Visibility="{Binding ShowsExportMore, Converter={StaticResource Vis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Sec}" Text="{l:T export.cover}" VerticalAlignment="Center"/>
+                            <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding ExportWithCover}" AutomationProperties.Name="{l:T export.cover}"/>
+                        </Grid>
+</StackPanel>
+                    <Grid Margin="0,16,0,0" Visibility="{Binding ExportCanReplace, Converter={StaticResource Vis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Sec}" Text="{l:T export.replace}" VerticalAlignment="Center"/>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding ExportReplace}" AutomationProperties.Name="{l:T export.replace}"/>
+                    </Grid>
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
+                            <TextBlock Style="{StaticResource Caption}" Text="{l:T export.about}" Margin="0,0,8,0"/>
+                            <TextBlock Text="{Binding ExportEstimate}" FontWeight="SemiBold" FlowDirection="LeftToRight"/>
                         </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource Ghost}" Click="OnReplace" HorizontalContentAlignment="Stretch" Padding="16,12">
-                        <StackPanel>
-                            <TextBlock Text="{l:T editor.replace}" FontWeight="SemiBold"/>
-                            <TextBlock Text="{l:T editor.replaceTip}" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource Ghost}" Click="OnSaveCancel" Content="{l:T editor.cancel}" HorizontalAlignment="Center" Margin="0,14,0,0" Padding="14,7"/>
+                        <Button Grid.Column="1" Style="{StaticResource Ghost}" Click="OnSaveCancel" Content="{l:T editor.cancel}" Margin="0,0,8,0" Padding="16,8"/>
+                        <Button x:Name="NewCopyButton" Grid.Column="2" Style="{StaticResource Primary}" Click="OnNewCopy" Content="{Binding ExportButton}" Padding="30,8"/>
+                    </Grid>
                 </StackPanel>
             </Border>
         </Grid>

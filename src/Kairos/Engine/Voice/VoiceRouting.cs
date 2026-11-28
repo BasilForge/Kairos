@@ -22,6 +22,9 @@ public static class VoiceRouting
     /// <summary>A sample for one phrase that the other phrase matches even at Easy could not be told apart from it.</summary>
     public static bool TooClose(double crossScore, double easyThreshold) => crossScore < easyThreshold;
 
-    /// <summary>Each action has its own cooldown, so a screenshot right after a clip still happens.</summary>
-    public static bool Ready(DateTime last, DateTime now) => now - last >= VoiceTrigger.Cooldown;
+    /// <summary>
+    /// Each action has its own cooldown, so a screenshot right after a clip still happens. Times are
+    /// <see cref="Environment.TickCount64"/> (null: never): a clock set back never holds the phrase for an hour.
+    /// </summary>
+    public static bool Ready(long? lastMs, long nowMs) => lastMs is not { } last || nowMs - last >= VoiceTrigger.Cooldown.TotalMilliseconds;
 }

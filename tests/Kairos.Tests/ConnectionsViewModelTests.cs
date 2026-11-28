@@ -27,6 +27,9 @@ public static class ConnectionsViewModelTests
 
         public IReadOnlyDictionary<SharePlatform, bool>? LastKnown() => Known;
         public void Remember(IReadOnlyDictionary<SharePlatform, bool> state) => Known = new Dictionary<SharePlatform, bool>(state);
+        /// <summary>Sites whose page asked to sign in again during a post.</summary>
+        public readonly HashSet<SharePlatform> Asked = [];
+        public bool AskedToSignInAgain(SharePlatform platform) => Asked.Contains(platform);
 
         public Task<bool> SignIn(SharePlatform platform)
         {
@@ -68,7 +71,7 @@ public static class ConnectionsViewModelTests
     public static void Each_site_shows_whether_it_is_connected_and_offers_the_matching_button()
     {
         var (vm, _) = Open();
-        Assert.Equal("X TikTok Instagram", string.Join(" ", vm.Accounts.Select(a => a.Name)), "the three sites");
+        Assert.Equal("X TikTok Instagram YouTube", string.Join(" ", vm.Accounts.Select(a => a.Name)), "the four sites");
         var x = Row(vm, SharePlatform.X);
         var tiktok = Row(vm, SharePlatform.TikTok);
         Assert.Equal(("Connected", "Sign out"), (x.StatusText, x.ActionText), "X");
@@ -154,6 +157,41 @@ public static class ConnectionsViewModelTests
         Assert.True(!x.ActionCommand.CanExecute(null), "nothing to do yet");
         host.PendingCheck.SetResult(new Dictionary<SharePlatform, bool>(host.State));
         Assert.True(x.IsConnected && !x.ShowSignIn, "known now");
+    }
+
+    [Test]
+    public static void A_site_that_asked_to_sign_in_again_says_so_and_offers_sign_in()
+    {
+        Text.Language = "en";
+        var host = new FakeAccounts();
+        host.Asked.UnionWith([SharePlatform.X, SharePlatform.TikTok]);
+        var vm = new ConnectionsViewModel(host);
+        _ = vm.Refresh();
+        var x = Row(vm, SharePlatform.X);
+        Assert.Equal(("Needs signing in again", true, false, "Sign in"), (x.StatusText, x.ShowSignIn, x.IsConnected, x.ActionText),
+            "X keeps its cookie, but its page asked to sign in");
+        Assert.Equal("Not connected", Row(vm, SharePlatform.TikTok).StatusText, "a site signed out stays signed out");
+        Assert.Equal("Connected", Row(vm, SharePlatform.Instagram).StatusText, "the others as they are");
+        x.ActionCommand.Execute(null);
+        Assert.True(host.Calls.Contains("in X") && !host.Calls.Contains("out X"), "the button signs in, never out: " + string.Join(", ", host.Calls));
+        host.Asked.Remove(SharePlatform.X); // signed in
+        _ = vm.Refresh();
+        Assert.Equal(("Connected", "Sign out"), (x.StatusText, x.ActionText), "signed in again");
+    }
+
+    [Test]
+    public static void Sign_out_of_all_also_removes_a_kept_sign_in_the_site_asked_to_renew()
+    {
+        Text.Language = "en";
+        var host = new FakeAccounts();
+        host.State[SharePlatform.Instagram] = false;
+        host.Asked.Add(SharePlatform.X); // X's only kept sign-in, and its page asked to sign in again
+        var vm = new ConnectionsViewModel(host);
+        _ = vm.Refresh();
+        Assert.True(vm.SignOutAllCommand.CanExecute(null), "a kept sign-in to remove");
+        vm.SignOutAllCommand.Execute(null);
+        Assert.True(host.Calls.Contains("out all") && !host.State[SharePlatform.X], string.Join(", ", host.Calls));
+        Assert.True(!vm.SignOutAllCommand.CanExecute(null), "nothing left to sign out of");
     }
 
     [Test]

@@ -11,6 +11,16 @@ public static class EditorStillTests
     static readonly string Clip = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Share", "clip-av1-2tracks.mp4");
 
     [Test]
+    public static void The_preview_follows_the_screen_and_the_clip()
+    {
+        Assert.Equal(1920, EditorPlayback.WidthFor(2560, 2560), "1440p screen, 1440p clip");
+        Assert.Equal(1280, EditorPlayback.WidthFor(2560, 1280), "a 720p clip is not enlarged");
+        Assert.Equal(1440, EditorPlayback.WidthFor(1920, 1920), "a 1080p screen");
+        Assert.Equal(1280, EditorPlayback.WidthFor(1366, 640), "never under the old width");
+        Assert.Equal(1920, EditorPlayback.WidthFor(3840, 0), "clip width unknown");
+    }
+
+    [Test]
     public static void The_still_is_read_off_the_windows_thread_and_shown_on_it() => OnSta(() =>
     {
         TestFfmpeg.Load();
@@ -67,25 +77,5 @@ public static class EditorStillTests
             Dispatcher.PushFrame(frame);
         }
         return ready();
-    }
-
-    static void OnSta(Action test)
-    {
-        string? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                test();
-            }
-            catch (Exception e)
-            {
-                error = e.ToString();
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        Assert.True(error == null, error ?? "");
     }
 }

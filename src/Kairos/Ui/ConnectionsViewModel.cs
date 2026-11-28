@@ -18,6 +18,8 @@ public interface IAccountsHost
     /// <summary>What the last check found (null before the first one): shown at once while the page checks again.</summary>
     IReadOnlyDictionary<SharePlatform, bool>? LastKnown();
     void Remember(IReadOnlyDictionary<SharePlatform, bool> state);
+    /// <summary>The site asked to sign in again during a post (this session) though its sign-in is still kept.</summary>
+    bool AskedToSignInAgain(SharePlatform platform) => false;
 }
 
 /// <summary>One site on the Connections page.</summary>
@@ -25,6 +27,7 @@ public sealed class AccountRow(SharePlatform platform, ICommand action) : INotif
 {
     bool? _connected;
     bool _busy;
+    bool _expired;
 
     public SharePlatform Platform { get; } = platform;
     public string Name => ShareViewModel.PlatformName(Platform);
@@ -44,12 +47,19 @@ public sealed class AccountRow(SharePlatform platform, ICommand action) : INotif
         set { _busy = value; Changed(); }
     }
 
-    public bool IsConnected => _connected == true;
-    /// <summary>Known to be signed out (while not known yet, neither sign in nor sign out is offered).</summary>
-    public bool ShowSignIn => _connected == false;
-    public string StatusText => _busy ? Text.Get("accounts.working")
+    /// <summary>Its sign-in is kept, but the site asked to sign in again during a post: it is offered again.</summary>
+    public bool Expired
+    {
+        get => _expired;
+        set { _expired = value; Changed(); }
+    }
+
+    public bool IsConnected => _connected == true && !_expired;
+    /// <summary>Known to be signed out, or asked to sign in again (while not known yet, neither sign in nor sign out is offered).</summary>
+    public bool ShowSignIn => _connected == false || _expired;
+    public string StatusText => _busy ? Text.Get("accounts.working") : _expired ? Text.Get("accounts.signInAgain")
         : _connected switch { true => Text.Get("accounts.connected"), false => Text.Get("accounts.notConnected"), null => Text.Get("accounts.checking") };
-    public string ActionText => Text.Get(_connected == true ? "accounts.signOut" : "accounts.signIn");
+    public string ActionText => Text.Get(IsConnected ? "accounts.signOut" : "accounts.signIn");
 
     public event PropertyChangedEventHandler? PropertyChanged;
     void Changed() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
@@ -65,11 +75,11 @@ public sealed class ConnectionsViewModel : INotifyPropertyChanged
     {
         _host = host;
         Accounts = SiteAccounts.Sites.Select(p => new AccountRow(p, new RelayCommand(_ => _ = Toggle(p), _ => CanAct(p)))).ToList();
-        SignOutAllCommand = new RelayCommand(_ => _ = SignOutAll(), _ => !_busy && Accounts.Any(a => a.IsConnected));
+        // A kept sign-in the site asked to renew is still one to remove.
+        SignOutAllCommand = new RelayCommand(_ => _ = SignOutAll(), _ => !_busy && Accounts.Any(a => a.Connected == true));
         // Checking takes about half a second (it starts Kairos's browser): meanwhile show what the last check found.
         if (_host.Available && _host.LastKnown() is { } known)
-            foreach (var row in Accounts)
-                row.Connected = known.TryGetValue(row.Platform, out bool on) && on;
+            Show(known);
     }
 
     public IReadOnlyList<AccountRow> Accounts { get; }
@@ -98,10 +108,19 @@ public sealed class ConnectionsViewModel : INotifyPropertyChanged
             Engine.ObsLog.Warn("accounts: " + e.Message);
             return; // the rows keep what they showed
         }
-        foreach (var row in Accounts)
-            row.Connected = state.TryGetValue(row.Platform, out bool on) && on;
+        Show(state);
         _host.Remember(state);
         Settled();
+    }
+
+    /// <summary>Each row as <paramref name="state"/> has it; a kept sign-in the site asked to renew is offered again.</summary>
+    void Show(IReadOnlyDictionary<SharePlatform, bool> state)
+    {
+        foreach (var row in Accounts)
+        {
+            row.Connected = state.TryGetValue(row.Platform, out bool on) && on;
+            row.Expired = on && _host.AskedToSignInAgain(row.Platform);
+        }
     }
 
     async Task Toggle(SharePlatform p)
@@ -129,7 +148,7 @@ public sealed class ConnectionsViewModel : INotifyPropertyChanged
     {
         _busy = true;
         foreach (var row in Accounts)
-            row.IsBusy = row.IsConnected;
+            row.IsBusy = row.Connected == true;
         Settled();
         try
         {

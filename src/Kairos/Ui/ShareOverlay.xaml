@@ -2,27 +2,33 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:l="clr-namespace:Kairos.Ui"
+             xmlns:edit="clr-namespace:Kairos.Ui.Edit"
              Focusable="False">
     <UserControl.Resources>
         <!-- Compact platform tile: same selection language as the choice cards, sized for four in a row. -->
         <Style x:Key="Tile" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" Background="{StaticResource Bg}" BorderBrush="{StaticResource Stroke}" BorderThickness="1.5"
-                                CornerRadius="10" Padding="6,12,6,10">
+                        <l:PressScale>
+                        <Border x:Name="Bd" Background="{DynamicResource FieldFill}" BorderBrush="Transparent" BorderThickness="1.5"
+                                CornerRadius="16" Padding="6,12,6,10">
                             <ContentPresenter HorizontalAlignment="Center"/>
                         </Border>
+                        </l:PressScale>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHover}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FieldFill}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentText}"/>
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
@@ -39,23 +45,23 @@
         </Style>
         <!-- Copy: a tile that acts at once (no choice to keep), same look as the platform tiles -->
         <Style x:Key="ActionTile" TargetType="Button">
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{StaticResource Bg}" BorderBrush="{StaticResource Stroke}" BorderThickness="1.5"
-                                CornerRadius="10" Padding="6,12,6,10">
+                        <Border x:Name="Bd" Background="{DynamicResource FieldFill}" BorderBrush="Transparent" BorderThickness="1.5"
+                                CornerRadius="16" Padding="6,12,6,10">
                             <ContentPresenter HorizontalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHover}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHover}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentText}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
@@ -76,15 +82,20 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
+                        <l:PressScale>
                         <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter/>
                         </Border>
+                        </l:PressScale>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHover}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverFill}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHover}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHover}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -100,7 +111,7 @@
             <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality"/>
         </Style>
         <Style x:Key="TileName" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="Margin" Value="0,8,0,0"/>
             <Setter Property="HorizontalAlignment" Value="Center"/>
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
@@ -108,19 +119,16 @@
         <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Label}">
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
             <Setter Property="Margin" Value="0,18,0,8"/>
         </Style>
     </UserControl.Resources>
 
-    <Grid x:Name="Scrim" Background="#C81A1514">
-        <Border x:Name="Panel" MaxWidth="940" Margin="24,52,24,24" VerticalAlignment="Center"
-                Background="{StaticResource Surface}" BorderBrush="{StaticResource StrokeStrong}" BorderThickness="1" CornerRadius="14"
+    <Grid x:Name="Scrim" Background="{DynamicResource ScrimShare}">
+        <Border x:Name="Panel" MaxWidth="1040" Margin="24,52,24,24" VerticalAlignment="Center"
+                Background="{DynamicResource FlyoutBackground}" CornerRadius="24"
                 WindowChrome.IsHitTestVisibleInChrome="True" KeyboardNavigation.TabNavigation="Cycle"
                 AutomationProperties.Name="{l:T share.title}">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="48" ShadowDepth="0" Opacity="0.55" Color="Black"/>
-            </Border.Effect>
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -132,9 +140,9 @@
                 <DockPanel Margin="24,16,14,0">
                     <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="9,8" Command="{Binding CloseCommand}"
                             ToolTip="{l:T share.close}" AutomationProperties.Name="{l:T share.close}" BorderBrush="Transparent">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8BB;" FontSize="11"/>
+                        <l:PhIcon Kind="x" Size="14"/>
                     </Button>
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE72D;" FontSize="17" Foreground="{DynamicResource Accent}" Margin="0,0,12,0"/>
+                    <l:PhIcon Kind="share-fat" Size="20" Foreground="{DynamicResource AccentText}" Margin="0,0,12,0"/>
                     <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </DockPanel>
 
@@ -151,12 +159,49 @@
                         <StackPanel VerticalAlignment="Top">
                             <l:AspectBox Ratio="{Binding PreviewAspect}">
                                 <!-- A click on the picture plays or pauses the cut; with 9:16 on, a drag moves the frame -->
-                                <Border x:Name="Preview" CornerRadius="10" Background="#231D1C" ClipToBounds="True" Cursor="Hand"
+                                <Border x:Name="Preview" CornerRadius="16" Background="{DynamicResource FieldFill}" ClipToBounds="True" Cursor="Hand"
                                         FlowDirection="LeftToRight" MouseLeftButtonDown="OnPreviewDown" MouseMove="OnPreviewMove" MouseLeftButtonUp="OnPreviewUp"
                                         ToolTip="{Binding PlayLabel}" AutomationProperties.Name="{Binding PlayLabel}">
                                     <Grid>
-                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE714;" FontSize="28" Foreground="{StaticResource StrokeStrong}" HorizontalAlignment="Center"/>
-                                        <Image Source="{Binding PreviewFrame}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        <l:PhIcon Kind="video" Size="32" Foreground="{DynamicResource StrokeStrong}" HorizontalAlignment="Center"/>
+                                        <Grid x:Name="PictureLayer">
+                                            <Image Source="{Binding PreviewFrame}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            <!-- Playing: the picture on the graphics card, over the still -->
+                                            <Image x:Name="CardPreview" IsHitTestVisible="False"/>
+                                        </Grid>
+                                        <!-- 9:16 over a blurred background: the picture whole in the middle of a tall frame, a blurred mirror of it
+                                             above and below (as SharePlanner.BackgroundGraph posts it), drawn by WPF from the picture itself -->
+                                        <Grid Visibility="{Binding ShowBlur, Converter={StaticResource Vis}}" IsHitTestVisible="False">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="{Binding BlurSide}"/>
+                                                <ColumnDefinition Width="{Binding CropWindow}"/>
+                                                <ColumnDefinition Width="{Binding BlurSide}"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Rectangle Fill="#B4000000"/>
+                                            <Grid Grid.Column="1" ClipToBounds="True" Background="Black">
+                                                <!-- a little larger than the frame: a blur fades at its edges -->
+                                                <Rectangle RenderTransformOrigin="0.5,0.5">
+                                                    <Rectangle.Fill>
+                                                        <VisualBrush Visual="{Binding ElementName=PictureLayer}" Stretch="UniformToFill"/>
+                                                    </Rectangle.Fill>
+                                                    <Rectangle.RenderTransform>
+                                                        <ScaleTransform ScaleX="-1.15" ScaleY="1.15"/>
+                                                    </Rectangle.RenderTransform>
+                                                    <Rectangle.Effect>
+                                                        <BlurEffect Radius="18" RenderingBias="Performance"/>
+                                                    </Rectangle.Effect>
+                                                </Rectangle>
+                                                <Rectangle>
+                                                    <Rectangle.Fill>
+                                                        <VisualBrush Visual="{Binding ElementName=PictureLayer}" Stretch="Uniform"/>
+                                                    </Rectangle.Fill>
+                                                </Rectangle>
+                                                <Border BorderBrush="{DynamicResource OnVideoAccent}" BorderThickness="2" CornerRadius="3">
+                                                    <TextBlock Text="9:16" FontSize="11" FontWeight="SemiBold" Foreground="White" Margin="6,4" VerticalAlignment="Top" HorizontalAlignment="Left"/>
+                                                </Border>
+                                            </Grid>
+                                            <Rectangle Grid.Column="2" Fill="#B4000000"/>
+                                        </Grid>
                                         <!-- 9:16 frame: drag it sideways on the picture -->
                                         <Grid Visibility="{Binding ShowCrop, Converter={StaticResource Vis}}">
                                             <Grid.ColumnDefinitions>
@@ -165,7 +210,7 @@
                                                 <ColumnDefinition Width="{Binding CropRight}"/>
                                             </Grid.ColumnDefinitions>
                                             <Rectangle Fill="#B4000000"/>
-                                            <Border x:Name="CropWindow" Grid.Column="1" BorderBrush="{DynamicResource Accent}" BorderThickness="2" CornerRadius="3"
+                                            <Border x:Name="CropWindow" Grid.Column="1" BorderBrush="{DynamicResource OnVideoAccent}" BorderThickness="2" CornerRadius="3"
                                                     Background="Transparent" Cursor="SizeWE" ToolTip="{l:T share.verticalTip}">
                                                 <TextBlock Text="9:16" FontSize="11" FontWeight="SemiBold" Foreground="White" Margin="6,4" VerticalAlignment="Top" HorizontalAlignment="Left"/>
                                             </Border>
@@ -177,7 +222,7 @@
                                             <Button x:Name="EditButton" Style="{StaticResource Ghost}" Command="{Binding EditCommand}" Padding="12,7" FontSize="13"
                                                     BorderBrush="Transparent" Foreground="White" AutomationProperties.Name="{l:T viewer.edit}">
                                                 <StackPanel Orientation="Horizontal" FlowDirection="{Binding FlowDirection, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE70F;" FontSize="12" Margin="0,0,7,0" VerticalAlignment="Center" Foreground="White"/>
+                                                    <l:PhIcon Kind="pencil-simple" Size="14" Margin="0,0,7,0" VerticalAlignment="Center" Foreground="White"/>
                                                     <TextBlock Text="{l:T viewer.edit}" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Button>
@@ -223,18 +268,18 @@
                                             <StackPanel Orientation="Horizontal">
                                                 <Button Style="{StaticResource EmojiButton}" Command="{Binding MuteCommand}" Padding="5" VerticalAlignment="Center"
                                                         AutomationProperties.Name="{l:T share.mute}">
-                                                    <TextBlock FontSize="16" Width="20" TextAlignment="Center" Foreground="White">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
-                                                                <Setter Property="Text" Value="&#xE767;"/>
+                                                    <l:PhIcon Width="20" Foreground="White">
+                                                        <l:PhIcon.Style>
+                                                            <Style TargetType="l:PhIcon">
+                                                                <Setter Property="Kind" Value="speaker-high"/>
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding IsMuted}" Value="True">
-                                                                        <Setter Property="Text" Value="&#xE74F;"/>
+                                                                        <Setter Property="Kind" Value="speaker-slash"/>
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
+                                                        </l:PhIcon.Style>
+                                                    </l:PhIcon>
                                                 </Button>
                                                 <Slider Width="90" Minimum="0" Maximum="1" Value="{Binding PreviewVolume}" SmallChange="0.05" LargeChange="0.2"
                                                         IsMoveToPointEnabled="True" VerticalAlignment="Center" Margin="2,0,0,0"
@@ -253,13 +298,13 @@
                             <!-- One line under the bar: where the cut starts and ends, and about how big it comes out -->
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0" FlowDirection="LeftToRight"
                                         Visibility="{Binding HasVideo, Converter={StaticResource Vis}}">
-                                <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="7" Padding="10,4">
-                                    <TextBlock Text="{Binding TrimRange}" FontSize="12.5" Foreground="{StaticResource TextSecondary}"
+                                <Border Background="{DynamicResource FieldFill}" CornerRadius="11" Padding="10,4">
+                                    <TextBlock Text="{Binding TrimRange}" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                                                Typography.NumeralAlignment="Tabular"/>
                                 </Border>
-                                <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="7" Padding="10,4"
+                                <Border Background="{DynamicResource FieldFill}" CornerRadius="11" Padding="10,4"
                                         Margin="8,0,0,0" Visibility="{Binding SizeEstimate, Converter={StaticResource Vis}}">
-                                    <TextBlock Text="{Binding SizeEstimate}" FontSize="12.5" Foreground="{StaticResource TextSecondary}"/>
+                                    <TextBlock Text="{Binding SizeEstimate}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                 </Border>
                             </StackPanel>
                         </StackPanel>
@@ -267,7 +312,7 @@
                         <!-- Choices -->
                         <StackPanel Grid.Column="2" IsEnabled="{Binding CanEdit}" Visibility="{Binding HasClip, Converter={StaticResource Vis}}">
                             <TextBlock Style="{StaticResource Field}" Text="{l:T share.where}" Margin="0,0,0,8"/>
-                            <UniformGrid Rows="1" Columns="4" Margin="0,0,-8,0">
+                            <UniformGrid Rows="1" Margin="0,0,-8,0">
                                 <RadioButton Style="{StaticResource Tile}" GroupName="platform" AutomationProperties.Name="X"
                                              IsChecked="{Binding Platform, Converter={StaticResource Eq}, ConverterParameter=X}">
                                     <StackPanel>
@@ -289,20 +334,89 @@
                                         <TextBlock Style="{StaticResource TileName}" Text="Instagram"/>
                                     </StackPanel>
                                 </RadioButton>
+                                <!-- YouTube: videos only (a 9:16 cut goes as a Short) -->
+                                <RadioButton Style="{StaticResource Tile}" GroupName="platform" AutomationProperties.Name="YouTube"
+                                             IsChecked="{Binding Platform, Converter={StaticResource Eq}, ConverterParameter=YouTube}"
+                                             Visibility="{Binding HasVideo, Converter={StaticResource Vis}}">
+                                    <StackPanel>
+                                        <Image Style="{StaticResource Badge}" Source="Assets/youtube.png"/>
+                                        <TextBlock Style="{StaticResource TileName}" Text="YouTube"/>
+                                    </StackPanel>
+                                </RadioButton>
+                            </UniformGrid>
+                            <!-- Everywhere: X, TikTok and Instagram with one caption, one press -->
+                            <RadioButton Style="{StaticResource Tile}" GroupName="platform" Margin="0,10,0,0" AutomationProperties.Name="{l:T share.all}"
+                                         IsChecked="{Binding Platform, Converter={StaticResource Eq}, ConverterParameter=All}">
+                                <StackPanel Orientation="Horizontal" Margin="0,-4">
+                                    <!-- The three marks overlapping, left to right in every language, each ringed in the tile's own fill -->
+                                    <Grid Width="78" Height="34" FlowDirection="LeftToRight" VerticalAlignment="Center">
+                                        <Ellipse Width="36" Height="36" Fill="{DynamicResource FieldFill}" HorizontalAlignment="Left" Margin="42,-1,0,-1"/>
+                                        <Image Source="Assets/instagram.png" Width="32" Height="32" HorizontalAlignment="Left" Margin="44,0,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        <Ellipse Width="36" Height="36" Fill="{DynamicResource FieldFill}" HorizontalAlignment="Left" Margin="20,-1,0,-1"/>
+                                        <Image Source="Assets/tiktok.png" Width="32" Height="32" HorizontalAlignment="Left" Margin="22,0,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        <Ellipse Width="36" Height="36" Fill="{DynamicResource FieldFill}" HorizontalAlignment="Left" Margin="-2,-1,0,-1"/>
+                                        <Image Source="Assets/x.png" Width="32" Height="32" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Grid>
+                                    <TextBlock Text="{l:T share.all}" FontSize="13" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- A link to paste in Discord: no account, uploaded by the hidden browser -->
+                            <RadioButton Style="{StaticResource Tile}" GroupName="platform" Margin="0,8,0,0" AutomationProperties.Name="{l:T share.link}"
+                                         IsChecked="{Binding Platform, Converter={StaticResource Eq}, ConverterParameter=Streamable}"
+                                         Visibility="{Binding CanLink, Converter={StaticResource Vis}}">
+                                <StackPanel Orientation="Horizontal" Margin="0,-4">
+                                    <Path Width="26" Height="26" Stretch="Uniform" Fill="#5865F2" Data="{x:Static edit:TrackLogos.DiscordShape}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{l:T share.link}" FontSize="13" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <TextBlock Text="{l:T share.link.note}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,6,0,0"
+                                       Visibility="{Binding ShowLinkNote, Converter={StaticResource Vis}}"/>
+                            <!-- The clip's live link, made before (here or from the phone's card): copy it again -->
+                            <DockPanel Margin="0,6,0,0" Visibility="{Binding LinkLine, Converter={StaticResource Vis}}">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="10,6" Command="{Binding CopyLinkCommand}" VerticalAlignment="Center"
+                                        ToolTip="{l:T share.copyLink}" AutomationProperties.Name="{l:T share.copyLink}">
+                                    <l:PhIcon Size="16">
+                                        <l:PhIcon.Style>
+                                            <Style TargetType="l:PhIcon">
+                                                <Setter Property="Kind" Value="copy"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding LinkCopied}" Value="True">
+                                                        <Setter Property="Kind" Value="check"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource Success}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </l:PhIcon.Style>
+                                    </l:PhIcon>
+                                </Button>
+                                <TextBlock Text="{Binding LinkLine}" Style="{StaticResource Caption}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            </DockPanel>
+
+                            <!-- To the phone: a code to scan on the same Wi-Fi (its own row, the same shape as the link's) -->
+                            <Button Style="{StaticResource ActionTile}" Margin="0,8,0,0" Command="{Binding SendToPhoneCommand}" AutomationProperties.Name="{l:T share.phone}">
+                                <StackPanel Orientation="Horizontal" Margin="0,-4">
+                                    <Grid Width="26" Height="26" VerticalAlignment="Center">
+                                        <l:PhIcon Kind="device-mobile" Size="24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <TextBlock Text="{l:T share.phone}" FontSize="13" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+
                                 <!-- Copy: pressed, a video's sizes show under it (Original or Discord's) and the one picked goes on the
                                      clipboard; a check shows for a moment, a ring while it converts (pressed again: stops) -->
-                                <Button x:Name="CopyTile" Style="{StaticResource ActionTile}" Command="{Binding CopyCommand}"
+                                <Button x:Name="CopyTile" Style="{StaticResource ActionTile}" Margin="0,8,0,0" Command="{Binding CopyCommand}"
                                         AutomationProperties.Name="{l:T share.copy}" ToolTip="{l:T share.copyTip}">
-                                    <StackPanel>
-                                        <Grid Width="38" Height="38" HorizontalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Margin="0,-4">
+                                        <Grid Width="26" Height="26" VerticalAlignment="Center">
                                             <!-- Round like the logos beside it -->
-                                            <Border CornerRadius="19">
+                                            <Border CornerRadius="13">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="{StaticResource StrokeStrong}"/>
+                                                        <Setter Property="Background" Value="{DynamicResource StrokeStrong}"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsCopied}" Value="True">
-                                                                <Setter Property="Background" Value="{StaticResource Success}"/>
+                                                                <Setter Property="Background" Value="{DynamicResource Success}"/>
                                                             </DataTrigger>
                                                             <DataTrigger Binding="{Binding IsCopyConverting}" Value="True">
                                                                 <Setter Property="Visibility" Value="Hidden"/>
@@ -310,32 +424,37 @@
                                                         </Style.Triggers>
                                                     </Style>
                                                 </Border.Style>
-                                                <TextBlock FontSize="16" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
-                                                            <Setter Property="Text" Value="&#xE8C8;"/>
+                                                <l:PhIcon HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <l:PhIcon.Style>
+                                                        <Style TargetType="l:PhIcon">
+                                                            <Setter Property="Kind" Value="copy"/>
+                                                            <Setter Property="Foreground" Value="{DynamicResource OnStrokeStrong}"/>
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsCopied}" Value="True">
-                                                                    <Setter Property="Text" Value="&#xE73E;"/>
+                                                                    <Setter Property="Kind" Value="check"/>
+                                                                    <Setter Property="Foreground" Value="White"/>
                                                                 </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
+                                                    </l:PhIcon.Style>
+                                                </l:PhIcon>
                                             </Border>
-                                            <l:ProgressRing Value="{Binding CopyProgress}" Thickness="3.5" Fill="{DynamicResource Accent}" Track="{StaticResource Stroke}"
+                                            <l:ProgressRing Value="{Binding CopyProgress}" Thickness="2.5" Fill="{DynamicResource AccentText}" Track="{DynamicResource Stroke}"
                                                             Visibility="{Binding IsCopyConverting, Converter={StaticResource Vis}}"/>
-                                            <TextBlock Text="{Binding CopyPercent}" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            <TextBlock Text="{Binding CopyPercent}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                        FlowDirection="LeftToRight" Visibility="{Binding IsCopyConverting, Converter={StaticResource Vis}}"/>
                                         </Grid>
                                         <TextBlock>
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource TileName}">
+                                                    <Setter Property="FontSize" Value="13"/>
+                                                    <Setter Property="Margin" Value="12,0,0,0"/>
+                                                    <Setter Property="VerticalAlignment" Value="Center"/>
                                                     <Setter Property="Text" Value="{l:T share.copy}"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsCopied}" Value="True">
                                                             <Setter Property="Text" Value="{l:T share.copied}"/>
-                                                            <Setter Property="Foreground" Value="{StaticResource Success}"/>
+                                                            <Setter Property="Foreground" Value="{DynamicResource Success}"/>
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsCopyConverting}" Value="True">
                                                             <Setter Property="Text" Value="{l:T share.cancel}"/>
@@ -346,31 +465,13 @@
                                         </TextBlock>
                                     </StackPanel>
                                 </Button>
-                            </UniformGrid>
                             <!-- The cut is longer than any picture fits in Copy's size: shorten it here -->
                             <DockPanel Margin="0,8,0,0" Visibility="{Binding CopyTooLong, Converter={StaticResource Vis}}">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="10,5" FontSize="12.5"
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="10,5" FontSize="12"
                                         Command="{Binding TrimToFitCommand}" Content="{l:T share.trimToFit}"/>
                                 <TextBlock Text="{Binding CopyTooLong}" Style="{StaticResource Caption}" TextWrapping="Wrap" VerticalAlignment="Center"
                                            Margin="0,0,10,0"/>
                             </DockPanel>
-
-                            <!-- Everywhere: X, TikTok and Instagram with one caption, one press -->
-                            <RadioButton Style="{StaticResource Tile}" GroupName="platform" Margin="0,8,0,0" AutomationProperties.Name="{l:T share.all}"
-                                         IsChecked="{Binding Platform, Converter={StaticResource Eq}, ConverterParameter=All}">
-                                <StackPanel Orientation="Horizontal" Margin="0,-4">
-                                    <!-- The three marks overlapping, left to right in every language -->
-                                    <Grid Width="78" Height="34" FlowDirection="LeftToRight" VerticalAlignment="Center">
-                                        <Ellipse Width="36" Height="36" Fill="{StaticResource Bg}" HorizontalAlignment="Left" Margin="42,-1,0,-1"/>
-                                        <Image Source="Assets/instagram.png" Width="32" Height="32" HorizontalAlignment="Left" Margin="44,0,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                        <Ellipse Width="36" Height="36" Fill="{StaticResource Bg}" HorizontalAlignment="Left" Margin="20,-1,0,-1"/>
-                                        <Image Source="Assets/tiktok.png" Width="32" Height="32" HorizontalAlignment="Left" Margin="22,0,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                        <Ellipse Width="36" Height="36" Fill="{StaticResource Bg}" HorizontalAlignment="Left" Margin="-2,-1,0,-1"/>
-                                        <Image Source="Assets/x.png" Width="32" Height="32" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                    </Grid>
-                                    <TextBlock Text="{l:T share.all}" FontSize="13.5" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                                </StackPanel>
-                            </RadioButton>
 
                             <!-- Vertical 9:16, for every platform (off until turned on) -->
                             <DockPanel Margin="0,18,0,0" ToolTip="{l:T share.verticalTip}" Visibility="{Binding ShowVertical, Converter={StaticResource Vis}}">
@@ -378,6 +479,20 @@
                                           AutomationProperties.Name="{l:T share.vertical}"/>
                                 <TextBlock Style="{StaticResource Label}" Text="{l:T share.vertical}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             </DockPanel>
+                            <UniformGrid Rows="1" Margin="0,8,-8,0" Visibility="{Binding ShowVerticalKinds, Converter={StaticResource Vis}}">
+                                <RadioButton Style="{StaticResource Tile}" GroupName="verticalKind" IsChecked="{Binding VerticalCrop}" AutomationProperties.Name="{l:T share.vertical.crop}" Padding="0,6">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <l:PhIcon Kind="crop" Size="16" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock Text="{l:T share.vertical.crop}" FontSize="12" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton Style="{StaticResource Tile}" GroupName="verticalKind" IsChecked="{Binding VerticalBackground}" AutomationProperties.Name="{l:T share.vertical.blur}" Padding="0,6">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <l:PhIcon Kind="drop-half" Size="16" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock Text="{l:T share.vertical.blur}" FontSize="12" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </RadioButton>
+                            </UniformGrid>
 
                             <StackPanel Visibility="{Binding ShowCaption, Converter={StaticResource Vis}}">
                                 <TextBlock Style="{StaticResource Field}" Text="{l:T share.caption}"/>
@@ -390,14 +505,14 @@
                                     <Border CornerRadius="8" BorderThickness="1">
                                         <Border.Style>
                                             <Style TargetType="Border">
-                                                <Setter Property="Background" Value="{StaticResource FieldFill}"/>
-                                                <Setter Property="BorderBrush" Value="{StaticResource Stroke}"/>
+                                                <Setter Property="Background" Value="{DynamicResource FieldFill}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Stroke}"/>
                                                 <Style.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{StaticResource StrokeStrong}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource StrokeStrong}"/>
                                                     </Trigger>
                                                     <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentText}"/>
                                                     </Trigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -407,8 +522,8 @@
                                             <Button x:Name="EmojiButton" DockPanel.Dock="Right" Style="{StaticResource EmojiButton}" Padding="3" Margin="0,2,4,2" VerticalAlignment="Center"
                                                     Click="OnEmojiOpen" ToolTip="{l:T share.emoji}" AutomationProperties.Name="{l:T share.emoji}">
                                                 <!-- A plain smiley like the other icons; the colour ones are inside -->
-                                                <TextBlock Style="{StaticResource Icon}" Text="&#xE76E;" FontSize="17" Width="20" TextAlignment="Center"
-                                                           Foreground="{StaticResource TextSecondary}"/>
+                                                <l:PhIcon Kind="smiley" Size="20" Width="20"
+                                                          Foreground="{DynamicResource TextSecondary}"/>
                                             </Button>
                                             <TextBox x:Name="CaptionBox" Text="{Binding Caption, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" MaxHeight="76" FlowDirection="{Binding CaptionFlow}"
                                                      Padding="11,6,4,6" MinHeight="0" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Center"
@@ -433,7 +548,7 @@
                                     </Border>
                                     <Popup x:Name="EmojiPopup" PlacementTarget="{Binding ElementName=EmojiButton}" Placement="Bottom"
                                            StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Closed="OnEmojiClosed">
-                                        <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource StrokeStrong}" BorderThickness="1" CornerRadius="12"
+                                        <Border Background="{DynamicResource FlyoutRaised}" CornerRadius="16"
                                                 Padding="8" Margin="0,6,12,12">
                                             <Border.Effect>
                                                 <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.5" Color="Black"/>
@@ -462,14 +577,14 @@
                                                                                 <Image Source="{Binding Icon.Source}" Width="22" Height="22" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                                             </Border>
                                                                             <Rectangle x:Name="Bar" Height="2.5" RadiusX="1.2" RadiusY="1.2" VerticalAlignment="Bottom" Margin="10,0,10,-3"
-                                                                                       Fill="{DynamicResource Accent}" Visibility="Hidden"/>
+                                                                                       Fill="{DynamicResource AccentText}" Visibility="Hidden"/>
                                                                         </Grid>
                                                                         <ControlTemplate.Triggers>
                                                                             <Trigger Property="IsMouseOver" Value="True">
-                                                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHover}"/>
+                                                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHover}"/>
                                                                             </Trigger>
                                                                             <Trigger Property="IsSelected" Value="True">
-                                                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHover}"/>
+                                                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHover}"/>
                                                                                 <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
                                                                             </Trigger>
                                                                         </ControlTemplate.Triggers>
@@ -479,7 +594,7 @@
                                                         </Style>
                                                     </ListBox.ItemContainerStyle>
                                                 </ListBox>
-                                                <Border Height="1" Background="{StaticResource Stroke}" Margin="2,0,2,6"/>
+                                                <Border Height="1" Background="{DynamicResource Stroke}" Margin="2,0,2,6"/>
                                                 <ScrollViewer MaxHeight="184" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                                                     <ItemsControl ItemsSource="{Binding SelectedItem.Emoji, ElementName=EmojiTabs}" Focusable="False">
                                                         <ItemsControl.ItemsPanel>
@@ -503,13 +618,13 @@
                                     <Button Grid.Column="1" Style="{StaticResource Ghost}" Command="{Binding CopyCaptionCommand}" Margin="8,0,0,0" Padding="12,8"
                                             VerticalAlignment="Top" ToolTip="{l:T share.copyCaption}" AutomationProperties.Name="{l:T share.copyCaption}">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;" FontSize="13"/>
+                                            <l:PhIcon Kind="copy" Size="16"/>
                                         </StackPanel>
                                     </Button>
                                 </Grid>
                                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding CopiedVisible, Converter={StaticResource Vis}}">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="11" Foreground="{StaticResource Success}" Margin="0,0,6,0"/>
-                                    <TextBlock Style="{StaticResource Caption}" Text="{l:T share.copied}" Foreground="{StaticResource Success}" Margin="0"/>
+                                    <l:PhIcon Kind="check" Size="14" Foreground="{DynamicResource Success}" Margin="0,0,6,0"/>
+                                    <TextBlock Style="{StaticResource Caption}" Text="{l:T share.copied}" Foreground="{DynamicResource Success}" Margin="0"/>
                                 </StackPanel>
                             </StackPanel>
                         </StackPanel>
@@ -517,13 +632,12 @@
                 </ScrollViewer>
 
                 <!-- Footer: plan and action / progress / result / error -->
-                <Border Grid.Row="2" Background="{StaticResource NavBg}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,1,0,0"
-                        CornerRadius="0,0,14,14" Padding="24,14">
+                <Border Grid.Row="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="24,12">
                     <Grid>
                         <DockPanel Visibility="{Binding IsChoosing, Converter={StaticResource Vis}}">
                             <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Command="{Binding PrepareCommand}" MinWidth="150">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE72D;" FontSize="13" Margin="0,0,8,0"/>
+                                    <l:PhIcon Kind="share-fat" Size="16" Margin="0,0,8,0"/>
                                     <TextBlock Text="{Binding PrepareLabel}"/>
                                 </StackPanel>
                             </Button>
@@ -542,7 +656,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="10"
+                                        <Border Background="{DynamicResource FieldFill}" CornerRadius="14"
                                                 Padding="10,8" Margin="0,0,8,0" ToolTip="{Binding Detail}">
                                             <DockPanel>
                                                 <Image DockPanel.Dock="Left" Source="{Binding Logo}" Width="28" Height="28" FlowDirection="LeftToRight"
@@ -552,30 +666,31 @@
                                                         Visibility="{Binding CanOpen, Converter={StaticResource Vis}}"/>
                                                 <StackPanel Margin="10,0,6,0" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"/>
-                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                    <!-- A dock, not a row: a long status is cut with "…" at the row's width -->
+                                                    <DockPanel Margin="0,2,0,0">
                                                         <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,6,0">
                                                             <Ellipse.Style>
                                                                 <Style TargetType="Ellipse">
-                                                                    <Setter Property="Fill" Value="{StaticResource StrokeStrong}"/>
+                                                                    <Setter Property="Fill" Value="{DynamicResource StrokeStrong}"/>
                                                                     <Style.Triggers>
                                                                         <DataTrigger Binding="{Binding IsBusy}" Value="True">
-                                                                            <Setter Property="Fill" Value="{DynamicResource Accent}"/>
+                                                                            <Setter Property="Fill" Value="{DynamicResource AccentText}"/>
                                                                         </DataTrigger>
                                                                         <DataTrigger Binding="{Binding IsPosted}" Value="True">
-                                                                            <Setter Property="Fill" Value="{StaticResource Success}"/>
+                                                                            <Setter Property="Fill" Value="{DynamicResource Success}"/>
                                                                         </DataTrigger>
                                                                         <DataTrigger Binding="{Binding NeedsUser}" Value="True">
-                                                                            <Setter Property="Fill" Value="{StaticResource Warning}"/>
+                                                                            <Setter Property="Fill" Value="{DynamicResource Warning}"/>
                                                                         </DataTrigger>
                                                                         <DataTrigger Binding="{Binding IsFailed}" Value="True">
-                                                                            <Setter Property="Fill" Value="{StaticResource Warning}"/>
+                                                                            <Setter Property="Fill" Value="{DynamicResource Warning}"/>
                                                                         </DataTrigger>
                                                                     </Style.Triggers>
                                                                 </Style>
                                                             </Ellipse.Style>
                                                         </Ellipse>
                                                         <TextBlock Style="{StaticResource Caption}" Text="{Binding StatusText}" Margin="0" TextTrimming="CharacterEllipsis"/>
-                                                    </StackPanel>
+                                                    </DockPanel>
                                                 </StackPanel>
                                             </DockPanel>
                                         </Border>
@@ -587,18 +702,19 @@
                         <DockPanel Visibility="{Binding IsSingleWorking, Converter={StaticResource Vis}}">
                             <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{l:T share.cancel}" Command="{Binding CancelCommand}" Margin="16,0,0,0"/>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="{Binding ProgressText}" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,8"/>
-                                <ProgressBar Height="6" Minimum="0" Maximum="100" Value="{Binding ProgressPercent, Mode=OneWay}" Foreground="{DynamicResource Accent}"
-                                             Background="{StaticResource Bg}" BorderThickness="0"/>
+                                <TextBlock Text="{Binding ProgressText}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8"/>
+                                <ProgressBar Height="6" Minimum="0" Maximum="100" Value="{Binding ProgressPercent, Mode=OneWay}" Foreground="{DynamicResource AccentText}"
+                                             Background="{DynamicResource BoxFill}" BorderThickness="0"/>
                             </StackPanel>
                         </DockPanel>
 
-                        <!-- Kairos is posting through the site's page, off screen -->
+                        <!-- Kairos is posting through the site's page, off screen; its window one click away -->
                         <DockPanel Visibility="{Binding IsSinglePublishing, Converter={StaticResource Vis}}">
                             <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{l:T share.cancel}" Command="{Binding CancelCommand}" Margin="16,0,0,0"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{l:T share.showWindow}" Command="{Binding ShowSiteCommand}" Margin="16,0,0,0"/>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="{Binding PublishText}" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap"/>
-                                <ProgressBar Height="6" IsIndeterminate="True" Foreground="{DynamicResource Accent}" Background="{StaticResource Bg}" BorderThickness="0"/>
+                                <TextBlock Text="{Binding PublishText}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                                <ProgressBar Height="6" IsIndeterminate="True" Foreground="{DynamicResource AccentText}" Background="{DynamicResource BoxFill}" BorderThickness="0"/>
                             </StackPanel>
                         </DockPanel>
 
@@ -608,8 +724,8 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <Border Width="30" Height="30" CornerRadius="15" Background="{StaticResource SuccessSoft}" VerticalAlignment="Top" Margin="0,2,12,0">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="13" Foreground="{StaticResource Success}" HorizontalAlignment="Center"/>
+                            <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource SuccessSoft}" VerticalAlignment="Top" Margin="0,2,12,0">
+                                <l:PhIcon Kind="check" Size="16" Foreground="{DynamicResource Success}" HorizontalAlignment="Center"/>
                             </Border>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
                                 <TextBlock Text="{Binding ResultTitle}" FontWeight="SemiBold"/>
@@ -618,16 +734,15 @@
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Style="{StaticResource Ghost}" Command="{Binding ShowFileCommand}" Padding="11,9" Margin="0,0,8,0"
                                         ToolTip="{l:T share.showFile}" AutomationProperties.Name="{l:T share.showFile}">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE838;" FontSize="13"/>
+                                    <l:PhIcon Kind="folder-open" Size="16"/>
                                 </Button>
                                 <Button Style="{StaticResource Ghost}" Command="{Binding CopyFileCommand}" Padding="11,9" Margin="0,0,8,0"
                                         ToolTip="{l:T share.copyFile}" AutomationProperties.Name="{l:T share.copyFile}">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;" FontSize="13"/>
+                                    <l:PhIcon Kind="copy" Size="16"/>
                                 </Button>
-                                <Button Style="{StaticResource Primary}" Command="{Binding OpenAgainCommand}" Margin="0"
-                                        Visibility="{Binding ShowOpenAgain, Converter={StaticResource Vis}}">
+                                <Button Style="{StaticResource Primary}" Command="{Binding OpenAgainCommand}" Margin="0">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;" FontSize="13" Margin="0,0,8,0"/>
+                                        <l:PhIcon Kind="arrow-square-out" Size="16" Margin="0,0,8,0"/>
                                         <TextBlock Text="{Binding OpenAgainLabel}"/>
                                     </StackPanel>
                                 </Button>
@@ -640,18 +755,26 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <Border Width="30" Height="30" CornerRadius="15" Background="{StaticResource WarningSoft}" VerticalAlignment="Top" Margin="0,2,12,0">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" FontSize="13" Foreground="{StaticResource Warning}" HorizontalAlignment="Center"/>
+                            <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource WarningSoft}" VerticalAlignment="Top" Margin="0,2,12,0">
+                                <l:PhIcon Kind="warning" Size="16" Foreground="{DynamicResource Warning}" HorizontalAlignment="Center"/>
                             </Border>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                <TextBlock Text="{l:T share.failed}" FontWeight="SemiBold"/>
-                                <TextBlock Style="{StaticResource Caption}" Text="{Binding ErrorDetail}" FlowDirection="LeftToRight" HorizontalAlignment="Left"/>
+                                <TextBlock Text="{Binding FailedTitle}" FontWeight="SemiBold"/>
+                                <TextBlock Style="{StaticResource Caption}" Text="{Binding ErrorDetail}" TextWrapping="Wrap"/>
                             </StackPanel>
                             <Button Grid.Column="2" Style="{StaticResource Ghost}" Content="{Binding RetryLabel}" Command="{Binding RetryCommand}" VerticalAlignment="Center"/>
                         </Grid>
+
+                        <!-- A clip kept online only: Windows downloads it before it can be read (the header's close still works) -->
+                        <StackPanel VerticalAlignment="Center" Visibility="{Binding IsOpening, Converter={StaticResource Vis}}">
+                            <TextBlock Text="{l:T share.opening.cloud}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8"/>
+                            <ProgressBar Height="6" IsIndeterminate="True" Foreground="{DynamicResource AccentText}" Background="{DynamicResource BoxFill}" BorderThickness="0"/>
+                        </StackPanel>
                     </Grid>
                 </Border>
             </Grid>
         </Border>
+        <!-- To the phone: a code to scan, then what the phone did; the small server lives only while this shows -->
+        <l:PhoneCard/>
     </Grid>
 </UserControl>

@@ -4,6 +4,16 @@ namespace Kairos.App;
 
 public static class ShellPaths
 {
+    static readonly Guid DownloadsFolder = new("374DE290-123F-4565-9164-39C4925E467B");
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int SHGetKnownFolderPath(in Guid id, uint flags, IntPtr token, out string path);
+
+    /// <summary>The Downloads folder where this user keeps it (it can be moved to another drive).</summary>
+    public static string Downloads => SHGetKnownFolderPath(DownloadsFolder, 0, IntPtr.Zero, out string path) == 0
+        ? path
+        : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+
     /// <summary>Explorer from the Windows folder, never an explorer.exe found earlier on the search path (e.g. next to Kairos.exe).</summary>
     public static string Explorer => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
 

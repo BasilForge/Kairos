@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window's font (UiFonts): every letter one step larger than its size says (x1.077, UiFonts.TextScale: 13 shows
+     as 14, the owner's pick 2026-11-11), Arabic letters in IBM Plex Sans Arabic a tenth larger again (1.1 x 1.077), the
+     rest in Inter, then Windows' own. Lines and baseline are Inter's at that scale (ascender 0.969, height 1.210 per
+     em, x1.077). Targets are relative to this folder; a pack URI cannot be one (its commas split a family list).
+     KairosUiArabic.CompositeFont has the same maps: change both (and UiFonts' scales with the Scales). -->
+<FontFamily xmlns="http://schemas.microsoft.com/winfx/2006/xaml/composite-font"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            xmlns:System="clr-namespace:System;assembly=mscorlib"
+            Baseline="1.043" LineSpacing="1.303">
+    <FontFamily.FamilyNames>
+        <System:String x:Key="en-US">Kairos UI</System:String>
+    </FontFamily.FamilyNames>
+    <FontFamily.FamilyMaps>
+        <FontFamilyMap Unicode="0600-06FF,0750-077F,08A0-08FF,FB50-FDFF,FE70-FEFF" Target="./#IBM Plex Sans Arabic" Scale="1.185"/>
+        <FontFamilyMap Unicode="0000-10FFFF" Target="./#Inter" Scale="1.077"/>
+        <FontFamilyMap Unicode="0000-10FFFF" Target="Segoe UI Variable Text, Segoe UI"/>
+    </FontFamily.FamilyMaps>
+</FontFamily>

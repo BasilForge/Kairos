@@ -5,8 +5,11 @@ namespace Kairos.App;
 
 public readonly record struct ScreenRect(int Left, int Top, int Right, int Bottom);
 
-/// <summary>An app in front that fills its screen: its window ("title:class:exe"), process, exe name and screen device.</summary>
-public sealed record FullscreenApp(string Window, uint Pid, string Exe, string Monitor);
+/// <summary>
+/// An app in front that fills its screen: its window ("title:class:exe"), process, exe name and screen device, and its
+/// program file (null when it cannot be read: a game its anti-cheat guards).
+/// </summary>
+public sealed record FullscreenApp(string Window, uint Pid, string Exe, string Monitor, string? Path = null, string? Class = null);
 
 /// <summary>
 /// Reports whether a game is in the foreground ("Only record while gaming"), with a grace period on exit: an app that
@@ -37,15 +40,13 @@ public sealed class GameWatcher : IDisposable
         window.Left <= monitor.Left && window.Top <= monitor.Top &&
         window.Right >= monitor.Right && window.Bottom >= monitor.Bottom;
 
-    static readonly string SelfName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "Kairos");
-
     /// <summary>
-    /// A full-screen app that counts as a game (<paramref name="exe"/> without ".exe"): not a browser, a player or Windows'
-    /// own (<see cref="Engine.GameOverlay.MayHook"/>, the list Games mode uses), and not Kairos.
+    /// The app in front counts as playing (<paramref name="exe"/> without ".exe", <paramref name="path"/> its program file or
+    /// null): in full screen anything but a known non-game (a browser, a player, Windows' own, an app on a browser engine,
+    /// Kairos: <see cref="Engine.GameDetect"/>), in a window a sure game only (a game library's, a known one).
     /// </summary>
-    public static bool IsGame(string exe) =>
-        Engine.GameOverlay.MayHook(exe) && !exe.Equals(SelfName, StringComparison.OrdinalIgnoreCase)
-        && !exe.Equals("Kairos", StringComparison.OrdinalIgnoreCase);
+    public static bool IsGame(string exe, string? path = null, bool fullscreen = true, string? windowClass = null) =>
+        Engine.GameDetect.Kind(exe, path, windowClass) is var kind && (fullscreen ? kind != Engine.AppKind.NotGame : kind == Engine.AppKind.Game);
 
     string? _game;
 
@@ -72,14 +73,19 @@ public sealed class GameWatcher : IDisposable
         }
     }
 
-    /// <summary>The game in front now (its exe without ".exe"), or null: see <see cref="IsGame"/>.</summary>
-    static string? ForegroundGameExe() => FrontApp().Fullscreen is { } app && IsGame(app.Exe) ? app.Exe : null;
+    /// <summary>The game in front now (its exe without ".exe"), windowed too, or null: see <see cref="IsGame"/>.</summary>
+    static string? ForegroundGameExe() =>
+        FrontApp() is { Exe: { } exe } front && IsGame(exe, front.Path, front.Fullscreen != null, front.Class) ? exe : null;
 
     /// <summary>A game is in front now (no grace): for what must never happen over one, such as an update's restart.</summary>
     internal static bool ForegroundIsGame() => ForegroundGameExe() != null;
 
+    /// <summary>A game is in front on <paramref name="window"/>'s screen: that window is covered (one on another screen is not).</summary>
+    internal static bool GameCovers(IntPtr window) =>
+        MonitorFromWindow(GetForegroundWindow(), 2 /* MONITOR_DEFAULTTONEAREST */) == MonitorFromWindow(window, 2) && ForegroundIsGame();
+
     /// <summary>The window in front: its process, whether it fills its screen, its class and its screen's device.</summary>
-    static (IntPtr Hwnd, uint Pid, bool Fullscreen, string Class, string Device) Front()
+    internal static (IntPtr Hwnd, uint Pid, bool Fullscreen, string Class, string Device) Front()
     {
         IntPtr hwnd = GetForegroundWindow();
         if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out RECT r))
@@ -96,40 +102,43 @@ public sealed class GameWatcher : IDisposable
             new ScreenRect(info.rcMonitor.Left, info.rcMonitor.Top, info.rcMonitor.Right, info.rcMonitor.Bottom), name, framedMaximized), name, info.szDevice);
     }
 
-    /// <summary>The last full-screen window's process path: the same game is not opened again every second.</summary>
-    static (IntPtr Hwnd, uint Pid, string Path) _lastFront;
-
-    /// <summary>The app in front when it fills its screen: its window as libobs names it, its process and exe name, and
-    /// its screen's device ("\\.\DISPLAY1"); null otherwise. The engine's scene timer only.</summary>
-    internal static FullscreenApp? FullscreenForeground() => FrontApp().Fullscreen;
+    /// <summary>The last window in front's program file and exe name: the same game is not opened again every second.</summary>
+    static (IntPtr Hwnd, uint Pid, string? Path, string? Name) _lastFront;
 
     /// <summary>
     /// The app in front, read once (the scene timer's, once a second): its exe name without ".exe" (null for Kairos or
-    /// when unknown) and, when it fills its screen, its <see cref="FullscreenApp"/>.
+    /// when unknown), its program file (null when it cannot be read), its window's class and, when it fills its screen,
+    /// its <see cref="FullscreenApp"/>.
     /// </summary>
-    internal static (FullscreenApp? Fullscreen, string? Exe) FrontApp()
+    internal static (FullscreenApp? Fullscreen, string? Exe, string? Path, string? Class) FrontApp()
     {
         var front = Front();
         if (front.Hwnd == IntPtr.Zero || front.Pid == Environment.ProcessId)
-            return (null, null);
-        string? path = _lastFront.Hwnd == front.Hwnd && _lastFront.Pid == front.Pid ? _lastFront.Path : ForegroundApp.ImagePath((int)front.Pid);
-        if (path == null)
-            return (null, null);
-        _lastFront = (front.Hwnd, front.Pid, path);
-        string exe = Path.GetFileName(path), name = Path.GetFileNameWithoutExtension(exe);
+            return default;
+        if (_lastFront.Hwnd != front.Hwnd || _lastFront.Pid != front.Pid)
+        {
+            string? read = ForegroundApp.ImagePath((int)front.Pid);
+            // A game its anti-cheat guards cannot be opened: named from a snapshot, which needs no rights on it.
+            _lastFront = (front.Hwnd, front.Pid, read, read != null ? Path.GetFileNameWithoutExtension(read) : ProcessList.NameOf(front.Pid));
+        }
+        var (_, _, path, name) = _lastFront;
+        if (name == null)
+            return default;
         if (!front.Fullscreen)
-            return (null, name);
+            return (null, name, path, front.Class);
         var title = new StringBuilder(512);
         GetWindowText(front.Hwnd, title, title.Capacity);
-        return (new FullscreenApp(WindowTarget.Encode(title.ToString(), front.Class, exe), front.Pid, name, front.Device), name);
+        string exe = path != null ? Path.GetFileName(path) : name + ".exe";
+        return (new FullscreenApp(WindowTarget.Encode(title.ToString(), front.Class, exe), front.Pid, name, front.Device, path, front.Class), name, path, front.Class);
     }
 
-    /// <summary>The app in front: whether it fills its screen (a game, usually), and its process.</summary>
-    internal static (bool Fullscreen, uint Pid) Foreground()
-    {
-        var front = Front();
-        return (front.Fullscreen, front.Pid);
-    }
+    /// <summary>
+    /// The process of a sure game in front in a window (<paramref name="front"/>: what <see cref="FrontApp"/> just gave), or 0:
+    /// "game sound only" follows it (<see cref="Engine.Audio.GameSound.Follow"/>).
+    /// </summary>
+    internal static uint WindowedGame((FullscreenApp? Fullscreen, string? Exe, string? Path, string? Class) front) =>
+        front.Fullscreen == null && front.Exe != null && Engine.GameDetect.Kind(front.Exe, front.Path, front.Class) == Engine.AppKind.Game
+            ? _lastFront.Pid : 0;
 
     public void Dispose() => _timer.Dispose();
 

@@ -83,7 +83,77 @@ public static class WindowTarget
         return pids;
     }
 
+    /// <summary>
+    /// The Apps page's list: <paramref name="obsWindows"/> (OBS's window capture list, which leaves minimized windows out)
+    /// and the minimized app windows too, since the app in front is recorded whenever it comes back. Each is named by its
+    /// app ("Discord"), not by its title (a channel or a page that keeps changing).
+    /// </summary>
+    public static List<NameValue> AppWindows(IEnumerable<(string Name, string Value)> obsWindows)
+    {
+        var values = obsWindows.Select(w => w.Value).ToList();
+        var exes = new Dictionary<uint, string>();
+        ProcessList.Any((pid, name) =>
+        {
+            exes[pid] = name;
+            return false;
+        });
+        EnumWindows((hwnd, _) =>
+        {
+            int length = GetWindowTextLength(hwnd);
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (length > 0 && IsIconic(hwnd)
+                && Counts(IsWindowVisible(hwnd), (long)GetWindowLongPtr(hwnd, StyleIndex), (long)GetWindowLongPtr(hwnd, ExStyleIndex))
+                && (DwmGetWindowAttribute(hwnd, DwmCloaked, out int cloaked, sizeof(int)) != 0 || cloaked == 0)
+                && exes.TryGetValue(pid, out string? exe) && pid != Environment.ProcessId
+                && !exe.Equals("explorer", StringComparison.OrdinalIgnoreCase) && !exe.Equals(ProcessList.SelfName, StringComparison.OrdinalIgnoreCase))
+            {
+                var title = new System.Text.StringBuilder(length + 1);
+                GetWindowText(hwnd, title, title.Capacity);
+                var className = new System.Text.StringBuilder(256);
+                GetClassName(hwnd, className, className.Capacity);
+                values.Add(Encode(title.ToString(), className.ToString(), exe + ".exe"));
+            }
+            return true;
+        }, IntPtr.Zero);
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        return [.. values.Select(v =>
+        {
+            string key = AppKey(v);
+            if (!names.TryGetValue(key, out string? name))
+                names[key] = name = AppName(key);
+            return new NameValue(name, v);
+        })];
+    }
+
+    /// <summary>An app's own name from its exe's description ("Brave Browser"), else the exe's name.</summary>
+    public static string AppName(string exe)
+    {
+        // shortcut: Steam's window belongs to its web helper ("Steam Client WebHelper"); add others here if one reads as badly.
+        if (exe.Equals("steamwebhelper", StringComparison.OrdinalIgnoreCase))
+            return "Steam";
+        var running = System.Diagnostics.Process.GetProcessesByName(exe);
+        try
+        {
+            foreach (var p in running)
+                try
+                {
+                    if (p.MainModule?.FileVersionInfo.FileDescription?.Trim() is { Length: > 0 } description)
+                        return description;
+                }
+                catch (Exception) { } // an elevated or protected app: its exe's name instead
+        }
+        finally
+        {
+            foreach (var p in running)
+                p.Dispose();
+        }
+        return exe;
+    }
+
     const int DwmCloaked = 14;
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int max);
     [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr hwnd);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 

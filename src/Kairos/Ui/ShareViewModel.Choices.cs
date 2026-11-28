@@ -5,7 +5,7 @@ namespace Kairos.Ui;
 
 public sealed partial class ShareViewModel
 {
-    /// <summary>A 9:16 cut for the chosen platform (each platform, and everywhere, remembers its own; off at first).</summary>
+    /// <summary>A 9:16 cut for the chosen platform (each platform, and everywhere, remembers its own; on for TikTok and Instagram on a new install).</summary>
     public bool Vertical
     {
         get => _platform is { } p && _verticalFor.Contains(p);
@@ -17,12 +17,15 @@ public sealed partial class ShareViewModel
                 _verticalFor.Add(p);
             else
                 _verticalFor.Remove(p);
+            FitTrimToPlatform(); // YouTube: a 9:16 cut is a Short, up to 3 minutes
             Edited();
         }
     }
 
     /// <summary>No platform yet: no limits (the whole clip can be looked at and trimmed).</summary>
-    ShareSpec CurrentSpec => _platform is { } p ? SharePlanner.Spec(p, _xPremium == true) : SharePlanner.Spec(SharePlatform.Copy);
+    ShareSpec CurrentSpec => _platform is not { } p ? SharePlanner.Spec(SharePlatform.Copy)
+        : p == SharePlatform.YouTube && Vertical ? SharePlanner.Spec(p) with { MaxSeconds = SharePlanner.ShortsSeconds } // a Short
+        : SharePlanner.Spec(p, _xPremium == true);
 
     /// <summary>The picture size: the clip's own (a copy enlarged when asked), or less when the platform needs it.</summary>
     SizeStep CurrentSize
@@ -65,8 +68,51 @@ public sealed partial class ShareViewModel
             return Text.IsRightToLeft ? System.Windows.FlowDirection.RightToLeft : System.Windows.FlowDirection.LeftToRight;
         }
     }
-    public bool ShowCrop => Vertical && _info != null;
-    public bool ShowCaption => _platform is { } p && (IsSite(p) || p == SharePlatform.All);
+    public bool ShowCrop => Vertical && _info != null && !_background;
+
+    /// <summary>Blurred background: the tall frame in the picture's middle, filled as the posted clip will be.</summary>
+    public bool ShowBlur => Vertical && _info != null && _background;
+
+    public System.Windows.GridLength BlurSide => new((1 - CropFraction) / 2, System.Windows.GridUnitType.Star);
+
+    /// <summary>Vertical: how the wide picture fits.</summary>
+    public bool ShowVerticalKinds => Vertical && _info != null;
+
+    bool _background;
+
+    public bool VerticalBackground
+    {
+        get => _background;
+        set
+        {
+            if (value)
+                SetBackground(true);
+        }
+    }
+
+    public bool VerticalCrop
+    {
+        get => !_background;
+        set
+        {
+            if (value)
+                SetBackground(false);
+        }
+    }
+
+    void SetBackground(bool on)
+    {
+        _background = on;
+        Edited();
+    }
+
+    SharePlan Fitted(SharePlan plan) => plan.Crop != null && _background ? plan with { Crop = null, Background = true } : plan;
+    public bool ShowCaption => _platform is { } p && p != SharePlatform.Streamable && (IsSite(p) || p == SharePlatform.All);
+
+    /// <summary>A link for a video (a screenshot pastes as it is).</summary>
+    public bool CanLink => _picture == null;
+
+    public bool ShowLinkNote => _platform == SharePlatform.Streamable;
 
     // Picture preview with the 9:16 frame drawn to scale (as shares of the picture's width)
     public double PreviewAspect => _info is { Width: > 0, Height: > 0 } i ? (double)i.Width / i.Height
@@ -82,8 +128,8 @@ public sealed partial class ShareViewModel
     public string PrepareLabel => _platform switch
     {
         null => Text.Get("share.choose"),
-        SharePlatform.Copy => Text.Get("share.goCopy"),
         SharePlatform.All => Text.Get("share.postAll"),
+        SharePlatform.Streamable => Text.Get("share.link.go"),
         { } p => Text.Format("share.publishTo", PlatformName(p)),
     };
 
@@ -106,17 +152,18 @@ public sealed partial class ShareViewModel
     // Done
     public string ResultTitle => _outcome?.Result switch
     {
+        PublishResult.Posted when _resultPlatform == SharePlatform.Streamable => Text.Get("share.link.copied"),
         PublishResult.Posted => Text.Format("share.posted", PlatformName(_resultPlatform)),
         PublishResult.NeedsUser => Text.Get("share.needsUser"),
-        _ => _result == null ? "" : Text.Format("share.ready", Text.Ltr(Size(_result.Bytes))),
+        _ => "",
     };
     public string ResultHint => _outcome?.Result switch
     {
+        PublishResult.Posted when _resultPlatform == SharePlatform.Streamable => Text.Get("share.link.hint"),
         PublishResult.Posted => Text.Get(_resultPlatform == SharePlatform.TikTok ? "share.posted.tiktok" : "share.posted.hint"),
         PublishResult.NeedsUser => Text.Get("share.pub.manual"),
-        _ => Text.Get("share.hint." + _resultPlatform.ToString().ToLowerInvariant()),
+        _ => "",
     };
-    public bool ShowOpenAgain => _resultPlatform != SharePlatform.Copy;
     public string OpenAgainLabel => _outcome?.Result switch
     {
         PublishResult.Posted when _outcome.PostUrl != null => Text.Get("share.openPost"),
@@ -126,7 +173,9 @@ public sealed partial class ShareViewModel
 
     // Failed
     public string ErrorDetail => _errorDetail;
-    public string RetryLabel => Text.Get(_info == null ? "share.tryAgain" : "share.retry");
+    public string RetryLabel => Text.Get(_info == null ? "share.tryAgain" : _errorKey == "share.err.tooLong" ? "share.trimToFit" : "share.retry");
+    /// <summary>The failed card's title: the clip could not be prepared, or it was and the site's post failed.</summary>
+    public string FailedTitle => Text.Get(_failedPosting ? "share.failedPost" : "share.failed");
 
     public static string PlatformName(SharePlatform p) => p switch
     {
@@ -229,8 +278,8 @@ public sealed partial class ShareViewModel
 
     long AudioBitrate => _info == null ? 0 : SharePlanner.AudioBitrateOf(_info);
 
-    SharePlan CurrentPlan() => SharePlanner.Plan(CurrentSpec, _trimStart, _trimEnd - _trimStart, _info!.Width, _info.Height, _info.Fps,
-        AudioBitrate, Vertical, _crop, CurrentSize.ShortSide);
+    SharePlan CurrentPlan() => Fitted(SharePlanner.Plan(CurrentSpec, _trimStart, _trimEnd - _trimStart, _info!.Width, _info.Height, _info.Fps,
+        AudioBitrate, Vertical, _crop, CurrentSize.ShortSide));
 
     /// <summary>Everywhere: what one site gets of the shared cut (its own picture size, the shared 9:16 choice).</summary>
     SharePlan PlanFor(SharePlatform site) => PlanFor(SharePlanner.Spec(site, _xPremium == true), Vertical, _crop);
@@ -239,7 +288,7 @@ public sealed partial class ShareViewModel
     SharePlan PlanFor(ShareSpec spec, bool vertical, double crop)
     {
         var size = SharePlanner.DefaultSize(spec, _trimEnd - _trimStart, _info!.Width, _info.Height, _info.Fps, AudioBitrate, vertical);
-        return SharePlanner.Plan(spec, _trimStart, _trimEnd - _trimStart, _info.Width, _info.Height, _info.Fps, AudioBitrate,
-            vertical, crop, size.ShortSide);
+        return Fitted(SharePlanner.Plan(spec, _trimStart, _trimEnd - _trimStart, _info.Width, _info.Height, _info.Fps, AudioBitrate,
+            vertical, crop, size.ShortSide));
     }
 }

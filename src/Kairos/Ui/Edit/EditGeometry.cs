@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media;
 using Kairos.Engine.Edit;
 
 namespace Kairos.Ui.Edit;
@@ -48,6 +49,8 @@ public static class EditGeometry
     {
         TextItem t => t.Box,
         BlurItem b => b.Box,
+        ImageItem i => i.Box,
+        VideoItem v => v.Box,
         ShapeItem s => new Rect(s.From, s.To),
         StrokeItem s when s.AllPoints.Any() => new Rect(
             new Point(s.AllPoints.Min(p => p.X), s.AllPoints.Min(p => p.Y)),
@@ -68,6 +71,72 @@ public static class EditGeometry
                 return items[i];
         }
         return null;
+    }
+
+    /// <summary>A pose in a frame's pixels: sized and turned about the item's middle, then moved.</summary>
+    public static Matrix PoseMatrix(EditItem item, Pose pose, Size frame)
+    {
+        var middle = PoseExpr.Middle(item);
+        var matrix = new Matrix();
+        matrix.ScaleAt(pose.Scale, pose.Scale, middle.X * frame.Width, middle.Y * frame.Height);
+        matrix.RotateAt(pose.Rotation, middle.X * frame.Width, middle.Y * frame.Height);
+        matrix.Translate(pose.Dx * frame.Width, pose.Dy * frame.Height);
+        return matrix;
+    }
+
+    /// <summary>Where a point of the picture (0..1) falls on the item as it lies at rest: its pose undone (nowhere, sized to nothing).</summary>
+    public static Point Unposed(EditItem item, Pose pose, Point at, Size frame)
+    {
+        if (pose.IsRest)
+            return at;
+        var matrix = PoseMatrix(item, pose, frame);
+        if (!matrix.HasInverse || frame.Width <= 0 || frame.Height <= 0)
+            return new Point(double.NaN, double.NaN);
+        matrix.Invert();
+        var on = matrix.Transform(new Point(at.X * frame.Width, at.Y * frame.Height));
+        return new Point(on.X / frame.Width, on.Y / frame.Height);
+    }
+
+    /// <summary>The item under a point as the items lie at a source moment (moved, sized, turned): the last drawn wins.</summary>
+    public static EditItem? HitTest(IReadOnlyList<EditItem> items, Point at, double margin, double source, Size frame)
+    {
+        for (int i = items.Count - 1; i >= 0; i--)
+        {
+            var box = Bounds(items[i]);
+            if (box.IsEmpty)
+                continue;
+            box.Inflate(margin, margin);
+            if (box.Contains(Unposed(items[i], items[i].PoseAt(source), at, frame)))
+                return items[i];
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The item with one property set at a source moment: a key there when the property has keys (with the ease of the key
+    /// it follows), else the item's own value; a place without keys moves the item itself by that much.
+    /// </summary>
+    public static EditItem WithPose(EditItem item, KeyProp prop, double a, double b, double source)
+    {
+        if (item.Keys.Any(k => k.Prop == prop))
+        {
+            double at = Math.Clamp(source - item.Start, 0, Math.Max(0, item.End - item.Start));
+            return item.WithKey(new PoseKey(at, prop, a, b, (item.KeyNear(prop, at) ?? item.KeyBefore(prop, at))?.Ease ?? Ease.Smooth));
+        }
+        return prop switch
+        {
+            KeyProp.Scale => item with { Scale = a },
+            KeyProp.Rotation => item with { Rotation = a },
+            KeyProp.Opacity => item with { Opacity = a },
+            _ => Move(item, new Vector(a, b)),
+        };
+    }
+
+    /// <summary>Degrees as a turn is kept: over -180, up to 180.</summary>
+    public static double Turned(double degrees)
+    {
+        degrees %= 360;
+        return degrees > 180 ? degrees - 360 : degrees <= -180 ? degrees + 360 : degrees;
     }
 
     /// <summary>The box with one corner dragged to <paramref name="to"/>; the opposite corner stays, all inside the picture.</summary>
@@ -107,12 +176,15 @@ public static class EditGeometry
         var box = Bounds(item);
         if (box.IsEmpty)
             return item;
-        double dx = Math.Clamp(delta.X, -box.Left, 1 - box.Right), dy = Math.Clamp(delta.Y, -box.Top, 1 - box.Bottom);
+        // A box as wide as the picture: its two limits meet, and rounding can put them a hair the wrong way round.
+        double dx = Math.Clamp(delta.X, -box.Left, Math.Max(-box.Left, 1 - box.Right)), dy = Math.Clamp(delta.Y, -box.Top, Math.Max(-box.Top, 1 - box.Bottom));
         var d = new Vector(dx, dy);
         return item switch
         {
             TextItem t => t with { Box = Offset(t.Box, d) },
             BlurItem b => b with { Box = Offset(b.Box, d) },
+            ImageItem i => i with { Box = Offset(i.Box, d) },
+            VideoItem v => v with { Box = Offset(v.Box, d) },
             ShapeItem s => s with { From = s.From + d, To = s.To + d },
             StrokeItem s => s with { Strokes = s.Strokes.Select(l => (IReadOnlyList<Point>)l.Select(p => p + d).ToList()).ToList() },
             _ => item,
@@ -123,31 +195,38 @@ public static class EditGeometry
     public static EditItem WithBounds(EditItem item, Rect box)
     {
         var old = Bounds(item);
-        Point Map(Point p) => old.Width <= 0 || old.Height <= 0
-            ? new Point(box.X + box.Width / 2, box.Y + box.Height / 2)
-            : new Point(box.X + (p.X - old.X) / old.Width * box.Width, box.Y + (p.Y - old.Y) / old.Height * box.Height);
+        // Each side on its own: a level arrow (no height) keeps its length, only its height has nothing to scale.
+        Point Map(Point p) => new(old.Width > 0 ? box.X + (p.X - old.X) / old.Width * box.Width : box.X + box.Width / 2,
+            old.Height > 0 ? box.Y + (p.Y - old.Y) / old.Height * box.Height : box.Y + box.Height / 2);
         return item switch
         {
             TextItem t => t with { Box = box, SizeRel = old.Height > 0 ? t.SizeRel * box.Height / old.Height : t.SizeRel },
             BlurItem b => b with { Box = box },
+            ImageItem i => i with { Box = box },
+            VideoItem v => v with { Box = box },
             ShapeItem s => s with { From = Map(s.From), To = Map(s.To) },
             StrokeItem s => s with { Strokes = s.Strokes.Select(l => (IReadOnlyList<Point>)l.Select(Map).ToList()).ToList() },
             _ => item,
         };
     }
 
-    /// <summary>A new item's time: from the playhead, five seconds, stopping at the clip's end (a screenshot: none).</summary>
-    public static (double Start, double End) NewItemTime(EditProject p, double playheadOutput)
+    /// <summary>
+    /// A new item's time: from the playhead, <paramref name="seconds"/> (five), stopping at the clip's end; the playhead at the
+    /// edit's end (where playing stops), over its last seconds instead (from there it had none to show). A screenshot: none.
+    /// </summary>
+    public static (double Start, double End) NewItemTime(EditProject p, double playheadOutput, double seconds = NewItemSeconds)
     {
         if (p.Duration <= 0)
             return (0, 0);
+        if (playheadOutput >= p.OutputDuration - TimelineMath.MinItemSeconds)
+            playheadOutput = Math.Max(0, p.OutputDuration - seconds);
         double start = p.ToSource(playheadOutput) ?? 0;
-        return (start, Math.Min(p.Duration, start + NewItemSeconds));
+        return (start, Math.Min(p.Duration, start + seconds));
     }
 
     /// <summary>Whether an item shows at a source time (a screenshot's items always show).</summary>
     public static bool ShowsAt(EditProject p, EditItem item, double source) =>
-        p.Duration <= 0 || (source >= item.Start && source <= item.End);
+        item is not (SoundItem or EffectItem) && (p.Duration <= 0 || (source >= item.Start && source <= item.End));
 
     static Rect Offset(Rect r, Vector d) => new(r.X + d.X, r.Y + d.Y, r.Width, r.Height);
 }

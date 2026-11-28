@@ -29,4 +29,14 @@ public static class BufferBudgetTests
     {
         Assert.Equal(2746, BufferBudget.CapMb(estimateMb: 2146, physicalBytes: 0), "cap");
     }
+
+    [Test]
+    public static void The_replay_in_ram_takes_at_most_half_the_free_memory()
+    {
+        Assert.Equal(2746, BufferBudget.CapMb(2146, 32 * GB, freeBytes: 20 * GB), "plenty free: the length chosen, as before");
+        Assert.Equal(1024, BufferBudget.CapMb(2146, 32 * GB, freeBytes: 2 * GB), "2 GB free: 1 GB (the oldest seconds go sooner)");
+        Assert.Equal(64, BufferBudget.CapMb(2146, 32 * GB, freeBytes: GB / 16), "almost none free: still a short replay");
+        Assert.Equal(2746, BufferBudget.CapMb(2146, 32 * GB, freeBytes: 0), "free memory unknown: as before");
+        Assert.True(BufferBudget.FreeMemoryBytes > 0 && BufferBudget.FreeMemoryBytes <= BufferBudget.PhysicalMemoryBytes, "read from Windows");
+    }
 }

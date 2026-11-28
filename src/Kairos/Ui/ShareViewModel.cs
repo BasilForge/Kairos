@@ -21,12 +21,13 @@ public interface IShareHost
     SharePicture? ReadPicture(string path);
     /// <summary>A JPEG copy of the picture at <paramref name="target"/>, no bigger than <paramref name="maxBytes"/>.</summary>
     ShareResult MakeJpeg(string source, string target, long maxBytes);
-    /// <summary>Puts the picture on the clipboard as an image and as the file.</summary>
-    void CopyPicture(string path);
+    /// <summary>Puts the picture on the clipboard as an image and as the file; false when another app held the clipboard.</summary>
+    bool CopyPicture(string path);
     ShareResult Transcode(string source, string target, SharePlan plan, long maxBytes, IProgress<double> progress, CancellationToken ct);
     /// <summary>Copies <paramref name="start"/>..<paramref name="end"/> of the clip as it is (no conversion; from the key frame at or before the start).</summary>
     ShareResult Cut(string source, string target, double start, double end, IProgress<double> progress, CancellationToken ct);
-    void CopyToClipboard(string? file, string? text);
+    /// <summary>False when another app held the clipboard throughout: nothing was copied, so no "Copied" is shown.</summary>
+    bool CopyToClipboard(string? file, string? text);
     /// <summary>Opens a web page in the normal browser.</summary>
     void Launch(string target);
     /// <summary>
@@ -60,6 +61,19 @@ public interface IShareHost
     /// <summary>Runs <paramref name="action"/> on the UI thread after <paramref name="delay"/>.</summary>
     void After(TimeSpan delay, Action action);
     string Folder { get; }
+    /// <summary>
+    /// Starts the small server that hands <paramref name="files"/> to a phone for <paramref name="life"/>; null when this PC
+    /// is on no network a phone could reach.
+    /// </summary>
+    PhoneServer? StartPhone(IReadOnlyList<PhoneFile> files, string title, string saveWord, string saveAllWord, TimeSpan life);
+    /// <summary>The file is on this PC, not kept online only (reading one of those makes Windows download it first).</summary>
+    bool IsLocal(string path);
+    /// <summary>The live links made before (<see cref="ShareLinks"/>); none when there are none or they cannot be read.</summary>
+    IReadOnlyList<SharedLink> ReadLinks();
+    /// <summary>Keeps the links (a write that fails loses nothing but the offer to copy a link again).</summary>
+    void SaveLinks(IReadOnlyList<SharedLink> links);
+    /// <summary>A cut from <paramref name="start"/> (seconds) begins on a key frame, so it can be copied exactly as it is.</summary>
+    bool StartsOnKeyFrame(string clip, double start, double fps);
 }
 
 /// <summary>
@@ -70,12 +84,15 @@ public interface IShareHost
 /// </summary>
 public sealed partial class ShareViewModel : INotifyPropertyChanged
 {
-    enum Phase { Choosing, Working, Publishing, Done, Failed }
+    enum Phase { Choosing, Working, Publishing, Done, Failed, Opening }
 
     /// <summary>Width in pixels of the big picture (frames read for it and the playback), sharp on scaled screens.</summary>
     public const int PreviewPixels = 960;
 
     readonly IShareHost _host;
+
+    /// <summary>Where it does its work (the panel gives the host its picture on the card).</summary>
+    internal IShareHost Host => _host;
     readonly Func<ShareSettings> _prefs;
     string _clip = "";
     MediaInfo? _info;
@@ -109,6 +126,9 @@ public sealed partial class ShareViewModel : INotifyPropertyChanged
     string _caption = "";
     double _progress;
     string _errorDetail = "";
+    /// <summary>The failure's text key (<see cref="UserErrors"/>), and whether it was the site's post, not the preparing.</summary>
+    string _errorKey = "";
+    bool _failedPosting;
     bool _copied;
     ShareResult? _result;
     SharePlatform _resultPlatform;
@@ -126,7 +146,7 @@ public sealed partial class ShareViewModel : INotifyPropertyChanged
         CancelCommand = new RelayCommand(_ => _cts?.Cancel());
         CloseCommand = new RelayCommand(_ => Close());
         RetryCommand = new RelayCommand(_ => Retry());
-        CopyCaptionCommand = new RelayCommand(_ => { _host.CopyToClipboard(null, Caption); _copied = true; Raise(nameof(CopiedVisible)); });
+        CopyCaptionCommand = new RelayCommand(_ => { _copied = _host.CopyToClipboard(null, Caption); Raise(nameof(CopiedVisible)); });
         CopyCommand = new RelayCommand(_ => PressCopy(), _ => CanCopy && (_copyCts != null || !_clipCopying));
         CopyAtCommand = new RelayCommand(p => { if (p is int mb) CopyAt(mb); }, _ => CanCopy && !_clipCopying);
         TrimToFitCommand = new RelayCommand(_ => TrimToFit(), _ => _copySizePicked && TooLongForSize && CanEdit);
@@ -208,9 +228,16 @@ public sealed partial class ShareViewModel : INotifyPropertyChanged
 
     public void Open(string clipPath, BitmapSource? thumbnail = null)
     {
-        if (_phase is Phase.Working or Phase.Publishing && _isOpen)
-            return; // one share at a time; the panel already shows it
+        if (IsBusy)
+        {
+            // One share at a time: the panel shows the one still going, whichever clip was asked for.
+            _isOpen = true;
+            _lineShown = false;
+            RaiseAll();
+            return;
+        }
         StopPlayback();
+        ClosePhone(); // opened on another clip with the phone's card up: that clip's code and server go
         var prefs = _prefs();
         _clip = clipPath;
         Thumbnail = thumbnail;
@@ -230,15 +257,20 @@ public sealed partial class ShareViewModel : INotifyPropertyChanged
         _verticalFor.Clear();
         _verticalFor.UnionWith(prefs.VerticalFor);
         _crop = prefs.CropPosition;
+        _background = prefs.VerticalBackground;
         Game = SharePlanner.GameFromFile(clipPath);
         _caption = SharePlanner.Caption(Game, prefs.Tags);
         _result = null;
         _outcome = null;
+        _lineShown = _linkPending = false;
         _errorDetail = "";
+        _errorKey = "";
+        _failedPosting = false;
         _progress = 0;
         _copied = false;
         _info = null;
         _picture = null;
+        _link = null;
         if (ClipLibrary.KindOf(clipPath) == ClipKind.Picture)
         {
             // A screenshot: no trim, no player; the picture itself is the preview.
@@ -256,30 +288,82 @@ public sealed partial class ShareViewModel : INotifyPropertyChanged
             RaiseAll();
             return;
         }
+        _link = ShareLinks.Latest(_host.ReadLinks(), ShareLinks.KeyOf(clipPath), DateTime.UtcNow);
+        int open = ++_opens;
+        if (!_host.IsLocal(clipPath))
+        {
+            // Kept online only: reading it makes Windows download all of it first, so it is read in the background while
+            // the panel shows its picture (the header's close still works).
+            _phase = Phase.Opening;
+            _isOpen = true;
+            RaiseAll();
+            _host.Run(() =>
+            {
+                MediaInfo? info = null;
+                string error = "";
+                try
+                {
+                    info = _host.Probe(clipPath);
+                }
+                catch (Exception e)
+                {
+                    error = e.Message;
+                }
+                _host.Post(() =>
+                {
+                    if (open != _opens || !_isOpen || _phase != Phase.Opening)
+                        return;
+                    if (info != null)
+                        FinishOpen(info);
+                    else
+                    {
+                        _errorDetail = error;
+                        _phase = Phase.Failed;
+                    }
+                    RaiseAll();
+                });
+            });
+            return;
+        }
         try
         {
-            _info = _host.Probe(clipPath);
-            _phase = Phase.Choosing;
-            (_trimStart, _trimEnd) = SharePlanner.DefaultTrim(_info.Duration, MaxSeconds);
-            _trimMoved = false;
-            _previewTime = _playhead = _trimStart;
-            _previewFrame = null;
-            Filmstrip.Clear();
-            RequestFrames();
+            FinishOpen(_host.Probe(clipPath));
         }
         catch (Exception e)
         {
             _info = null;
-            _errorDetail = e.Message;
-            _phase = Phase.Failed;
+            _isOpen = true;
+            Fail(e, "share.err.clip");
+            return;
         }
         _isOpen = true;
         RaiseAll();
     }
 
+    /// <summary>Each open: a clip read in the background counts only while it is still the one opened.</summary>
+    int _opens;
+
+    /// <summary>The clip's facts are in: the cut and the frames, ready to choose.</summary>
+    void FinishOpen(MediaInfo info)
+    {
+        _info = info;
+        _phase = Phase.Choosing;
+        (_trimStart, _trimEnd) = SharePlanner.DefaultTrim(_info.Duration, MaxSeconds);
+        _trimMoved = false;
+        _previewTime = _playhead = _trimStart;
+        _previewFrame = null;
+        Filmstrip.Clear();
+        RequestFrames();
+    }
+
+    /// <summary>
+    /// The panel goes; a post being prepared or posted goes on (the window's slim line follows it; only Cancel stops it). A
+    /// copy for the clipboard stops: nothing is pasted later behind the user's back.
+    /// </summary>
     public void Close()
     {
-        _cts?.Cancel();
+        ClosePhone();
+        _lineShown = IsBusy;
         _copyCts?.Cancel();
         StopPlayback();
         RememberVolume();
@@ -306,6 +390,8 @@ public sealed partial class ShareViewModel : INotifyPropertyChanged
     public bool CanPlay => HasVideo && CanEdit;
     /// <summary>9:16 is for videos once a platform is chosen.</summary>
     public bool ShowVertical => HasPlatform && HasVideo;
+    /// <summary>A clip kept online only is being read (Windows downloads it first): its picture shows, nothing to choose yet.</summary>
+    public bool IsOpening => _phase == Phase.Opening;
 
     // The clip
     public BitmapSource? Thumbnail
@@ -365,7 +451,7 @@ public sealed partial class ShareViewModel : INotifyPropertyChanged
     /// go (TikTok's and Instagram's are the clip's own size).
     /// </summary>
     public string SizeEstimate => _info == null || _platform == null ? ""
-        : RoundedSize(_platform == SharePlatform.All ? SiteAccounts.Sites.Max(s => EstimatedBytes(PlanFor(s))) : EstimatedBytes(CurrentPlan()));
+        : RoundedSize(_platform == SharePlatform.All ? SiteAccounts.Everywhere.Max(s => EstimatedBytes(PlanFor(s))) : EstimatedBytes(CurrentPlan()));
 
     // Preview loudness: only what is heard here, never the clip
 }

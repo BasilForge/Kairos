@@ -27,7 +27,7 @@ public sealed class VoiceTrigger : IDisposable
 
     readonly string _modelsDir, _dataDir;
     readonly object _gate = new();
-    readonly Queue<float[]> _queue = new();
+    readonly Queue<(float[] Samples, ulong At)> _queue = new();
     readonly AutoResetEvent _wake = new(false);
     readonly List<float[]> _samples = [];
     Thread? _worker;
@@ -35,23 +35,33 @@ public sealed class VoiceTrigger : IDisposable
 
     SpeechModels? _models;
     VoicePhrase? _phrase, _shotPhrase;
-    bool _phraseOnDisk, _shotOnDisk;
+    volatile bool _phraseOnDisk, _shotOnDisk;
     VoiceAction _enrollFor = VoiceAction.Clip;
     /// <summary>How many times loose samples (<see cref="VoicePhrase.TightSpread"/>) were asked again in this recording.</summary>
     int _looseRetries;
-    bool _enabled, _micConnected;
+    volatile bool _enabled, _micConnected;
     VoiceSensitivity _sensitivity = VoiceSensitivity.Normal;
-    string _mode = "idle";
+    volatile string _mode = "idle";
     string? _message;
     double? _lastScore, _lastThreshold;
+    /// <summary>How close each phrase's talk comes while listening (under the lock): the line stays clear of it.</summary>
+    readonly Dictionary<VoiceAction, TalkFloor> _talk = new() { [VoiceAction.Clip] = new(), [VoiceAction.Shot] = new() };
     string? _lastPhrase;
     bool _lastMatch;
-    DateTime _lastMatchAt;
+    // Times below are Environment.TickCount64 (ms): the wall clock set back would hold them.
+    long _lastMatchAt;
 
     /// <summary>A match stays shown this long: a later start inside the same words (a pause in the phrase) does not hide it.</summary>
     static readonly TimeSpan MatchShown = TimeSpan.FromSeconds(2);
-    readonly Dictionary<VoiceAction, DateTime> _lastTrigger = new() { [VoiceAction.Clip] = DateTime.MinValue, [VoiceAction.Shot] = DateTime.MinValue };
-    DateTime _testStarted;
+    readonly Dictionary<VoiceAction, long?> _lastTrigger = new() { [VoiceAction.Clip] = null, [VoiceAction.Shot] = null };
+    long _testStarted;
+
+    /// <summary>
+    /// A recording or test ends once the settings window stops asking how it goes (it asks every 200 ms while one runs):
+    /// a window that ended without its cancel, or whose cancel was lost, never leaves Smart Save deaf to the phrase.
+    /// </summary>
+    internal TimeSpan UnwatchedAfter { get; set; } = TimeSpan.FromSeconds(15);
+    long _askedAt;
     int _generation;                                    // bumps on every mode change so stale audio is ignored
 
     long _blocks, _chunks;
@@ -62,8 +72,11 @@ public sealed class VoiceTrigger : IDisposable
     /// <summary>Test mode logs every score; listening logs only near matches, not every sentence the user says.</summary>
     public static bool ShouldLog(string mode, double score, double threshold) => mode == "testing" || score < 1.5 * threshold;
 
-    /// <summary>Raised on the worker thread when a phrase is heard outside its cooldown, with what it does.</summary>
-    public event Action<VoiceAction>? Triggered;
+    /// <summary>
+    /// Raised on the worker thread when a phrase is heard outside its cooldown, with what it does and when (libobs's clock,
+    /// in ns) the speech checked began, its short pre-roll included; 0 when the microphone gave no time.
+    /// </summary>
+    public event Action<VoiceAction, ulong>? Triggered;
 
     public VoiceTrigger(string modelsDir, string dataDir)
     {
@@ -73,22 +86,40 @@ public sealed class VoiceTrigger : IDisposable
         _shotOnDisk = VoicePhrase.HasSamples(dataDir, VoiceAction.Shot);
     }
 
-    /// <summary>Whether microphone audio is wanted right now.</summary>
-    public bool Listening
+    /// <summary>
+    /// Whether microphone audio is wanted right now. Asked 100 times a second on libobs's audio thread, so it takes no
+    /// lock: the fields it reads are volatile (each written under the lock).
+    /// </summary>
+    public bool Listening => _mode != "idle" || (_enabled && (_phraseOnDisk || _shotOnDisk));
+
+    /// <summary>
+    /// Saves and deletes of the phrases' files (done outside the lock), counted before and after each: a look at the disk
+    /// (<see cref="LookOnDisk"/>) that overlaps one is not taken.
+    /// </summary>
+    int _diskChanges;
+
+    /// <summary>
+    /// Whether each phrase is on the disk, looked at outside the lock: a slow disk (an antivirus scan) never holds the
+    /// microphone's thread, which takes the lock for each block it hands over.
+    /// </summary>
+    (int Changes, bool Clip, bool Shot) LookOnDisk() =>
+        (Volatile.Read(ref _diskChanges), VoicePhrase.HasSamples(_dataDir), VoicePhrase.HasSamples(_dataDir, VoiceAction.Shot));
+
+    /// <summary>Takes what <see cref="LookOnDisk"/> saw, unless a save or a delete came meanwhile. Call under the lock.</summary>
+    void TakeDisk((int Changes, bool Clip, bool Shot) disk)
     {
-        get
-        {
-            lock (_gate)
-                return _mode != "idle" || (_enabled && (_phraseOnDisk || _shotOnDisk));
-        }
+        if (disk.Changes != _diskChanges)
+            return;
+        _phraseOnDisk = disk.Clip;
+        _shotOnDisk = disk.Shot;
     }
 
     public void Configure(bool enabled, VoiceSensitivity sensitivity)
     {
+        var disk = LookOnDisk();
         lock (_gate)
         {
-            _phraseOnDisk = VoicePhrase.HasSamples(_dataDir);
-            _shotOnDisk = VoicePhrase.HasSamples(_dataDir, VoiceAction.Shot);
+            TakeDisk(disk);
             _enabled = enabled;
             _sensitivity = sensitivity;
         }
@@ -101,8 +132,11 @@ public sealed class VoiceTrigger : IDisposable
             _micConnected = connected;
     }
 
-    /// <summary>Microphone audio at 48 kHz (one channel). Cheap; safe to call from libobs's audio thread.</summary>
-    public void Feed(ReadOnlySpan<float> samples48k)
+    /// <summary>
+    /// Microphone audio at 48 kHz (one channel), and when its first sample was heard (libobs's clock, ns; 0: unknown).
+    /// Cheap; safe to call from libobs's audio thread.
+    /// </summary>
+    public void Feed(ReadOnlySpan<float> samples48k, ulong timestampNs = 0)
     {
         if (!Listening)
             return;
@@ -110,7 +144,7 @@ public sealed class VoiceTrigger : IDisposable
         Interlocked.Increment(ref _blocks);
         lock (_gate)
         {
-            _queue.Enqueue(copy);
+            _queue.Enqueue((copy, timestampNs));
             if (_queue.Count > MaxQueuedBlocks)
                 _queue.Dequeue();
         }
@@ -127,13 +161,13 @@ public sealed class VoiceTrigger : IDisposable
 
     public void StartTest()
     {
+        var disk = LookOnDisk();
         lock (_gate)
         {
-            _phraseOnDisk = VoicePhrase.HasSamples(_dataDir);
-            _shotOnDisk = VoicePhrase.HasSamples(_dataDir, VoiceAction.Shot);
+            TakeDisk(disk);
             if (!_phraseOnDisk && !_shotOnDisk)
                 return;
-            _testStarted = DateTime.UtcNow;
+            _testStarted = Environment.TickCount64;
         }
         SetMode("testing", clearSamples: false);
     }
@@ -142,37 +176,54 @@ public sealed class VoiceTrigger : IDisposable
 
     public void DeletePhrase(VoiceAction action = VoiceAction.Clip)
     {
+        Interlocked.Increment(ref _diskChanges); // a look at the disk begun before the delete is not taken
+        VoicePhrase.DeleteSamples(_dataDir, action); // outside the lock: the microphone's thread never waits for the disk
         lock (_gate)
         {
-            VoicePhrase.DeleteSamples(_dataDir, action);
-            if (action == VoiceAction.Shot)
-            {
-                _shotPhrase = null;
-                _shotOnDisk = false;
-            }
-            else
-            {
-                _phrase = null;
-                _phraseOnDisk = false;
-            }
+            Interlocked.Increment(ref _diskChanges);
+            Forget(action);
         }
         SetMode("idle", clearSamples: true);
     }
 
+    /// <summary>The phrase for <paramref name="action"/> is gone from the disk. Call under the lock.</summary>
+    void Forget(VoiceAction action)
+    {
+        _talk[action].Clear();
+        if (action == VoiceAction.Shot)
+        {
+            _shotPhrase = null;
+            _shotOnDisk = false;
+        }
+        else
+        {
+            _phrase = null;
+            _phraseOnDisk = false;
+        }
+    }
+
+    /// <summary>
+    /// Whether the recording or test should end: a test after <see cref="TestTimeout"/>, either one once nobody asks how
+    /// it goes (<see cref="UnwatchedAfter"/>). Call under the lock.
+    /// </summary>
+    bool Overdue(long now) => _mode != "idle" &&
+        (now - _askedAt > UnwatchedAfter.TotalMilliseconds || _mode == "testing" && now - _testStarted > TestTimeout.TotalMilliseconds);
+
     public VoiceStatus Status()
     {
+        var disk = LookOnDisk();
+        bool models = !_modelsFailed && SpeechModels.Available(_modelsDir);
+        long now = Environment.TickCount64;
         lock (_gate)
         {
-            if (_mode == "testing" && DateTime.UtcNow - _testStarted > TestTimeout)
-                _mode = "idle";
+            if (Overdue(now))
+                Enter("idle", clearSamples: true);
+            _askedAt = now;
             if (_mode != "enrolling")
-            {
-                _phraseOnDisk = VoicePhrase.HasSamples(_dataDir);
-                _shotOnDisk = VoicePhrase.HasSamples(_dataDir, VoiceAction.Shot);
-            }
-            bool models = SpeechModels.Available(_modelsDir);
+                TakeDisk(disk);
             return new VoiceStatus(_micConnected && models, _phraseOnDisk, _mode,
-                _samples.Count, _message, _lastScore, _lastMatch, _lastThreshold ?? Threshold(_phrase ?? _shotPhrase), models,
+                _samples.Count, _message, _lastScore, _lastMatch,
+                _lastThreshold ?? _talk[_phrase != null ? VoiceAction.Clip : VoiceAction.Shot].Limit(Threshold(_phrase ?? _shotPhrase)), models,
                 _shotOnDisk, _enrollFor == VoiceAction.Shot ? "shot" : "clip", _lastPhrase);
         }
     }
@@ -180,22 +231,27 @@ public sealed class VoiceTrigger : IDisposable
     void SetMode(string mode, bool clearSamples)
     {
         lock (_gate)
-        {
-            _mode = mode;
-            _message = null;
-            _lastScore = null;
-            _lastThreshold = null;
-            _lastPhrase = null;
-            _lastMatch = false;
-            _generation++;
-            _queue.Clear();
-            if (clearSamples)
-            {
-                _samples.Clear();
-                _looseRetries = 0;
-            }
-        }
+            Enter(mode, clearSamples);
         EnsureWorker();
+    }
+
+    /// <summary>The mode changes: what was heard for the last one is forgotten. Call under the lock.</summary>
+    void Enter(string mode, bool clearSamples)
+    {
+        _mode = mode;
+        _askedAt = Environment.TickCount64; // a recording or test is watched from its start
+        _message = null;
+        _lastScore = null;
+        _lastThreshold = null;
+        _lastPhrase = null;
+        _lastMatch = false;
+        _generation++;
+        _queue.Clear();
+        if (clearSamples)
+        {
+            _samples.Clear();
+            _looseRetries = 0;
+        }
     }
 
     void EnsureWorker()
@@ -219,14 +275,21 @@ public sealed class VoiceTrigger : IDisposable
         while (!_stopping)
         {
             _wake.WaitOne(500);
-            while (true)
+            lock (_gate)
+                if (Overdue(Environment.TickCount64))
+                {
+                    ObsLog.Info($"smart save: {_mode} ended (its time is up, or the settings window no longer asks)");
+                    Enter("idle", clearSamples: true);
+                }
+            while (!_stopping) // a long queue is left as Kairos stops: Dispose waits only 2 s
             {
                 float[] block;
+                ulong at;
                 lock (_gate)
                 {
                     if (_queue.Count == 0)
                         break;
-                    block = _queue.Dequeue();
+                    (block, at) = _queue.Dequeue();
                     if (_generation != generation)
                     {
                         // New mode: forget half-heard speech from before.
@@ -253,13 +316,16 @@ public sealed class VoiceTrigger : IDisposable
                         headSet = true;
                     }
                     pending.AddRange(resampler.Process(block));
+                    ulong blockEnd = at == 0 ? 0 : at + (ulong)(block.Length * 1e9 / 48000); // the newest pending sample was heard then
                     int used = 0;
                     for (; used + VoiceSegmenter.Chunk <= pending.Count; used += VoiceSegmenter.Chunk)
                     {
                         System.Runtime.InteropServices.CollectionsMarshal.AsSpan(pending).Slice(used, VoiceSegmenter.Chunk).CopyTo(chunk);
                         Interlocked.Increment(ref _chunks);
+                        ulong chunkEnd = Earlier(blockEnd, (pending.Count - used - VoiceSegmenter.Chunk) / (double)SpeechModels.SampleRate);
+                        // A segment ends with the chunk just pushed.
                         foreach (var segment in segmenter.Push(chunk, models.SpeechProbability(vad, chunk)))
-                            Handle(models, segment, generation);
+                            Handle(models, segment, generation, Earlier(chunkEnd, segment.Length / (double)SpeechModels.SampleRate));
                     }
                     pending.RemoveRange(0, used);
                 }
@@ -271,14 +337,35 @@ public sealed class VoiceTrigger : IDisposable
         }
     }
 
+    /// <summary>The models failed to load once (a damaged file): not tried again for every block, 100 times a second.</summary>
+    volatile bool _modelsFailed;
+
     SpeechModels? Models()
     {
-        if (_models == null && SpeechModels.Available(_modelsDir))
-            _models = new SpeechModels(_modelsDir);
+        if (_models == null && !_modelsFailed && SpeechModels.Available(_modelsDir))
+        {
+            try
+            {
+                _models = new SpeechModels(_modelsDir);
+            }
+            catch (Exception e) when (e is Microsoft.ML.OnnxRuntime.OnnxRuntimeException or IOException or UnauthorizedAccessException)
+            {
+                _modelsFailed = true; // the window shows Smart Save's files as missing
+                ObsLog.Warn($"smart save: its models do not load ({e.Message})");
+            }
+        }
         return _models;
     }
 
-    void Handle(SpeechModels models, float[] segment, int generation)
+    /// <summary><paramref name="seconds"/> before <paramref name="ns"/> on libobs's clock; 0 stays unknown.</summary>
+    static ulong Earlier(ulong ns, double seconds)
+    {
+        double t = ns - seconds * 1e9;
+        return ns == 0 || t <= 0 ? 0 : (ulong)t;
+    }
+
+    /// <param name="startNs">When the segment's first sample was heard (libobs's clock; 0: unknown).</param>
+    void Handle(SpeechModels models, float[] segment, int generation, ulong startNs)
     {
         string mode;
         lock (_gate)
@@ -322,11 +409,12 @@ public sealed class VoiceTrigger : IDisposable
                 three = [.. _samples];
             }
             var built = VoicePhrase.Build(models, three);
+            EnrollVerdict verdict;
             lock (_gate)
             {
                 if (generation != _generation)
                     return;
-                var verdict = VoicePhrase.Verdict(built.Spread, _looseRetries);
+                verdict = VoicePhrase.Verdict(built.Spread, _looseRetries);
                 if (verdict == EnrollVerdict.SayAgain)
                 {
                     // Three samples too unlike each other: the one furthest from the other two is said again.
@@ -337,7 +425,26 @@ public sealed class VoiceTrigger : IDisposable
                     _message = "voice.err.notAlike";
                     return;
                 }
-                VoicePhrase.SaveSamples(_dataDir, _samples, target);
+            }
+            // Written outside the lock: the microphone's thread hands each block over under it and never waits for the disk.
+            Interlocked.Increment(ref _diskChanges);
+            try
+            {
+                VoicePhrase.SaveSamples(_dataDir, three, target);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                ObsLog.Warn($"voice phrase: not saved ({e.Message}): the last sample is asked again");
+                lock (_gate)
+                    if (generation == _generation && _samples.Count > 0)
+                        _samples.RemoveAt(_samples.Count - 1);
+                return;
+            }
+            lock (_gate)
+            {
+                Interlocked.Increment(ref _diskChanges);
+                // On the disk now: kept even when the recording was cancelled while it was written.
+                _talk[target].Clear(); // a new phrase: talk comes as close to it as it does
                 if (target == VoiceAction.Shot)
                 {
                     _shotPhrase = built;
@@ -349,6 +456,8 @@ public sealed class VoiceTrigger : IDisposable
                     _phraseOnDisk = true;
                 }
                 LogPhrase(built);
+                if (generation != _generation)
+                    return;
                 _samples.Clear();
                 _looseRetries = 0;
                 _mode = "idle";
@@ -362,39 +471,51 @@ public sealed class VoiceTrigger : IDisposable
         var shotPhrase = PhraseFor(models, VoiceAction.Shot);
         if (clipPhrase == null && shotPhrase == null)
             return;
-        double? clipScore = clipPhrase?.ScoreAtStart(models, segment, VoiceSegmenter.PhraseStartsWithin);
-        double? shotScore = shotPhrase?.ScoreAtStart(models, segment, VoiceSegmenter.PhraseStartsWithin);
+        var heardEmbedding = models.Embed(segment); // once for both phrases
+        double heardSeconds = segment.Length / (double)SpeechModels.SampleRate;
+        double? clipScore = clipPhrase?.ScoreAtStart(heardEmbedding, heardSeconds, VoiceSegmenter.PhraseStartsWithin);
+        double? shotScore = shotPhrase?.ScoreAtStart(heardEmbedding, heardSeconds, VoiceSegmenter.PhraseStartsWithin);
         VoiceAction? trigger = null;
         lock (_gate)
         {
             if (generation != _generation)
                 return;
-            double clipThreshold = Threshold(clipPhrase), shotThreshold = Threshold(shotPhrase);
+            // The sensitivity's line, kept clear of how close this voice's talk comes (the test shows the same line).
+            double clipThreshold = _talk[VoiceAction.Clip].Limit(Threshold(clipPhrase)), shotThreshold = _talk[VoiceAction.Shot].Limit(Threshold(shotPhrase));
             var heard = VoiceRouting.Pick(clipScore, clipThreshold, shotScore, shotThreshold);
+            if (mode == "idle")
+            {
+                // Talk that saved nothing (an attempt in the test never counts as talk).
+                if (clipScore is { } talkC && heard != VoiceAction.Clip)
+                    _talk[VoiceAction.Clip].Add(talkC);
+                if (shotScore is { } talkS && heard != VoiceAction.Shot)
+                    _talk[VoiceAction.Shot].Add(talkS);
+            }
             // What the test shows: the phrase this came closest to; a match stays shown for a moment.
             bool shotCloser = shotScore is { } s && (clipScore is not { } c || s / shotThreshold < c / clipThreshold);
             double score = (shotCloser ? shotScore : clipScore)!.Value, threshold = shotCloser ? shotThreshold : clipThreshold;
-            if (heard != null || !_lastMatch || DateTime.UtcNow - _lastMatchAt >= MatchShown)
+            long now = Environment.TickCount64;
+            if (heard != null || !_lastMatch || now - _lastMatchAt >= MatchShown.TotalMilliseconds)
             {
                 _lastScore = score;
                 _lastThreshold = threshold;
                 _lastPhrase = shotCloser ? "shot" : "clip";
                 _lastMatch = heard != null;
                 if (heard != null)
-                    _lastMatchAt = DateTime.UtcNow;
+                    _lastMatchAt = now;
             }
             // Numbers only (no audio): lets the thresholds be tuned against real voices.
             if (ShouldLog(mode, score, threshold))
                 ObsLog.Info($"voice {mode}: {(shotCloser ? "screenshot" : "clip")} phrase score {score:F3} (threshold {threshold:F3}) " +
                             $"over {segment.Length / (double)SpeechModels.SampleRate:F1} s");
-            if (mode == "idle" && _enabled && heard is { } action && VoiceRouting.Ready(_lastTrigger[action], DateTime.UtcNow))
+            if (mode == "idle" && _enabled && heard is { } action && VoiceRouting.Ready(_lastTrigger[action], now))
             {
-                _lastTrigger[action] = DateTime.UtcNow;
+                _lastTrigger[action] = now;
                 trigger = action;
             }
         }
         if (trigger is { } act)
-            Triggered?.Invoke(act);
+            Triggered?.Invoke(act, startNs);
     }
 
     static VoiceAction Other(VoiceAction action) => action == VoiceAction.Shot ? VoiceAction.Clip : VoiceAction.Shot;
@@ -417,7 +538,35 @@ public sealed class VoiceTrigger : IDisposable
             if ((shot ? _shotPhrase : _phrase) is { } cached)
                 return cached;
         }
-        var samples = VoicePhrase.LoadSamples(_dataDir, action);
+        List<float[]> samples;
+        try
+        {
+            samples = VoicePhrase.LoadSamples(_dataDir, action);
+        }
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException)
+        {
+            // A recording that will never load (cut short by a crash, or damaged) goes: the card then asks for the phrase
+            // again, instead of Smart Save staying deaf to it and failing at every word.
+            ObsLog.Warn($"smart save: the {(shot ? "screenshot" : "clip")} phrase's recording is damaged ({e.Message}): record it again");
+            Interlocked.Increment(ref _diskChanges);
+            try
+            {
+                VoicePhrase.DeleteSamples(_dataDir, action);
+            }
+            catch (Exception held) when (held is IOException or UnauthorizedAccessException)
+            {
+            }
+            lock (_gate)
+            {
+                Interlocked.Increment(ref _diskChanges);
+                Forget(action);
+            }
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null; // held a moment (an antivirus scan): read at the next words
+        }
         var built = samples.Count == 3 ? VoicePhrase.Build(models, samples) : null;
         if (built != null)
             LogPhrase(built);
@@ -436,7 +585,8 @@ public sealed class VoiceTrigger : IDisposable
     {
         _stopping = true;
         _wake.Set();
-        _worker?.Join(2000);
+        if (_worker != null && !_worker.Join(2000))
+            return; // still inside the models: freeing them now would crash it (they go with the process)
         _models?.Dispose();
         _wake.Dispose();
     }

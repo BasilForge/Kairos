@@ -197,4 +197,17 @@ public static class CloudFiles
         {
         }
     }
+
+    /// <summary>The bytes of <paramref name="path"/> are here; one that cannot be asked (gone, locked) counts as here.</summary>
+    public static bool IsLocal(string path)
+    {
+        try
+        {
+            return IsLocal(File.GetAttributes(path));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return true;
+        }
+    }
 }

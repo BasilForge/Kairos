@@ -18,34 +18,18 @@ public static class OptionConflictTests
         return vm;
     }
 
-    [Test]
-    public static void Only_while_gaming_waits_for_a_game_in_full_screen_only()
-    {
-        foreach (var mode in new[] { CaptureMode.Screen, CaptureMode.Window, CaptureMode.Game })
-        {
-            var s = new AppSettings();
-            s.Capture.Mode = mode;
-            s.General.OnlyWhenGaming = true;
-            Assert.Equal(mode == CaptureMode.Screen, Kairos.Engine.SceneRules.PausesWithoutGame(s), $"{mode}");
-        }
-    }
-
     /// <summary>
-    /// Games with "Show the screen when no game runs" off records games only: with no game, nothing (no black picture
-    /// with the mic and a browser's sound, and no clip of it).
+    /// One switch says "games only" now (Games mode's "Show the screen when no game runs" said it again, the other way
+    /// round), and "Only the app or game sound" shows in Games and screen too, where it now records the game's sound.
     /// </summary>
     [Test]
-    public static void Games_without_the_screen_waits_for_a_game()
+    public static void Games_and_screen_has_one_games_only_switch_and_game_sound_only()
     {
-        var s = new AppSettings();
-        s.Capture.Mode = CaptureMode.Game;
-        s.Capture.GameFallbackToScreen = false;
-        Assert.True(Kairos.Engine.SceneRules.PausesWithoutGame(s), "games only: the replay waits for one");
-        s.Capture.GameFallbackToScreen = true;
-        Assert.True(!Kairos.Engine.SceneRules.PausesWithoutGame(s), "the screen when no game runs: it keeps recording");
-        s.Capture.Mode = CaptureMode.Window;
-        s.Capture.GameFallbackToScreen = false;
-        Assert.True(!Kairos.Engine.SceneRules.PausesWithoutGame(s), "the switch belongs to Games only");
+        var vm = Vm(_ => { });
+        Assert.Equal(CaptureMode.Screen, vm.Mode, "games and screen by default");
+        Assert.True(vm.SourceAudioPossible == Kairos.Engine.Audio.ProcessAudioSupport.Available, "game sound only offered where Windows can give it");
+        foreach (string gone in new[] { "mode.game", "capture.fallback", "toast.recordNoPicture", "status.antiCheat" })
+            Assert.True(!Text.AllKeys().Contains(gone), $"{gone}: no words left for it");
     }
 
     [Test]

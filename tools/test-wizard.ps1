@@ -82,6 +82,10 @@ $scenarios = @(
 )
 
 $failed = $null
+# The runs remove the scratch folder at the end: never one that holds something already.
+if ((Test-Path $Scratch) -and (Get-ChildItem -LiteralPath $Scratch -Force | Select-Object -First 1)) {
+    throw "$Scratch is not empty: pick a new folder for -Scratch (this script removes it when done)"
+}
 New-Item -ItemType Directory -Force $Scratch | Out-Null
 try {
     foreach ($s in $scenarios) {
@@ -111,7 +115,8 @@ try {
     if (($code -eq 0 -or -not $explained) -and -not $failed) { $failed = 'J: the failure was not explained in the wizard log' }
 }
 finally {
-    # Uninstall the test copies and remove what the runs made (the real Kairos is never touched).
+    # Uninstall the test copies and remove what the runs made. The real Kairos is never touched: a KairosTest uninstall
+    # leaves the folders both share (InstallPaths.TakesSharedData; a wizard built before beta 71 still takes them).
     Uninstall $app
     Uninstall $arabic
     Remove-Item (Join-Path $env:TEMP "$pack-setup.log") -ErrorAction SilentlyContinue

@@ -6,8 +6,8 @@ using Kairos.Ui;
 namespace Kairos.Tests;
 
 /// <summary>
-/// An update marked important in its release notes: told every day until it is in (never over a game), downloaded in the
-/// background and put in at the next start, and shown as a card on the Status page.
+/// An update marked important in its release notes: downloaded in the background and put in at the next start, its card
+/// over the window saying so.
 /// </summary>
 public static class UpdateImportantTests
 {
@@ -35,14 +35,6 @@ public static class UpdateImportantTests
         Assert.Equal("Black screen fix|Lighter recording|Smoother scrubbing", string.Join("|", UpdateNotes.Summary(Notes, "de")),
             "no lines in that language: the first three points, up to their colon");
         Assert.Equal(0, UpdateNotes.Summary(null, "en").Count, "no notes, no lines");
-    }
-
-    [Test]
-    public static void An_important_update_is_told_every_day_until_it_is_in()
-    {
-        Assert.True(UpdateRules.RemindDue(lastReminded: null, now: T0), "never told: now");
-        Assert.True(!UpdateRules.RemindDue(lastReminded: T0, now: T0.AddHours(23)), "told today: not again");
-        Assert.True(UpdateRules.RemindDue(lastReminded: T0, now: T0.AddHours(24)), "a day later: again");
     }
 
     [Test]
@@ -75,13 +67,6 @@ public static class UpdateImportantTests
         Directory.Delete(dir, recursive: true);
     }
 
-    static string Folder()
-    {
-        string dir = Path.Combine(Path.GetTempPath(), "kairos-tests", "important-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
     sealed class FakeUpdater(string version, string? notes) : IUpdater
     {
         public int Downloads { get; private set; }
@@ -107,9 +92,9 @@ public static class UpdateImportantTests
         service.Check(T0, "ar").GetAwaiter().GetResult();
         Assert.True(service.Status is { Important: true, State: UpdateState.Available }, "found, important");
         Assert.Equal(2, service.Status!.Summary!.Count, "its lines for the card");
-        Assert.True(service.RemindDue(T0), "told today");
-        service.Reminded(T0);
-        Assert.True(!service.RemindDue(T0.AddHours(2)), "once a day");
+        Assert.True(service.RemindDue(), "shown");
+        service.Reminded();
+        Assert.True(!service.RemindDue(), "once while Kairos runs, like a usual one");
         Assert.Equal(1, updater.Downloads, "downloaded by itself with the check");
         service.Check(T0.AddHours(1), "ar").GetAwaiter().GetResult();
         Assert.Equal(1, updater.Downloads, "once");
@@ -122,6 +107,42 @@ public static class UpdateImportantTests
         Assert.Equal(1, updater.Downloads, "Update now uses what was downloaded");
         Assert.True(service.Settle(recording: false, windowBusy: false), "and goes in when nothing is under way");
         Directory.Delete(dir, recursive: true);
+    }
+
+    /// <summary>Check now ends its look once it found the important update: the quiet download goes on by itself.</summary>
+    [Test]
+    public static void Check_now_is_over_while_an_important_update_still_downloads()
+    {
+        string dir = Folder();
+        var gate = new TaskCompletionSource();
+        var service = new UpdateService(new SlowUpdater("1.2.0", Notes, gate.Task), Path.Combine(dir, "update-seen.txt"), localSource: false);
+        var look = service.Check(T0, "en");
+        Assert.True(look.Wait(2000), "the look ends while the download runs");
+        Assert.True(service.Look is { Done: 1, Last: LookResult.Found, Running: false }, "Check now says found");
+        gate.SetResult();
+        service.Download().GetAwaiter().GetResult();
+        Assert.Equal("1.2.0", UpdateService.PendingImportant(dir, pendingVersion: "1.2.0"), "the download finished by itself");
+        UpdateService.ForgetImportant(dir);
+        Directory.Delete(dir, recursive: true);
+    }
+
+    /// <summary>A build that is not installed (the developer's, the tests'): the note is never acted on, nor moved aside.</summary>
+    [Test]
+    public static void An_important_note_is_never_acted_on_outside_an_install()
+    {
+        string dir = Folder(), note = Path.Combine(dir, "update-important.txt");
+        File.WriteAllText(note, "1.3.0");
+        Assert.True(!UpdateService.ApplyPendingImportant(dir, []), "not installed: nothing put in, Velopack untouched");
+        Assert.True(File.Exists(note), "and the note stays for the installed one");
+        UpdateService.ForgetImportant(dir);
+        Directory.Delete(dir, recursive: true);
+    }
+
+    sealed class SlowUpdater(string version, string? notes, Task download) : IUpdater
+    {
+        public Task<UpdateFound?> Check() => Task.FromResult<UpdateFound?>(new UpdateFound(version, notes));
+        public Task Download(Action<int> progress, CancellationToken ct) => download;
+        public void ApplyAndExit(string[] restartArgs) { }
     }
 
     [Test]
@@ -147,27 +168,39 @@ public static class UpdateImportantTests
         var service = new UpdateService(new FakeUpdater("1.1.1", "- Smoother scrubbing."), Path.Combine(dir, "update-seen.txt"), localSource: false);
         service.Check(T0, "en").GetAwaiter().GetResult();
         Assert.True(service.Status is { Important: false }, "not important");
-        Assert.True(service.RemindDue(T0), "told once");
-        service.Reminded(T0);
-        Assert.True(!service.RemindDue(T0.AddDays(1)), "no daily notice");
+        Assert.True(service.RemindDue(), "shown once");
+        service.Reminded();
+        Assert.True(!service.RemindDue(), "not again");
         Assert.Equal(null, UpdateService.PendingImportant(dir, pendingVersion: "1.1.1"), "never put in by itself");
         Directory.Delete(dir, recursive: true);
     }
 
+    /// <summary>A new update: its card over the window until Update or X (owner, 2026-11-26); the Status page stays as it is.</summary>
     [Test]
-    public static void The_status_page_shows_an_important_update_as_a_card()
+    public static void A_new_update_shows_its_card_over_the_window_until_it_is_answered()
     {
         Text.Language = "en";
         var vm = new SettingsViewModel();
         vm.SeedSettings(new AppSettings());
-        vm.OnStatusPage = true;
-        vm.SeedStatus(new StatusDto(null, null, null, false, false, "1.1.0",
-            Update: new UpdateStatus("1.2.0", UpdateState.Available, 0, "https://example.org", Important: true, Summary: ["Black screen fix", "Lighter recording"])));
-        Assert.True(vm.UpdateCardVisible, "the card on the Status page");
-        Assert.True(!vm.UpdateBarVisible, "not the slim bar too");
+        var found = new UpdateStatus("1.2.0", UpdateState.Available, 0, "https://example.org", Important: true, Summary: ["Black screen fix", "Lighter recording"]);
+        void Engine(UpdateStatus update) => vm.SeedStatus(new StatusDto(null, null, null, false, false, "1.1.0", Update: update));
+        Engine(found);
+        Assert.True(vm.UpdatePopupVisible && !vm.UpdateBarVisible, "its card, not the slim bar too");
+        Assert.True(vm.UpdateImportant, "says it is important");
         Assert.Equal("Black screen fix|Lighter recording", string.Join("|", vm.UpdateSummary), "its lines");
-        vm.OnStatusPage = false;
-        Assert.True(vm.UpdateBarVisible && !vm.UpdateCardVisible, "on other pages: the slim bar");
+
+        vm.DismissUpdateCommand.Execute(null);
+        Assert.True(!vm.UpdatePopupVisible && !vm.UpdateBarVisible, "X: gone at once, nothing in its place");
+        Engine(found);
+        Assert.True(!vm.UpdatePopupVisible, "a status asked before the engine heard the X does not bring it back");
+        Engine(found with { Dismissed = true });
+        Assert.True(!vm.UpdatePopupVisible && !vm.UpdateBarVisible, "kept closed by the engine");
+
+        vm.CheckUpdatesNowCommand.Execute(null);
+        Engine(found);
+        Assert.True(vm.UpdatePopupVisible, "Check now: its card again");
+        Engine(found with { State = UpdateState.Downloading, Percent = 40 });
+        Assert.True(!vm.UpdatePopupVisible && vm.UpdateBarVisible, "Update pressed: the slim bar says how it goes");
     }
 
     [Test]

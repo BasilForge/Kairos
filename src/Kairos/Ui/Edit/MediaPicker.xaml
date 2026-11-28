@@ -1,0 +1,592 @@
+<UserControl x:Class="Kairos.Ui.Edit.MediaPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Kairos.Ui"
+             xmlns:e="clr-namespace:Kairos.Ui.Edit"
+             Focusable="False" AllowDrop="True">
+    <!-- Windows' Open window in Kairos's colours: the side list (Home, OneDrive, Quick access, This PC), the address bar with Back,
+         Forward, Up and Refresh, the search, Large icons or Details, the status line, File name, the file type and Add / Cancel -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Kairos;component/Ui/Edit/EditorStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- A square button of the title, the toolbar or the status line -->
+            <Style x:Key="BarIcon" TargetType="ButtonBase" BasedOn="{StaticResource TopButton}">
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="MinWidth" Value="32"/>
+            </Style>
+            <Style x:Key="ViewIcon" TargetType="ButtonBase" BasedOn="{StaticResource ToolIcon}">
+                <Setter Property="Height" Value="30"/>
+                <Setter Property="MinWidth" Value="30"/>
+            </Style>
+
+            <!-- A step of the address bar, or the arrow after it that lists the folders in it -->
+            <Style x:Key="Crumb" TargetType="Button">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Padding" Value="6,0"/>
+                <Setter Property="Height" Value="26"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" Background="Transparent" CornerRadius="5" BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverFill}"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PressFill}"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- A row of the side list: its arrow (shown while the list is pointed at, as in Windows 11), icon, name and pin. The place
+                 shown has the rose tint and a short rose bar at its leading edge; the line between groups takes no press -->
+            <Style x:Key="PaneRow" TargetType="TreeViewItem">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="TreeViewItem">
+                            <StackPanel>
+                                <Border x:Name="Bd" Height="32" Margin="4,1" CornerRadius="6" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                                    <Grid>
+                                        <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Background="{DynamicResource AccentText}" Visibility="Collapsed"/>
+                                        <DockPanel x:Name="Row" Margin="{Binding Indent}">
+                                            <ToggleButton x:Name="Arrow" DockPanel.Dock="Left" Width="18" Height="20" Focusable="False" Cursor="Hand" Opacity="0"
+                                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}">
+                                                <ToggleButton.Template>
+                                                    <ControlTemplate TargetType="ToggleButton">
+                                                        <Border Background="Transparent">
+                                                            <l:PhIcon x:Name="Caret" Kind="caret-right" Mirrors="True" Size="11" Foreground="{DynamicResource TextSecondary}"
+                                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsChecked" Value="True">
+                                                                <Setter TargetName="Caret" Property="Kind" Value="caret-down"/>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </ToggleButton.Template>
+                                            </ToggleButton>
+                                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                    </Grid>
+                                </Border>
+                                <ItemsPresenter x:Name="Children" Visibility="Collapsed"/>
+                            </StackPanel>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="HasItems" Value="False">
+                                    <Setter TargetName="Arrow" Property="Visibility" Value="Hidden"/>
+                                </Trigger>
+                                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=TreeView}}" Value="True">
+                                    <Setter TargetName="Arrow" Property="Opacity" Value="1"/>
+                                </DataTrigger>
+                                <Trigger Property="IsExpanded" Value="True">
+                                    <Setter TargetName="Children" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                                <Trigger SourceName="Bd" Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverFill}"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentChosen}"/>
+                                    <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
+                                </Trigger>
+                                <DataTrigger Binding="{Binding IsGap}" Value="True">
+                                    <Setter Property="Focusable" Value="False"/>
+                                    <Setter Property="IsHitTestVisible" Value="False"/>
+                                    <Setter TargetName="Row" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="Bd" Property="Height" Value="1"/>
+                                    <Setter TargetName="Bd" Property="BorderThickness" Value="0"/>
+                                    <Setter TargetName="Bd" Property="Margin" Value="14,7"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Stroke}"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsWaiting}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Large icons: a tile; pointed at, a soft fill; chosen, the rose tint and rim -->
+            <Style x:Key="TileItem" TargetType="ListBoxItem">
+                <Setter Property="Margin" Value="0,0,4,4"/>
+                <Setter Property="Padding" Value="6"/>
+                <Setter Property="VerticalContentAlignment" Value="Top"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="ToolTip" Value="{Binding Path}"/>
+                <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnItemPress"/>
+                <EventSetter Event="MouseDoubleClick" Handler="OnItemDoubleClick"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Bd" CornerRadius="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverFill}"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentChosen}"/>
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentText}"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Large icons: a folder's or a file's tile (a 16:9 picture, its name under it), or This PC's drive -->
+            <DataTemplate x:Key="Tile" DataType="{x:Type e:PickerEntry}">
+                <Grid>
+                    <StackPanel x:Name="Thing" Width="160">
+                        <Grid Height="90">
+                            <Border x:Name="Back" Background="{DynamicResource TileFill}" CornerRadius="6"/>
+                            <!-- A picture reads the same way in Arabic. An Image filling the tile from its middle, cut to the tile's
+                                 corners: a brush bound in a template has no data context of its own while its tile is made or let
+                                 go, and its binding then fails with an error (the walk's log) -->
+                            <Border FlowDirection="LeftToRight">
+                                <Border.Clip>
+                                    <RectangleGeometry Rect="0,0,160,90" RadiusX="6" RadiusY="6"/>
+                                </Border.Clip>
+                                <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <l:PhIcon x:Name="Icon" Kind="{Binding Glyph}" Size="26" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border Background="{DynamicResource Accent}" CornerRadius="10" MinWidth="20" Height="20" Padding="5,0" Margin="5"
+                                    HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="{Binding NumberShown}">
+                                <TextBlock Text="{Binding Number}" Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                        <!-- Two lines whatever the font (Arabic's sets its lines further apart) -->
+                        <TextBlock Text="{Binding Name}" Margin="2,6,2,0" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                   LineStackingStrategy="BlockLineHeight" LineHeight="17" MaxHeight="34"/>
+                        <l:PhIcon Kind="push-pin" Size="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,4,0,0" Visibility="{Binding PinShown}"/>
+                    </StackPanel>
+                    <Grid x:Name="Drive" Width="300" Margin="2,4" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <l:PhIcon Kind="hard-drive" Size="40" Weight="Duotone" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center" Margin="2,0,12,0"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                            <Border Width="{x:Static e:PickerEntry.DriveBar}" Height="6" CornerRadius="3" Background="{DynamicResource StrokeStrong}" HorizontalAlignment="Left" Margin="0,6,0,5">
+                                <Border x:Name="UsedBar" Width="{Binding UsedWidth}" HorizontalAlignment="Left" CornerRadius="3" Background="{DynamicResource AccentText}"/>
+                            </Border>
+                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" Margin="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsFolder}" Value="True">
+                        <Setter TargetName="Back" Property="Visibility" Value="Collapsed"/>
+                        <Setter TargetName="Icon" Property="Size" Value="56"/>
+                        <Setter TargetName="Icon" Property="Weight" Value="Duotone"/>
+                        <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource AccentText}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsDrive}" Value="True">
+                        <Setter TargetName="Thing" Property="Visibility" Value="Collapsed"/>
+                        <Setter TargetName="Drive" Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding NearlyFull}" Value="True">
+                        <Setter TargetName="UsedBar" Property="Background" Value="{DynamicResource Warning}"/>
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+
+            <!-- Details: a row; its cells line up under the columns -->
+            <Style x:Key="RowItem" TargetType="ListViewItem">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="ToolTip" Value="{Binding Path}"/>
+                <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnItemPress"/>
+                <EventSetter Event="MouseDoubleClick" Handler="OnItemDoubleClick"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListViewItem">
+                            <Border x:Name="Bd" Height="30" Margin="0,1" CornerRadius="5" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+                                <GridViewRowPresenter VerticalAlignment="Center" Columns="{TemplateBinding GridView.ColumnCollection}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverFill}"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentChosen}"/>
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentText}"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Details: a column's head (a press orders the list by it; its edge drags its width) -->
+            <Style x:Key="Head" TargetType="GridViewColumnHeader">
+                <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="GridViewColumnHeader">
+                            <Grid>
+                                <Border x:Name="Bd" Background="Transparent" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="10,7">
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                                </Border>
+                                <Thumb x:Name="PART_HeaderGripper" HorizontalAlignment="Right" Width="9" Margin="0,0,-4,0" Cursor="SizeWE">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border Background="Transparent">
+                                                <Border Width="1" Margin="0,8" Background="{DynamicResource Stroke}" HorizontalAlignment="Center"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverFill}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                                </Trigger>
+                                <Trigger Property="Role" Value="Padding">
+                                    <Setter TargetName="PART_HeaderGripper" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="Transparent"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Home's parts' headings (Quick access, Recent) -->
+            <GroupStyle x:Key="Parts">
+                <GroupStyle.HeaderTemplate>
+                    <DataTemplate>
+                        <TextBlock x:Name="Head" Text="{Binding Name}" Style="{StaticResource Section}" FontSize="15" Margin="6,10,0,8"/>
+                        <DataTemplate.Triggers>
+                            <!-- A folder's entries: one part without a name, so no heading -->
+                            <DataTrigger Binding="{Binding Name}" Value="">
+                                <Setter TargetName="Head" Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </GroupStyle.HeaderTemplate>
+            </GroupStyle>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid x:Name="Backdrop" Background="{DynamicResource Scrim}" MouseLeftButtonDown="OnBackdrop">
+        <Border x:Name="Card" Style="{StaticResource DialogCard}" CornerRadius="16" Padding="0" Margin="40" MaxWidth="1200" MaxHeight="780" CacheMode="{x:Null}"
+                MouseLeftButtonDown="OnCard">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="CardShift"/>
+            </Border.RenderTransform>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- What is being added, and the window's close; held, it moves the window, as a title bar does -->
+                <DockPanel x:Name="TitleBar" Margin="20,12,10,10" Background="Transparent" MouseLeftButtonDown="OnTitlePress" MouseMove="OnTitleMove"
+                           MouseLeftButtonUp="OnTitleUp">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource BarIcon}" Click="OnCancel" VerticalAlignment="Top"
+                            ToolTip="{l:T editor.cancel}" AutomationProperties.Name="{l:T editor.cancel}">
+                        <l:PhIcon Kind="x" Size="16"/>
+                    </Button>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="Heading" Style="{StaticResource Section}"/>
+                        <TextBlock x:Name="Hint" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- Back, Forward, Up, Refresh; the address bar; the search -->
+                <Grid Grid.Row="1" Margin="12,0,16,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="BackButton" Style="{StaticResource BarIcon}" Click="OnBack" ToolTip="{l:T picker.back}" AutomationProperties.Name="{l:T picker.back}">
+                        <l:PhIcon Kind="arrow-left" Mirrors="True" Size="16"/>
+                    </Button>
+                    <Button x:Name="ForwardButton" Grid.Column="1" Style="{StaticResource BarIcon}" Click="OnForward" ToolTip="{l:T picker.forward}" AutomationProperties.Name="{l:T picker.forward}">
+                        <l:PhIcon Kind="arrow-right" Mirrors="True" Size="16"/>
+                    </Button>
+                    <Button x:Name="UpButton" Grid.Column="2" Style="{StaticResource BarIcon}" Click="OnUp" ToolTip="{l:T picker.up}" AutomationProperties.Name="{l:T picker.up}">
+                        <l:PhIcon Kind="arrow-up" Size="16"/>
+                    </Button>
+                    <Button Grid.Column="3" Style="{StaticResource BarIcon}" Click="OnRefresh" ToolTip="{l:T picker.refresh}" AutomationProperties.Name="{l:T picker.refresh}">
+                        <l:PhIcon Kind="arrow-clockwise" Size="16"/>
+                    </Button>
+                    <Border Grid.Column="4" Margin="8,0" Height="34" CornerRadius="8" Background="{DynamicResource FieldFill}" BorderBrush="{DynamicResource StrokeStrong}" BorderThickness="1"
+                            Cursor="IBeam" MouseLeftButtonDown="OnAddressBar">
+                        <Grid>
+                            <DockPanel x:Name="CrumbBar">
+                                <l:PhIcon x:Name="SpotIcon" DockPanel.Dock="Left" Size="16" Margin="10,0,2,0" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                                <ScrollViewer x:Name="CrumbScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
+                                    <ItemsControl x:Name="Crumbs" Focusable="False" HorizontalAlignment="Left">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type e:PickerCrumb}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Style="{StaticResource Crumb}" Content="{Binding Label}" Click="OnCrumb" AutomationProperties.Name="{Binding Label}"/>
+                                                    <Button Style="{StaticResource Crumb}" Padding="4,0" Click="OnCrumbMenu" Visibility="{Binding Lists, Converter={StaticResource Vis}}"
+                                                            AutomationProperties.Name="{Binding Label}">
+                                                        <l:PhIcon Kind="caret-right" Mirrors="True" Size="11" Foreground="{DynamicResource TextSecondary}"/>
+                                                    </Button>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </DockPanel>
+                            <TextBox x:Name="AddressBox" Visibility="Collapsed" FlowDirection="LeftToRight" BorderThickness="0" Background="Transparent" Padding="6,0"
+                                     VerticalContentAlignment="Center" KeyDown="OnAddressKey" LostKeyboardFocus="OnAddressLost"/>
+                        </Grid>
+                    </Border>
+                    <Grid Grid.Column="5" Width="260">
+                        <TextBox x:Name="Search" Padding="30,0,8,0" VerticalContentAlignment="Center" TextChanged="OnSearch" KeyDown="OnSearchKey" AutomationProperties.Name="{l:T picker.search}"/>
+                        <l:PhIcon Kind="magnifying-glass" Size="15" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBlock x:Name="SearchHint" Margin="33,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource TextSecondary}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                </Grid>
+
+                <!-- The side list, and what the place holds -->
+                <Grid Grid.Row="2" Margin="8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="236"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TreeView x:Name="Pane" Background="Transparent" BorderThickness="0" Padding="0,2" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                              ItemContainerStyle="{StaticResource PaneRow}" SelectedItemChanged="OnPaneChoice" TreeViewItem.Expanded="OnPaneExpanded">
+                        <TreeView.Resources>
+                            <Style TargetType="TreeViewItem" BasedOn="{StaticResource PaneRow}"/>
+                        </TreeView.Resources>
+                        <TreeView.ItemTemplate>
+                            <HierarchicalDataTemplate DataType="{x:Type e:PaneItem}" ItemsSource="{Binding Children}">
+                                <DockPanel>
+                                    <l:PhIcon DockPanel.Dock="Right" Kind="push-pin" Size="12" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" Visibility="{Binding PinShown}"/>
+                                    <l:PhIcon x:Name="Icon" DockPanel.Dock="Left" Kind="{Binding Glyph}" Size="16" Margin="2,0,9,0" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock Text="{Binding Label}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                                <HierarchicalDataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                        <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource AccentText}"/>
+                                    </DataTrigger>
+                                </HierarchicalDataTemplate.Triggers>
+                            </HierarchicalDataTemplate>
+                        </TreeView.ItemTemplate>
+                    </TreeView>
+                    <Border Grid.Column="1" Width="1" Margin="2,4" Background="{DynamicResource Stroke}"/>
+                    <Grid Grid.Column="2">
+                        <ListBox x:Name="IconsList" SelectionMode="Extended" Background="Transparent" BorderThickness="0" Padding="8,4,4,4"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.ScrollChanged="OnScroll" IsTextSearchEnabled="True" TextSearch.TextPath="Name"
+                                 ItemContainerStyle="{StaticResource TileItem}" ItemTemplate="{StaticResource Tile}" SelectionChanged="OnSelection" KeyDown="OnListKey"
+                                 PreviewMouseLeftButtonDown="OnLassoPress" PreviewMouseMove="OnLassoMove" PreviewMouseLeftButtonUp="OnLassoUp" LostMouseCapture="OnLassoLost">
+                            <!-- Its own frame: the theme's list keeps its items in one column whatever panel it is given -->
+                            <ListBox.Template>
+                                <ControlTemplate TargetType="ListBox">
+                                    <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}" CanContentScroll="False"
+                                                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter/>
+                                    </ScrollViewer>
+                                </ControlTemplate>
+                            </ListBox.Template>
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.GroupStyle>
+                                <StaticResource ResourceKey="Parts"/>
+                            </ListBox.GroupStyle>
+                        </ListBox>
+                        <ListView x:Name="DetailsList" SelectionMode="Extended" Background="Transparent" BorderThickness="0" Padding="6,0,4,4" Visibility="Collapsed"
+                                  ScrollViewer.ScrollChanged="OnScroll" ScrollViewer.CanContentScroll="False" IsTextSearchEnabled="True" TextSearch.TextPath="Name"
+                                  ItemContainerStyle="{StaticResource RowItem}" SelectionChanged="OnSelection" KeyDown="OnListKey"
+                                  PreviewMouseLeftButtonDown="OnLassoPress" PreviewMouseMove="OnLassoMove" PreviewMouseLeftButtonUp="OnLassoUp" LostMouseCapture="OnLassoLost">
+                            <ListView.GroupStyle>
+                                <StaticResource ResourceKey="Parts"/>
+                            </ListView.GroupStyle>
+                            <ListView.View>
+                                <GridView AllowsColumnReorder="False" ColumnHeaderContainerStyle="{StaticResource Head}">
+                                    <GridViewColumn Width="360">
+                                        <GridViewColumn.Header>
+                                            <GridViewColumnHeader Style="{StaticResource Head}" Tag="Name" Click="OnSort">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{l:T picker.colName}"/>
+                                                    <l:PhIcon x:Name="NameCaret" Kind="caret-down" Size="10" Margin="6,0,0,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+                                                </StackPanel>
+                                            </GridViewColumnHeader>
+                                        </GridViewColumn.Header>
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate DataType="{x:Type e:PickerEntry}">
+                                                <DockPanel>
+                                                    <!-- A chosen file's number in its icon's place, so every name starts in one line -->
+                                                    <Grid DockPanel.Dock="Left" MinWidth="22" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                        <l:PhIcon x:Name="RowIcon" Kind="{Binding Icon}" Size="16" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                                                        <Border Background="{DynamicResource Accent}" CornerRadius="9" MinWidth="18" Height="18" Padding="4,0"
+                                                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NumberShown}">
+                                                            <TextBlock Text="{Binding Number}" Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        </Border>
+                                                    </Grid>
+                                                    <TextBlock Text="{Binding Name}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                </DockPanel>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsFolder}" Value="True">
+                                                        <Setter TargetName="RowIcon" Property="Weight" Value="Duotone"/>
+                                                        <Setter TargetName="RowIcon" Property="Foreground" Value="{DynamicResource AccentText}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding NumberShown}" Value="Visible">
+                                                        <Setter TargetName="RowIcon" Property="Visibility" Value="Hidden"/>
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Width="170">
+                                        <GridViewColumn.Header>
+                                            <GridViewColumnHeader Style="{StaticResource Head}" Tag="Date" Click="OnSort">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{l:T picker.colDate}"/>
+                                                    <l:PhIcon x:Name="DateCaret" Kind="caret-down" Size="10" Margin="6,0,0,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+                                                </StackPanel>
+                                            </GridViewColumnHeader>
+                                        </GridViewColumn.Header>
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate DataType="{x:Type e:PickerEntry}">
+                                                <TextBlock Text="{Binding ModifiedText}" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Width="130">
+                                        <GridViewColumn.Header>
+                                            <GridViewColumnHeader Style="{StaticResource Head}" Tag="Type" Click="OnSort">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{l:T picker.colType}"/>
+                                                    <l:PhIcon x:Name="TypeCaret" Kind="caret-down" Size="10" Margin="6,0,0,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+                                                </StackPanel>
+                                            </GridViewColumnHeader>
+                                        </GridViewColumn.Header>
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate DataType="{x:Type e:PickerEntry}">
+                                                <TextBlock Text="{Binding TypeText}" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Width="100">
+                                        <GridViewColumn.Header>
+                                            <GridViewColumnHeader Style="{StaticResource Head}" Tag="Size" Click="OnSort">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{l:T picker.colSize}"/>
+                                                    <l:PhIcon x:Name="SizeCaret" Kind="caret-down" Size="10" Margin="6,0,0,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+                                                </StackPanel>
+                                            </GridViewColumnHeader>
+                                        </GridViewColumn.Header>
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate DataType="{x:Type e:PickerEntry}">
+                                                <TextBlock Text="{Binding SizeText}" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" TextAlignment="Right"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                        <TextBlock x:Name="Message" Style="{StaticResource Caption}" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,48,0,0"
+                                   Visibility="Collapsed" IsHitTestVisible="False"/>
+                        <!-- The box dragged from the list's empty space, as Explorer draws it -->
+                        <Canvas x:Name="LassoLayer" IsHitTestVisible="False" ClipToBounds="True">
+                            <Border x:Name="Lasso" BorderBrush="{DynamicResource Accent}" BorderThickness="1" Visibility="Collapsed">
+                                <Border Background="{DynamicResource Accent}" Opacity="0.18"/>
+                            </Border>
+                        </Canvas>
+                    </Grid>
+                </Grid>
+
+                <!-- How many there are and how many are chosen; Details or Large icons -->
+                <DockPanel Grid.Row="3" Margin="18,4,12,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <RadioButton x:Name="DetailsButton" Style="{StaticResource ViewIcon}" Content="rows" Click="OnDetails"
+                                     ToolTip="{l:T picker.details}" AutomationProperties.Name="{l:T picker.details}"/>
+                        <RadioButton x:Name="IconsButton" Style="{StaticResource ViewIcon}" Content="squares-four" Click="OnIcons" Margin="2,0,0,0"
+                                     ToolTip="{l:T picker.largeIcons}" AutomationProperties.Name="{l:T picker.largeIcons}"/>
+                    </StackPanel>
+                    <TextBlock x:Name="Status" Style="{StaticResource Caption}" Margin="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                </DockPanel>
+
+                <!-- File name, the file type, Add and Cancel, as at the foot of Windows' Open window -->
+                <Border Grid.Row="4" Background="{DynamicResource BoxFill}" CornerRadius="0,0,16,16" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="18,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{l:T picker.fileName}" FontSize="13" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <TextBox x:Name="FileName" Grid.Column="1" VerticalContentAlignment="Center" FlowDirection="LeftToRight" KeyDown="OnFileNameKey" TextChanged="OnFileNameChanged"
+                                 AutomationProperties.Name="{l:T picker.fileName}"/>
+                        <!-- Room for a video's or a picture's types in every language; the longer sound list shows whole in its tooltip -->
+                        <ComboBox x:Name="Types" Grid.Column="2" MinWidth="200" MaxWidth="360" Margin="8,0,0,0" AutomationProperties.Name="{l:T picker.colType}"
+                                  ToolTip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button x:Name="AddButton" Grid.Column="3" Style="{StaticResource Primary}" Click="OnAdd" Margin="16,0,0,0" MinWidth="110"/>
+                        <Button Grid.Column="4" Style="{StaticResource Ghost}" Content="{l:T editor.cancel}" Click="OnCancel" Margin="8,0,0,0" MinWidth="96"/>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

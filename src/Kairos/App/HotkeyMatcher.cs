@@ -21,12 +21,13 @@ public sealed class HotkeyMatcher
     enum Mods : byte { None = 0, Ctrl = 1, Alt = 2, Shift = 4, Win = 8 }
 
     /// <summary>A hotkey as a look tests it: its key, the modifiers it wants and those that may be held too.</summary>
-    struct Entry(string id, Hotkey h)
+    /// <param name="alone">No other hotkey uses its key: F13 and Ctrl+F13 both set must each fire alone.</param>
+    struct Entry(string id, Hotkey h, bool alone)
     {
         public readonly string Id = id;
         public readonly Keys Key = h.Key;
         public readonly Mods Want = (h.Ctrl ? Mods.Ctrl : 0) | (h.Alt ? Mods.Alt : 0) | (h.Shift ? Mods.Shift : 0) | (h.Win ? Mods.Win : 0);
-        public readonly Mods MayAlsoHold = HotkeyParser.AllowsHeldKeys(h.Key) ? Mods.Ctrl | Mods.Shift : Mods.None;
+        public readonly Mods MayAlsoHold = alone && HotkeyParser.AllowsHeldKeys(h.Key) ? Mods.Ctrl | Mods.Shift : Mods.None;
         public bool IsDown;
     }
 
@@ -38,7 +39,7 @@ public sealed class HotkeyMatcher
 
     public void Set(IReadOnlyDictionary<string, Hotkey> keys)
     {
-        _entries = [.. keys.Select(k => new Entry(k.Key, k.Value))];
+        _entries = [.. keys.Select(k => new Entry(k.Key, k.Value, keys.Values.Count(o => o.Key == k.Value.Key) == 1))];
         Watched = [.. _entries.Select(e => e.Key).Distinct()];
     }
 

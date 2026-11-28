@@ -34,6 +34,8 @@ public static class LogLinesTests
         foreach (string secret in new[] { "Bank", "Secret", "My Server", "Alex", @"C:\Users" })
             Assert.True(!line.Contains(secret, StringComparison.Ordinal), $"no {secret} (window titles, paths): {line}");
         Assert.True(!line.Contains("key.", StringComparison.Ordinal), "the hotkeys have their own line");
+        Assert.True(!line.Contains("riot-screen", StringComparison.Ordinal) && !line.Contains("game-fallback", StringComparison.Ordinal),
+            "no switch that is gone: " + line);
     }
 
     [Test]
@@ -53,10 +55,10 @@ public static class LogLinesTests
         before.Audio.Layout = AudioLayout.Separate;
         before.Normalize();
         var added = SettingsStore.Copy(before);
-        added.Audio.Sources.Add(new AudioSource { Id = "app:spotify", Kind = AudioSourceKind.App, Target = "Spotify", OwnTrack = true });
+        added.Audio.Sources.Add(new AudioSource { Id = "app:spotify", Kind = AudioSourceKind.App, Target = "Spotify" });
         added.Audio.Sources.Add(new AudioSource { Id = "input:x", Kind = AudioSourceKind.Input, Target = "{0.0.1.00000000}.{guid}", Label = "Alex's AirPods" });
         string sources = LogLines.Changes(before, added, Kind)!;
-        Assert.True(sources.Contains("sources ", StringComparison.Ordinal) && sources.Contains("Spotify*", StringComparison.Ordinal), sources);
+        Assert.True(sources.Contains("sources ", StringComparison.Ordinal) && sources.Contains("other,Spotify,input", StringComparison.Ordinal), sources);
         Assert.True(!sources.Contains("AirPods", StringComparison.Ordinal) && !sources.Contains("guid", StringComparison.Ordinal),
             "a device row by its kind only, never its name: " + sources);
     }
@@ -74,9 +76,10 @@ public static class LogLinesTests
         static EngineStatus Status(uint lagged, uint skipped, uint total, uint rendered) =>
             new(true, false, 59.9, lagged, skipped, total, 300, 300, "obs_nvenc_h264_tex", 2560, 1440, 310, 600, @"D:\Clips", false, null,
                 RenderedFrames: rendered);
-        string line = LogLines.Health(Status(10, 20, 36_000, 36_000), Status(4, 2, 0, 0), cpuPercent: 3.4, ramMb: 312, drive: "C:", freeGb: 140);
-        Assert.Equal("health: replay on · 59.9 fps · skipped 0.05% · lagged 0.02% · cpu 3% · ram 312 MB · C: 140 GB free", line,
-            "skipped and lagged out of the frames since the last line");
+        string line = LogLines.Health(Status(10, 20, 36_000, 36_000), Status(4, 2, 0, 0), cpuOfOneCore: 3.4, ramMb: 312, drive: "C:", freeGb: 140,
+            writtenBytes: 3L << 30);
+        Assert.Equal("health: replay on · 59.9 fps · skipped 0.05% · lagged 0.02% · cpu 3.4% of one core · ram 312 MB · wrote 3.00 GB · C: 140 GB free", line,
+            "skipped and lagged out of the frames since the last line; the CPU of one core and what was written since it");
         Assert.True(LogLines.Health(Status(1, 1, 100, 5100), Status(9, 9, 5000, 5000), 1, 300, "C:", 10).Contains("skipped 1.00%", StringComparison.Ordinal),
             "counters reset by a rebuild: counted from zero");
         // A user's log after a rebuild: "lagged 885.50%" (the session's late pictures over the new pipeline's frames).
@@ -98,6 +101,29 @@ public static class LogLinesTests
     }
 
     [Test]
+    public static void Share_lines_say_what_happened_and_never_a_path_a_link_or_an_account()
+    {
+        Assert.Equal("share: converted to 1920x1080 at 60 fps, 12.0 Mb/s: 18.2 MB via h264_nvenc in 9.4 s",
+            LogLines.ShareConverted(1920, 1080, 60, 12_000_000, 18_200_000, "h264_nvenc", TimeSpan.FromSeconds(9.4)), "a conversion");
+        Assert.Equal("share: a part copied as it is, 30.0 s, 41.3 MB", LogLines.ShareCut(30, 41_300_000), "a cut");
+        Assert.True(LogLines.ShareConverted(1920, 1080, 60, 12_000_000, 18_200_000, "h264_nvenc", TimeSpan.FromSeconds(9.4), passes: 2)
+            .EndsWith(" in 9.4 s, written twice to fit"), "a size retry");
+        Assert.Equal("share: the copy made before taken again, 18.2 MB", LogLines.ShareKept(18_200_000), "a copy taken again");
+        string failed = LogLines.ShareFailed("conversion", new Engine.Share.ShareException(@"The clip was not found: D:\Sam\Clips\a b.mp4"),
+            TimeSpan.FromSeconds(3.1));
+        Assert.Equal("share: conversion failed after 3.1 s: The clip was not found: <path>", failed, "Kairos's words, the path cut off");
+        Assert.True(!LogLines.ShareFailed("cut", new IOException(@"\\nas\Alex\a.mp4 is in use"), TimeSpan.Zero).Contains("Alex", StringComparison.Ordinal),
+            "any other error by its kind only");
+        Assert.Equal("publish: TikTok posted in 48 s", LogLines.Published("TikTok", "Posted", null, TimeSpan.FromSeconds(48)), "posted");
+        Assert.Equal("publish: Instagram handed over at step 'next2' after 61 s",
+            LogLines.Published("Instagram", "NeedsUser", "next2", TimeSpan.FromSeconds(61)), "handed over");
+        Assert.Equal("publish: X cancelled after 12 s", LogLines.Published("X", "Cancelled", null, TimeSpan.FromSeconds(12)), "cancelled");
+        Assert.Equal("publish: TikTok failed after 5 s (COMException)",
+            LogLines.PublishFailed("TikTok", new System.Runtime.InteropServices.COMException("https://www.tiktok.com/@alex"), TimeSpan.FromSeconds(5)),
+            "a failure by its kind, never what it said");
+    }
+
+    [Test]
     public static void A_clip_from_the_disk_says_how_full_its_picture_was()
     {
         Assert.Equal("clip from the disk: 10800 pictures, 100% of the frame rate", LogLines.RingClip(10800, 1, 0), "a full clip");
@@ -110,6 +136,24 @@ public static class LogLinesTests
     {
         Assert.Equal("session: 5h11m · clips saved 3 · not saved 1 · screenshots 0 · hotkey presses 0",
             LogLines.Session(TimeSpan.FromMinutes(311), saved: 3, notSaved: 1, shots: 0, presses: 0), "one line at the end");
+    }
+
+    [Test]
+    public static void Log_lines_never_carry_a_clips_folder_chosen_elsewhere()
+    {
+        string? before = ObsLog.ClipsFolder;
+        try
+        {
+            ObsLog.ClipsFolder = @"D:\Sara\Clips\";
+            Assert.Equal(@"clip saved: %CLIPS%\Valorant\Valorant 2026-11-10.mp4", ObsLog.Private(@"clip saved: D:\Sara\Clips\Valorant\Valorant 2026-11-10.mp4"),
+                "the folder's name goes");
+            ObsLog.ClipsFolder = null;
+            Assert.Equal("nothing here", ObsLog.Private("nothing here"), "no folder known: as it is");
+        }
+        finally
+        {
+            ObsLog.ClipsFolder = before;
+        }
     }
 
     [Test]
@@ -147,5 +191,26 @@ public static class LogLinesTests
         Assert.Equal(AppInfo.EngineMutex, AppInfo.EngineLock(null), "the installed Kairos: its one lock");
         Assert.Equal(AppInfo.EngineMutex, AppInfo.EngineLock(""), "no pipe given: the same");
         Assert.True(AppInfo.EngineLock("KairosLogTest42") != AppInfo.EngineMutex, "a test run's own: beside the installed one");
+    }
+
+    /// <summary>A crash just ends the log: the next start says the last session ended without a clean exit.</summary>
+    [Test]
+    public static void An_unclean_end_is_said_in_the_log()
+    {
+        Assert.Equal("session: the last one ended without a clean exit (a crash, a power cut or the process was ended)",
+            LogLines.UncleanEnd(0, "1.2.0"), "after a long run");
+        Assert.Equal("session: the last one ended without a clean exit (a crash, a power cut or the process was ended) — 2 early in a row for 1.2.0",
+            LogLines.UncleanEnd(2, "1.2.0"), "a version that keeps ending early");
+    }
+
+    /// <summary>A clips folder outside the user's folder ("D:\Sam\Clips") still names its owner: the log says which one and its drive.</summary>
+    [Test]
+    public static void The_pipeline_line_names_the_clips_folders_kind_and_drive_only()
+    {
+        Assert.Equal("chosen on D:", LogLines.ClipsFolder(@"D:\Sam\Clips", fellBack: false), "the chosen one");
+        Assert.Equal("fallback on C:", LogLines.ClipsFolder(@"C:\Users\Sam\Videos\Kairos", fellBack: true), "the fallback");
+        Assert.Equal("protected on C:", LogLines.ClipsFolder(@"C:\Users\Sam\Videos\Kairos", fellBack: true, blocked: true), "a security app refused the chosen one");
+        Assert.Equal("network", LogLines.Drive(@"\\nas\Sam\Clips"), "a share: no server, no folder");
+        Assert.Equal("E:", LogLines.Drive(@"E:\.kairos-replay\0a1b2c3d"), "the ring's drive");
     }
 }

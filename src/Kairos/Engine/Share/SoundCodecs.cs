@@ -41,6 +41,18 @@ static unsafe class SoundCodecs
     /// <summary>What a sound graph ends with before <see cref="OpenAac"/>'s encoder.</summary>
     public const string AacFormat = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo";
 
+    /// <summary>
+    /// The one limiter on the sound Kairos writes itself: peaks held at -1 dBFS (0.891), with no auto-level (alimiter's own
+    /// default would raise the sound back to full), and its look-ahead made up for and flushed at the end (latency).
+    /// </summary>
+    public const string Limiter = "alimiter=limit=0.891:attack=5:release=50:level=0:latency=1";
+
+    /// <summary><see cref="Limiter"/>'s ceiling as a level (-1 dBFS): the editor's preview holds its mix there too.</summary>
+    public const float LimitLevel = 0.891f;
+
+    /// <summary>What every AAC encode Kairos makes ends with: <see cref="Limiter"/>, then <see cref="AacFormat"/>.</summary>
+    public const string LimitedAac = Limiter + "," + AacFormat;
+
     /// <summary>The AAC encoder, opened: 48 kHz stereo at <paramref name="bitrate"/>, its header kept for the MP4.</summary>
     public static AVCodecContext* OpenAac(long bitrate)
     {

@@ -143,7 +143,7 @@ public static class SharePlannerTests
         Assert.Equal(new SizeStep(1440, true), SharePlanner.DefaultSize(SharePlanner.Spec(SharePlatform.Copy), 30, 2560, 1440, 60, 192_000, false), "copy without a limit");
         Assert.Equal(new SizeStep(1440, true), SharePlanner.DefaultSize(SharePlanner.Spec(SharePlatform.TikTok), 30, 2560, 1440, 60, 192_000, false), "TikTok");
         Assert.Equal(new SizeStep(1440, true), SharePlanner.DefaultSize(SharePlanner.Spec(SharePlatform.Instagram), 30, 2560, 1440, 60, 192_000, false), "Instagram");
-        Assert.Equal(new SizeStep(810, true), SharePlanner.DefaultSize(SharePlanner.Spec(SharePlatform.TikTok), 30, 2560, 1440, 60, 192_000, true), "TikTok 9:16 cut");
+        Assert.Equal(new SizeStep(1080, false), SharePlanner.DefaultSize(SharePlanner.Spec(SharePlatform.TikTok), 30, 2560, 1440, 60, 192_000, true), "TikTok 9:16: the sites' 1080 wide");
         Assert.Equal(new SizeStep(1080, false), SharePlanner.DefaultSize(SharePlanner.Spec(SharePlatform.X), 30, 2560, 1440, 60, 192_000, false), "X: 1080p");
         Assert.Equal(new SizeStep(1080, true), SharePlanner.DefaultSize(SharePlanner.Spec(SharePlatform.X), 30, 1920, 1080, 60, 192_000, false), "a 1080p clip on X");
     }
@@ -185,9 +185,9 @@ public static class SharePlannerTests
     [Test]
     public static void Copy_sizes_are_original_and_discords_limits()
     {
-        Assert.Equal("0,10,50,500", string.Join(",", SharePlanner.CopySizes), "Original, free, Nitro Basic, Nitro");
+        Assert.Equal("0,20,50,500", string.Join(",", SharePlanner.CopySizes), "Original, free (20 MB since 2026-08-13), Nitro Basic, Nitro");
         Assert.Equal(long.MaxValue, SharePlanner.CopySpec(0).MaxBytes, "Original: no limit");
-        Assert.Equal(10_000_000L, SharePlanner.CopySpec(10).MaxBytes, "10 MB");
+        Assert.Equal(20_000_000L, SharePlanner.CopySpec(20).MaxBytes, "20 MB");
     }
 
     [Test]
@@ -218,5 +218,71 @@ public static class SharePlannerTests
         double fit = SharePlanner.SecondsThatFit(SharePlanner.CopySpec(10), 2560, 1440, false);
         Assert.True(fit > 100 && fit < 200, $"10 MB at 1440p: {fit:0} s");
         Assert.Equal(double.PositiveInfinity, SharePlanner.SecondsThatFit(SharePlanner.CopySpec(0), 2560, 1440, false), "Original");
+    }
+
+    [Test]
+    public static void Vertical_shares_go_out_1080_wide_unless_the_cut_is_wider()
+    {
+        SizeStep Vertical(ShareSpec spec, int width, int height, double seconds = 30) =>
+            SharePlanner.DefaultSize(spec, seconds, width, height, 60, 192_000, vertical: true);
+        var tiktok = SharePlanner.Spec(SharePlatform.TikTok);
+        Assert.Equal(new SizeStep(1080, false), Vertical(tiktok, 1920, 1080), "1080p's 606 wide cut enlarged to 1080");
+        Assert.Equal(new SizeStep(1080, false), Vertical(tiktok, 2560, 1440), "1440p's 810 wide cut enlarged to 1080");
+        Assert.Equal(new SizeStep(1214, true), Vertical(tiktok, 3840, 2160), "4K's cut is wider: its own size");
+        Assert.Equal(new SizeStep(1080, false), Vertical(SharePlanner.Spec(SharePlatform.X), 2560, 1440), "X too");
+        Assert.True(Vertical(Limited20Mb, 2560, 1440, 300).ShortSide < 1080, "a size limit still steps it down");
+        Assert.Equal(new SizeStep(1440, true), SharePlanner.DefaultSize(tiktok, 30, 2560, 1440, 60, 192_000, vertical: false), "landscape: as before");
+    }
+
+    [Test]
+    public static void A_vertical_cut_is_scaled_to_exactly_9_16()
+    {
+        var f = SharePlanner.Frame(1920, 1080, vertical: true, cropPosition: 0.5, shortSide: 1080);
+        Assert.Equal((1080, 1920), (f.Width, f.Height), "1080x1920, not 1080x1924");
+        var own = SharePlanner.Frame(1920, 1080, vertical: true, cropPosition: 1, shortSide: 0);
+        Assert.Equal((606, 1080), (own.Width, own.Height), "its own size is left as it is");
+        var plan = SharePlanner.Plan(SharePlanner.Spec(SharePlatform.TikTok), 0, 30, 1920, 1080, 60, 192_000, true, 0.5, SharePlanner.VerticalWidth);
+        Assert.Equal((1080, 1920, 12_000_000L), (plan.Width, plan.Height, plan.VideoBitrate), "the full rate: as many pixels as 1080p");
+    }
+
+    [Test]
+    public static void Phones_get_h264_only()
+    {
+        Assert.True(SharePlanner.PlaysOnPhones("h264"), "H.264 plays on every phone");
+        foreach (string codec in new[] { "hevc", "av1", "vp9" })
+            Assert.True(!SharePlanner.PlaysOnPhones(codec), codec + ": converted for phones and chat apps");
+        Assert.True(SharePlanner.PlaysEverywhere("av1") && !SharePlanner.PlaysEverywhere("hevc"), "a drag keeps AV1, never HEVC");
+    }
+
+    [Test]
+    public static void A_clip_that_already_fits_goes_as_it_is()
+    {
+        // 1920x1080 at 60 fps, 30 s, 30 MB (8 Mb/s with its sound).
+        var info = new MediaInfo(30, 1920, 1080, 60, "h264", "aac", 160_000, 1, Bytes: 30_000_000);
+        SharePlan PlanOn(SharePlatform site, MediaInfo clip, bool vertical = false) =>
+            SharePlanner.Plan(SharePlanner.Spec(site), 0, 30, clip.Width, clip.Height, clip.Fps, SharePlanner.AudioBitrateOf(clip), vertical, 0.5, 1080);
+        var tiktok = PlanOn(SharePlatform.TikTok, info);
+        Assert.True(SharePlanner.CopiesAsItIs(tiktok, info, long.MaxValue), "H.264 at TikTok's own size and rate");
+        Assert.True(!SharePlanner.CopiesAsItIs(tiktok, info with { VideoCodec = "av1" }, long.MaxValue), "AV1 is converted");
+        Assert.True(!SharePlanner.CopiesAsItIs(PlanOn(SharePlatform.TikTok, info, vertical: true), info, long.MaxValue), "9:16 is cropped");
+        var big = info with { Width = 2560, Height = 1440 };
+        Assert.True(!SharePlanner.CopiesAsItIs(PlanOn(SharePlatform.X, big), big, long.MaxValue), "1440p scaled to X's 1080p");
+        Assert.True(!SharePlanner.CopiesAsItIs(tiktok, info with { Bytes = 225_000_000 }, long.MaxValue), "60 Mb/s: more than a conversion sends");
+        Assert.True(!SharePlanner.CopiesAsItIs(tiktok, info, 20_000_000), "over the size");
+        Assert.True(!SharePlanner.CopiesAsItIs(tiktok, info with { Bytes = 0 }, long.MaxValue), "size unknown");
+        Assert.True(!SharePlanner.CopiesAsItIs(tiktok with { AudioBitrate = 96_000 }, info, long.MaxValue), "the sound made smaller");
+    }
+
+    [Test]
+    public static void A_youtube_title_is_the_caption_within_youtubes_rules()
+    {
+        Assert.Equal("#EldenRing #gaming", SharePlanner.YouTubeTitle(" #EldenRing #gaming ", vertical: false), "as it is");
+        Assert.Equal("#EldenRing #gaming #Shorts", SharePlanner.YouTubeTitle("#EldenRing #gaming", vertical: true), "a Short says so");
+        Assert.Equal("Sam's #shorts", SharePlanner.YouTubeTitle("Sam's #shorts", vertical: true), "said once");
+        Assert.Equal("a b", SharePlanner.YouTubeTitle("a <b>", vertical: false), "YouTube refuses < and >");
+        Assert.Equal("", SharePlanner.YouTubeTitle("", vertical: true), "empty: YouTube keeps the file's name");
+        string longTitle = SharePlanner.YouTubeTitle(new string('x', 99) + "😀", vertical: true);
+        Assert.True(longTitle.Length <= 100 && longTitle.EndsWith(" #Shorts") && !char.IsHighSurrogate(longTitle[^9]), longTitle);
+        Assert.Equal(SharePlanner.Spec(SharePlatform.X).MaxSeconds, SharePlanner.Spec(SharePlatform.All).MaxSeconds, "everywhere is still X's 2:20 (YouTube is not in it)");
     }
 }

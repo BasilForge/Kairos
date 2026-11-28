@@ -5,8 +5,6 @@ namespace Kairos.Tests;
 
 public static class ClipTests
 {
-    static string TempDir() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kairos-tests", Guid.NewGuid().ToString("N"))).FullName;
-
     /// <summary>A user's Genshin Impact clips all went to "Desktop": its anti-cheat lets Kairos read neither its file nor its product.</summary>
     [Test]
     public static void A_game_kairos_cannot_open_is_named_after_its_window()
@@ -19,7 +17,7 @@ public static class ClipTests
     }
 
     /// <summary>
-    /// A user saved from a macro (Kairos.exe --send save) with the desktop in front: his ARC Raiders clips all went to
+    /// A user saved from a macro (Kairos.exe --send save) with the desktop in front: their ARC Raiders clips all went to
     /// "Desktop". A save from the desktop or Kairos's own window goes to the game in front within the clip's length.
     /// </summary>
     [Test]
@@ -121,6 +119,9 @@ public static class ClipTests
             File.WriteAllBytes(target, [1]);
             Assert.Equal(Path.Combine(dir, "Desktop 2026-10-14 23-17-00 (2).mp4"), ClipOrganizer.FreePath(target), "taken by a clip saved that second");
             Assert.Equal(1, File.ReadAllBytes(target).Length, "the clip is untouched");
+            string next = Path.Combine(dir, "Desktop 2026-10-14 23-17-01.mp4");
+            Assert.Equal(Path.Combine(dir, "Desktop 2026-10-14 23-17-01 (2).mp4"), ClipOrganizer.FreePath(next, taken: next.ToUpperInvariant()),
+                "taken by a clip of that second still being written (no file yet)");
         }
         finally
         {
@@ -131,7 +132,7 @@ public static class ClipTests
     [Test]
     public static void Move_adds_suffix_when_target_exists()
     {
-        string dir = TempDir();
+        string dir = Folder();
         string target = Path.Combine(dir, "App", "App 2026-10-12 18-30-05.mp4");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.WriteAllText(target, "old");
@@ -148,23 +149,102 @@ public static class ClipTests
     [Test]
     public static void Usable_preferred_folder_is_kept()
     {
-        string folder = ClipOrganizer.ResolveFolder(@"E:\Clips", _ => true, out bool fellBack);
-        Assert.Equal(@"E:\Clips", folder, "folder");
-        Assert.Equal(false, fellBack, "fell back");
+        var choice = ClipOrganizer.ResolveFolder(@"E:\Clips", _ => (true, false));
+        Assert.Equal(new ClipOrganizer.FolderChoice(@"E:\Clips", false, false, false), choice, "kept, nothing to say");
     }
 
     [Test]
     public static void Unusable_folder_falls_back_to_videos()
     {
         string videos = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Kairos");
-        string folder = ClipOrganizer.ResolveFolder(@"Q:\Gone", p => p == videos, out bool fellBack);
-        Assert.Equal(videos, folder, "videos folder");
-        Assert.Equal(true, fellBack, "fell back");
+        var choice = ClipOrganizer.ResolveFolder(@"Q:\Gone", p => (p == videos, false));
+        Assert.Equal(new ClipOrganizer.FolderChoice(videos, true, false, false), choice, "videos folder");
 
-        string none = ClipOrganizer.ResolveFolder(@"Q:\Gone", _ => false, out bool fellBack2);
-        Assert.Equal(videos, none, "nothing usable still names videos");
-        Assert.Equal(true, fellBack2, "fell back");
+        var none = ClipOrganizer.ResolveFolder(@"Q:\Gone", _ => (false, false));
+        Assert.Equal(new ClipOrganizer.FolderChoice(@"Q:\Gone", false, true, false), none, "nothing usable: the chosen folder, never another one claimed");
     }
+
+    /// <summary>
+    /// Controlled folder access guards Videos too, so where it refuses the chosen folder it refuses Videos\Kairos as well:
+    /// a third place, the user's own folder, is outside every folder it guards by default.
+    /// </summary>
+    [Test]
+    public static void A_third_folder_in_the_users_own_folder_is_tried()
+    {
+        string own = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Kairos");
+        var tried = new List<string>();
+        var choice = ClipOrganizer.ResolveFolder(@"Q:\Gone", p =>
+        {
+            tried.Add(p);
+            return (p == own, true);
+        });
+        Assert.True(choice.Folder == own && choice.FellBack && !choice.NoneUsable, $"the user's own folder ({choice})");
+        Assert.Equal(3, tried.Count, "the chosen one, Videos, then the user's own folder");
+        Assert.True(!ClipOrganizer.InProtectedPlace(own), "outside every folder Controlled folder access guards by default");
+        Assert.True(ClipOrganizer.InProtectedPlace(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Kairos")), "Videos is guarded");
+        Assert.True(!choice.Blocked, "a missing drive is no security app's doing, even refused");
+    }
+
+    /// <summary>
+    /// A write refused inside a folder security apps guard (Controlled folder access, an antivirus's ransomware shield) is
+    /// told apart from a folder that is gone or refused elsewhere. A deny-write rule on a temp folder stands in for the
+    /// security app; the places it guards are given (no real folder of the user's is touched).
+    /// </summary>
+    [Test]
+    public static void A_denied_write_in_a_protected_place_is_told_apart()
+    {
+        string root = Folder();
+        string guarded = Path.Combine(root, "Videos");
+        string folder = Directory.CreateDirectory(Path.Combine(guarded, "Kairos")).FullName;
+        var info = new DirectoryInfo(folder);
+        var deny = new System.Security.AccessControl.FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+            System.Security.AccessControl.FileSystemRights.CreateFiles | System.Security.AccessControl.FileSystemRights.CreateDirectories,
+            System.Security.AccessControl.AccessControlType.Deny);
+        var rights = info.GetAccessControl();
+        rights.AddAccessRule(deny);
+        info.SetAccessControl(rights);
+        try
+        {
+            Assert.True(!ClipOrganizer.CanWrite(folder, out bool denied) && denied, "refused: access denied");
+            (bool, bool) Probe(string f) => f == folder ? (ClipOrganizer.CanWrite(f, out bool d), d) : (true, false);
+            var inside = ClipOrganizer.ResolveFolder(folder, Probe, [guarded]);
+            Assert.True(inside is { Blocked: true, FellBack: true, NoneUsable: false }, $"in a guarded place: a security app's, clips elsewhere ({inside})");
+            var outside = ClipOrganizer.ResolveFolder(folder, Probe, [Path.Combine(root, "Pictures")]);
+            Assert.True(outside is { Blocked: false, FellBack: true }, $"the same refusal elsewhere: not said to be a security app's ({outside})");
+            char missing = "QRSTUVWXYZ".First(c => !Directory.Exists($"{c}:\\"));
+            Assert.True(!ClipOrganizer.CanWrite($@"{missing}:\Gone\Kairos", out bool gone) && !gone, "a missing drive: not denied");
+        }
+        finally
+        {
+            rights.RemoveAccessRule(deny);
+            info.SetAccessControl(rights);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>The Status notice says why clips are not in the chosen folder: a security app, none that takes them, or it is gone.</summary>
+    [Test]
+    public static void The_status_notice_says_why_clips_are_elsewhere() => LanguageTests.WithLanguage("en", () =>
+    {
+        var s = new Kairos.Settings.AppSettings();
+        s.Output.Folder = @"C:\Users\Sam\Videos\Kairos";
+        s.Normalize();
+        var vm = new Kairos.Ui.SettingsViewModel();
+        vm.SeedSettings(s);
+        string Warning(string clips, bool fellBack, bool blocked = false, bool none = false)
+        {
+            vm.SeedStatus(new StatusDto(new EngineStatus(true, false, 60, 0, 0, 0, 0, 300, "", 0, 0, 0, 0, clips, fellBack, null,
+                FolderBlocked: blocked, FolderUnusable: none), null, null, false, false, "1.2.0"));
+            Assert.True(!vm.FolderWarning.Contains(@"s\"), "a folder is never broken onto two lines at its \\"); // a word joiner each side
+            return vm.FolderWarning.Replace("⁠", "");
+        }
+        Assert.Equal("", Warning(s.Output.Folder, false), "the chosen folder: nothing to say");
+        Assert.Equal(@"Windows Security or your antivirus keeps Kairos out of C:\Users\Sam\Videos\Kairos, so clips go to C:\Users\Sam\Kairos",
+            Warning(@"C:\Users\Sam\Kairos", true, blocked: true), "a security app");
+        Assert.Equal("Kairos can't write in the clips folder: choose another one", Warning(s.Output.Folder, false, blocked: true, none: true),
+            "none takes clips: no other place is claimed");
+        Assert.Equal(@"The clips folder is unavailable, so clips go to C:\Users\Sam\Kairos", Warning(@"C:\Users\Sam\Kairos", true), "gone");
+    });
 
     [Test]
     public static void Janitor_deletes_oldest_until_under_limit()

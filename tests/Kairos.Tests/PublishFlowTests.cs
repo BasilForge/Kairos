@@ -65,6 +65,35 @@ public static class PublishFlowTests
     }
 
     [Test]
+    public static void A_verification_pauses_the_step_and_carries_on_without_starting_over()
+    {
+        var flow = new PublishFlow(Recipe(
+            new RecipeStep("box", StepKind.WaitFor, "true", TimeSpan.FromSeconds(10)),
+            new RecipeStep("uploaded", StepKind.WaitFor, "x", TimeSpan.FromMinutes(15))), "hi");
+        flow.StepResult(true, 1 * S);
+        flow.StepResult(false, 2 * S);
+        flow.CheckSeen(true);
+        Assert.Equal((PublishState.NeedsCheck, "share.pub.check"), (flow.State, flow.StatusKey), "the window comes up with the reason");
+        flow.StepResult(false, TimeSpan.FromMinutes(20));
+        Assert.Equal(PublishState.NeedsCheck, flow.State, "no time runs out while the user does the check");
+        flow.LoginSeen(false);
+        Assert.Equal(PublishState.NeedsCheck, flow.State, "a check is not a sign-in");
+        flow.CheckSeen(false);
+        Assert.Equal((PublishState.Running, "uploaded", false), (flow.State, flow.Current!.Name, flow.TakeRestart()),
+            "the same step goes on: nothing is loaded again, an upload going on is kept");
+        flow.StepResult(false, TimeSpan.FromMinutes(21));
+        flow.StepResult(false, TimeSpan.FromMinutes(35));
+        Assert.Equal(PublishState.Running, flow.State, "its time starts afresh after the check");
+        flow.StepResult(false, TimeSpan.FromMinutes(37));
+        Assert.Equal(PublishState.NeedsUser, flow.State, "and still ends");
+
+        var signingIn = new PublishFlow(Recipe(new RecipeStep("box", StepKind.WaitFor, "x", TimeSpan.FromSeconds(10))), "hi");
+        signingIn.LoginSeen(true);
+        signingIn.CheckSeen(true);
+        Assert.Equal(PublishState.NeedsLogin, signingIn.State, "a check on the sign-in page is part of signing in");
+    }
+
+    [Test]
     public static void Caption_steps_are_skipped_when_there_is_no_caption()
     {
         var flow = new PublishFlow(Recipe(
@@ -79,7 +108,8 @@ public static class PublishFlowTests
         var x = PublishRecipe.For(SharePlatform.X, "#EldenRing #gaming");
         Assert.Equal("https://x.com/intent/post?text=%23EldenRing%20%23gaming", x.StartUrl, "X composer with caption");
         Assert.True(x.Steps.Any(s => s.Kind == StepKind.Attach && s.Js.Contains("[role=dialog] input[data-testid=fileInput]")), "X attaches in the dialog, not the timeline box");
-        Assert.True(x.Steps.Any(s => s.Kind == StepKind.Click && s.Js.Contains("tweetButton")), "X post button");
+        Assert.True(!x.Steps.Any(s => s.Kind == StepKind.Click), "Kairos never presses X's Post");
+        Assert.True(x.Steps[^1] is { Kind: StepKind.Done, Reveal: true } last && last.Js.Contains("/status/"), "X ends on its own 'Your post was sent' with the window up");
 
         var t = PublishRecipe.For(SharePlatform.TikTok, "x");
         Assert.True(t.Steps.Any(s => s.Kind == StepKind.Click && s.Js.Contains("post_video_button")), "TikTok post button");
@@ -92,12 +122,30 @@ public static class PublishFlowTests
     }
 
     [Test]
+    public static void X_leaves_the_post_to_the_user()
+    {
+        var recipe = PublishRecipe.For(SharePlatform.X, "#gaming");
+        var flow = new PublishFlow(recipe, "#gaming");
+        flow.StepResult(true, 1 * S);
+        flow.StepResult(true, 2 * S);
+        Assert.True(flow.Current is { Name: "sent", Reveal: true }, "after the file, the window comes up for the user");
+        Assert.Equal("share.pub.pressPost", flow.StatusKey, "the panel says to press Post");
+        flow.StepResult(false, 3 * S);
+        flow.StepResult(false, TimeSpan.FromMinutes(20));
+        Assert.Equal(PublishState.Running, flow.State, "the user has time to write and post");
+        flow.StepResult(false, TimeSpan.FromMinutes(31));
+        Assert.Equal((PublishState.NeedsUser, "sent"), (flow.State, flow.FailedStep), "after half an hour the window stays theirs");
+        Assert.True(!recipe.Steps.Any(s => s.Reveal && s.Name != "sent"), "only the last step");
+        Assert.True(!PublishRecipe.For(SharePlatform.TikTok, "x").Steps.Any(s => s.Reveal) && !PublishRecipe.For(SharePlatform.Instagram, "x").Steps.Any(s => s.Reveal),
+            "TikTok and Instagram post by themselves");
+    }
+
+    [Test]
     public static void Pictures_use_each_sites_photo_upload()
     {
         var x = PublishRecipe.For(SharePlatform.X, "x", picture: true);
-        Assert.True(x.Steps.Any(s => s.Js.Contains("[data-testid=attachments] img")), "X waits for the attached picture");
-        Assert.True(!x.Steps.Any(s => s.Js.Contains("attachments] video")), "not for a video");
-        Assert.True(PublishRecipe.For(SharePlatform.X, "x").Steps.Any(s => s.Js.Contains("attachments] video")), "videos as before");
+        Assert.True(x.Steps.Any(s => s.Kind == StepKind.Attach && s.Js.Contains("[role=dialog] input[data-testid=fileInput]")), "X takes the picture in the dialog's box");
+        Assert.True(x.Steps[^1].Reveal && !x.Steps.Any(s => s.Kind == StepKind.Click), "the user posts it, as a video");
 
         var t = PublishRecipe.For(SharePlatform.TikTok, "x", picture: true);
         Assert.True(t.StartUrl.EndsWith("/tiktokstudio/upload?tab=photo", StringComparison.Ordinal), "TikTok's Photos tab (seen 2026-10-15)");

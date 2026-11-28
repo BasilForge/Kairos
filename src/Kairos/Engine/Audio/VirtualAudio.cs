@@ -7,7 +7,8 @@ public enum VirtualRole { Game, Chat, Media, System }
 /// played on the headphones or speakers you listen on (SteelSeries Sonar: Windows can record that device), or only on
 /// a recording device (GoXLR's Broadcast Stream Mix), so no playback device has all of it.
 /// </summary>
-public sealed record VirtualDevice(string Brand, VirtualRole Role, bool MixOnYourDevice = false, bool MixOnARecordingDevice = false)
+/// <param name="ChatApart">A headset's own Game or Chat device (SteelSeries Arctis, ASTRO): chat plays on its Chat device only.</param>
+public sealed record VirtualDevice(string Brand, VirtualRole Role, bool MixOnYourDevice = false, bool MixOnARecordingDevice = false, bool ChatApart = false)
 {
     /// <summary>Whether recording it as the system sound misses the game (a chat or media device).</summary>
     public bool MissesTheGame => Role is VirtualRole.Chat or VirtualRole.Media;
@@ -24,9 +25,11 @@ public static class VirtualAudio
     /// A mixer app: the word its devices' names carry (written without spaces, matched with spaces and case aside: Windows
     /// names a GoXLR Mini "GO XLR MINI"), its name, its own exe when that exe plays everyone's sound again, mixed
     /// (capturing it records every other app a second time, a moment late), whether it plays all it mixes on your own
-    /// headphones or speakers, and the words of the recording devices that carry its whole mix and the voice alone.
+    /// headphones or speakers, and the words of the recording devices that carry its whole mix and the voice alone. A
+    /// headset that splits game and chat itself (ChatApart) may name its chat device its own way (ChatWords).
     /// </summary>
-    sealed record Mixer(string[] Match, string Brand, string? App = null, bool MixOnYourDevice = false, string[]? WholeMix = null, string? Voice = null);
+    sealed record Mixer(string[] Match, string Brand, string? App = null, bool MixOnYourDevice = false, string[]? WholeMix = null, string? Voice = null,
+        bool ChatApart = false, string[]? ChatWords = null);
 
     /// <summary>
     /// GoXLR mixes in the hardware: its playback devices are the mixer's inputs and its mix comes back as the recording
@@ -45,6 +48,9 @@ public static class VirtualAudio
         new(["MIXLINE"], "Logitech MIXLINE", App: "MIXLINE", MixOnYourDevice: true, WholeMix: ["MIXLINEStream", "MIXLINERecord"]),
         new(["Voicemeeter"], "Voicemeeter", App: "voicemeeter"),
         new(["NVIDIABroadcast"], "NVIDIA Broadcast", App: "NVIDIA Broadcast"),
+        // Headsets with their own Game and Chat devices (after Sonar, which wins for its own); ASTRO calls its chat Voice.
+        new(["Arctis"], "SteelSeries Arctis", ChatApart: true),
+        new(["ASTRO"], "ASTRO", ChatApart: true, ChatWords: ["Voice"]),
     ];
 
     static readonly (string Word, VirtualRole Role)[] Roles =
@@ -88,6 +94,9 @@ public static class VirtualAudio
     {
         if (BrandOf(name) is not { } mixer)
             return null;
+        // A headset's own chat word first, never a general one ("Voicemeeter Input" would be a chat device).
+        if (mixer.ChatWords is { } chatWords && SaysAny(name, chatWords))
+            return new VirtualDevice(mixer.Brand, VirtualRole.Chat, ChatApart: true);
         // The role is the device's own word, before the app's name in brackets ("Chat (TC-Helicon GoXLR)", "Sonar - Chat").
         string own = name.Contains(" - ", StringComparison.Ordinal) ? name[(name.IndexOf(" - ", StringComparison.Ordinal) + 3)..] : name;
         int bracket = own.IndexOf('(');
@@ -97,7 +106,9 @@ public static class VirtualAudio
         var role = Roles.FirstOrDefault(r => own.Contains(r.Word, StringComparison.OrdinalIgnoreCase));
         if (role.Word == null)
             role = Roles.FirstOrDefault(r => name.Contains(r.Word, StringComparison.OrdinalIgnoreCase));
-        return new VirtualDevice(mixer.Brand, role.Word == null ? VirtualRole.System : role.Role, mixer.MixOnYourDevice, mixer.WholeMix != null);
+        if (mixer.ChatApart && (role.Word == null || role.Role is not (VirtualRole.Game or VirtualRole.Chat)))
+            return null; // a headset's main device: a real one
+        return new VirtualDevice(mixer.Brand, role.Word == null ? VirtualRole.System : role.Role, mixer.MixOnYourDevice, mixer.WholeMix != null, mixer.ChatApart);
     }
 
     /// <summary>Whether a process (its exe name, no ".exe") is a mixer app that plays other apps' sound again.</summary>
@@ -147,7 +158,8 @@ public static class VirtualAudio
     public static string? OnlyRealDevice(IEnumerable<string> names)
     {
         string? found = null;
-        foreach (string name in names.Where(n => Classify(n) == null))
+        // A headset's Game device is its headphones too (its Chat device only another way into them).
+        foreach (string name in names.Where(n => Classify(n) is null or { ChatApart: true, Role: VirtualRole.Game }))
         {
             if (found != null)
                 return null;
@@ -155,4 +167,14 @@ public static class VirtualAudio
         }
         return found;
     }
+
+    /// <summary>
+    /// The headset's brand when <paramref name="name"/> is one of a Game/Chat headset's devices (SteelSeries Arctis, ASTRO)
+    /// other than its Chat one while that Chat device is among <paramref name="all"/>: chat such as Discord plays there,
+    /// not here. Else null.
+    /// </summary>
+    public static string? ChatApartBrand(string name, IEnumerable<string> all) =>
+        BrandOf(name) is { ChatApart: true } mixer && Classify(name)?.Role != VirtualRole.Chat
+        && all.Any(n => Classify(n) is { ChatApart: true, Role: VirtualRole.Chat } chat && chat.Brand == mixer.Brand)
+            ? mixer.Brand : null;
 }

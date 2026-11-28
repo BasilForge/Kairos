@@ -109,6 +109,10 @@ public static class ShareSettingsTests
         s.Share.CopyMb = 33;
         s.Normalize();
         Assert.Equal(0, s.Share.CopyMb, "a size Copy does not offer: Original");
+        var old = SettingsStore.Deserialize("""{"share":{"copyMb":10}}""");
+        Assert.Equal(20, old.Share.CopyMb, "a 1.1 file's Discord size follows Discord");
+        old.Normalize();
+        Assert.Equal(20, old.Share.CopyMb, "and stays");
     }
 
     [Test]
@@ -119,5 +123,15 @@ public static class ShareSettingsTests
         Assert.Equal(@"D:\Clips\Shared\ELDEN RING 2026-10-12 21-04-55 (4.30-5.00, 10 MB).mp4", ShareFiles.CopyTarget(@"D:\Clips\Shared", clip, 270, 300, 10), "a cut at a size");
         Assert.Equal(@"D:\Clips\Shared\ELDEN RING 2026-10-12 21-04-55 (1.00.00-1.02.30).mp4", ShareFiles.CopyTarget(@"D:\Clips\Shared", clip, 3600, 3750, 0), "past an hour");
         Assert.Equal(@"D:\Clips\Shared", ShareFiles.SharedIn(@"D:\Clips"), "the clips folder's Shared");
+    }
+
+    [Test]
+    public static void A_new_install_posts_tiktok_and_instagram_vertical_over_the_blurred_background()
+    {
+        string missing = Path.Combine(Path.GetTempPath(), "kairos-tests", Guid.NewGuid().ToString("N"), "settings.json");
+        var fresh = SettingsStore.Load(missing);
+        Assert.Equal(("TikTok Instagram", true), (string.Join(" ", fresh.Share.VerticalFor), fresh.Share.VerticalBackground), "a new install");
+        var turnedOff = SettingsStore.Deserialize("""{"share":{"verticalFor":[]}}""");
+        Assert.Equal((0, false), (turnedOff.Share.VerticalFor.Count, turnedOff.Share.VerticalBackground), "a file keeps what it says");
     }
 }

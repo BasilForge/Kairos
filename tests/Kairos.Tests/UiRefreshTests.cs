@@ -71,26 +71,6 @@ public static class UiRefreshTests
         }
     });
 
-    static void OnSta(Action test)
-    {
-        string? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                test();
-            }
-            catch (Exception e)
-            {
-                error = e.ToString();
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        Assert.True(error == null, error ?? "");
-    }
-
     [Test]
     public static void The_library_groups_cards_by_day()
     {
@@ -99,7 +79,7 @@ public static class UiRefreshTests
         try
         {
             var now = DateTime.Now;
-            Put(root, @"Game\Game today.mp4", now.AddMinutes(-5));
+            Put(root, @"Game\Game today.mp4", now.AddMinutes(-5) > now.Date ? now.AddMinutes(-5) : now.Date); // never yesterday's, just after midnight
             Put(root, @"Game\Game yesterday.png", now.Date.AddDays(-1).AddHours(12));
             Put(root, @"Game\Game old.mp4", now.Date.AddDays(-60));
             var vm = new ClipsViewModel(() => root, () => "Alt+F10", () => "Alt+F12");
@@ -129,6 +109,8 @@ public static class UiRefreshTests
             var first = vm.Items[0];
             Assert.Equal("b", vm.NextPicture(first, +1)?.Name, "the next picture, skipping the video");
             Assert.Equal(null, vm.NextPicture(first, -1), "nothing before the first");
+            Assert.Equal(null, vm.NextVideo(first, -1), "a clip: nothing before it");
+            Assert.True(vm.NextVideo(first, +1) is { IsPicture: false }, "the next clip, skipping pictures");
             vm.Filter = "Game";
             Assert.Equal(null, vm.NextPicture(vm.Items.Single(c => c.Name == "b"), +1), "only within what is shown (this folder)");
         }
@@ -139,16 +121,45 @@ public static class UiRefreshTests
     }
 
     [Test]
-    public static void Restoring_the_default_keys_is_an_unsaved_change() => OnSta(() =>
+    public static void Restoring_the_default_keys_saves_them_at_once() => OnSta(() =>
     {
         Text.Language = "en";
-        var vm = new SettingsViewModel();
-        vm.HkScreenshot = "Ctrl+Shift+Alt+F1";
-        vm.SeedReplay(true); // that key as the saved one (in memory), whatever this PC's settings file holds
-        vm.ResetHotkeys();
-        Assert.Equal(new HotkeySettings().Screenshot, vm.HkScreenshot, "Kairos's own key back");
-        Assert.Equal(new HotkeySettings().Save, vm.HkSave, "all of them");
-        Assert.True(vm.IsDirty, "Save applies it, Revert takes it back");
+        string path = Path.Combine(Path.GetTempPath(), "kairos-keys-" + Guid.NewGuid().ToString("N") + ".json");
+        var sent = new List<string>();
+        var vm = new SettingsViewModel { SettingsPath = path, Send = (command, _) => { sent.Add(command); return null; } };
+        try
+        {
+            var s = new AppSettings();
+            s.Hotkeys.Screenshot = "Ctrl+Shift+Alt+F1";
+            s.Normalize();
+            vm.SeedSettings(s); // that key as the saved one, whatever this PC's settings file holds
+            vm.ResetHotkeys();
+            Assert.Equal(new HotkeySettings().Screenshot, vm.HkScreenshot, "Kairos's own key back");
+            Assert.Equal(new HotkeySettings().Save, vm.HkSave, "all of them");
+            vm.FlushLive(wait: true);
+            Assert.True(!vm.IsDirty && SettingsStore.Load(path).Hotkeys.Screenshot == new HotkeySettings().Screenshot && sent.SequenceEqual(["apply"]),
+                "written and applied at once, no Save to press");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    });
+
+    /// <summary>An empty Library with no save (or screenshot) key says where to choose one, never "Press  while you play".</summary>
+    [Test]
+    public static void The_empty_library_never_shows_a_blank_key() => OnSta(() =>
+    {
+        Text.Language = "en";
+        string key = "";
+        var vm = new ClipsViewModel(() => "", () => key, () => key);
+        Assert.Equal("No clips yet. Choose a key for Save clip in Hotkeys.", vm.EmptyText, "no save key");
+        vm.Kind = "picture";
+        Assert.Equal("No screenshots yet. Choose a Screenshot key in Hotkeys.", vm.EmptyText, "no screenshot key");
+        key = "Alt+F12";
+        Assert.Equal("No screenshots yet. Press Alt+F12 to take one.", vm.EmptyText, "the key");
+        vm.Kind = "";
+        Assert.True(!vm.EmptyText.Contains("  ") && vm.EmptyText.Contains("Alt+F12"), vm.EmptyText);
     });
 
     [Test]
@@ -156,6 +167,7 @@ public static class UiRefreshTests
     {
         Text.Language = "en";
         var vm = new SettingsViewModel();
+        Assert.Equal(("Lighter", "Sharper"), (Text.Get("quality.faster"), Text.Get("quality.better")), "the slider's ends say what each side gives");
         vm.PresetLevel = 1;
         Assert.Equal("Faster", vm.PresetWord, "1");
         vm.PresetLevel = 4;

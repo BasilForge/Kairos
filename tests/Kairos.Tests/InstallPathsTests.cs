@@ -29,6 +29,72 @@ public static class InstallPathsTests
         Assert.True(!(bool)autoApply.GetValue(hooks)!, "Velopack's apply-on-start is off");
     }
 
+    /// <summary>The folder Setup replaces whole and an uninstall removes whole is always Kairos's own (a script check: Inno runs it).</summary>
+    [Test]
+    public static void The_wizard_installs_only_into_a_folder_of_Kairos_own()
+    {
+        string script = File.ReadAllText(Path.Combine(TestKit.Repo, "installer", "Kairos.iss"));
+        string Body(string name)
+        {
+            int start = script.IndexOf(name, StringComparison.Ordinal);
+            return start < 0 ? "" : script[start..script.IndexOf("\nend;", start, StringComparison.Ordinal)];
+        }
+        Assert.True(Body("function IsKairosInstall(").Contains(@"'current\Kairos.exe'", StringComparison.Ordinal),
+            "another Velopack app's folder is not Kairos's (Setup would replace it whole)");
+        string next = Body("function NextButtonClick(");
+        Assert.True(next.Contains("AddBackslash(Dir) + '{#PackId}'", StringComparison.Ordinal), "a general folder (D:\\Games) gets a Kairos folder in it: an uninstall takes only that");
+        Assert.True(next.Contains("IsKairosInstall(DefaultDir(''))", StringComparison.Ordinal), "over an install its folder stays: a move left the old copy running and unlisted");
+        Assert.True(Body("procedure KeepInstallFolder(").Contains("DirEdit.Enabled := False", StringComparison.Ordinal), "and the page shows it fixed");
+    }
+
+    /// <summary>
+    /// The wizard run again over the usual install (%LocalAppData%\Kairos, also Kairos's data folder) moves Kairos's own data
+    /// aside while Velopack's Setup replaces the folder whole, and back after: the names the uninstall knows as Kairos's own.
+    /// </summary>
+    [Test]
+    public static void The_wizard_keeps_Kairos_own_data_aside_while_Setup_replaces_the_folder()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "Kairos.sln")))
+            root = root.Parent;
+        string script = File.ReadAllText(Path.Combine(root!.FullName, "installer", "Kairos.iss"));
+        string kept = System.Text.RegularExpressions.Regex.Match(script, @"Names := '([^']*),';").Groups[1].Value;
+        var own = InstallPaths.LocalLeftovers(@"D:\Kairos", @"C:\Users\Sam\AppData\Local\Kairos").Select(Path.GetFileName);
+        Assert.Equal(string.Join(",", own), kept, "the wizard's list is InstallPaths.LocalNames");
+        int aside = script.IndexOf("MoveData(ChosenDir(), Aside)", StringComparison.Ordinal), setup = script.IndexOf("-win-Setup.exe'),", StringComparison.Ordinal),
+            back = script.IndexOf("MoveData(Aside, ChosenDir())", StringComparison.Ordinal);
+        Assert.True(aside > 0 && aside < setup && setup < back, "aside before Setup runs, back after");
+    }
+
+    /// <summary>
+    /// Installed elsewhere (Velopack's --installto), Kairos's local data stays behind its folder: the uninstall takes it,
+    /// named one by one (the clips, their lists and the settings stay).
+    /// </summary>
+    [Test]
+    public static void A_custom_install_folder_takes_its_local_data_on_uninstall()
+    {
+        const string local = @"C:\Users\Sam\AppData\Local\Kairos";
+        var names = InstallPaths.LocalLeftovers(@"D:\Kairos", local).Select(Path.GetFileName).ToList();
+        Assert.Equal("WebView,captions,Share,EditTemp,Replay,Drafts,steam-shots,jit,share-links.json,signed-in.txt", string.Join(",", names), "each of Kairos's own");
+        Assert.True(InstallPaths.LocalLeftovers(@"D:\Kairos", local).All(p => p.StartsWith(local + @"\", StringComparison.Ordinal)), "only inside the local folder");
+        Assert.Equal(0, InstallPaths.LocalLeftovers(local, local).Count, "the usual install: Velopack removes it all");
+        Assert.Equal(10, InstallPaths.LocalLeftovers(local + @"\app", local).Count, "installed inside it: Velopack takes only that folder, the data beside it goes by name");
+        Assert.Equal(0, InstallPaths.LocalLeftovers(@"C:\Users\Sam\AppData\Local", local).Count, "an install around it: the same");
+        Assert.True(!names.Contains("clips.txt") && !names.Contains("kept.txt") && !names.Contains("marks.txt"), "the clip lists stay, like the clips");
+    }
+
+    /// <summary>
+    /// A test install (its own package id, the same %LocalAppData%\Kairos and %AppData%\Kairos) is removed without the
+    /// real Kairos's sign-ins, drafts, rings and voice phrases going with it.
+    /// </summary>
+    [Test]
+    public static void Only_Kairos_own_uninstall_takes_the_shared_data()
+    {
+        Assert.True(InstallPaths.TakesSharedData("Kairos"), "Kairos's own uninstall");
+        Assert.True(!InstallPaths.TakesSharedData("KairosTest"), "a test package");
+        Assert.True(!InstallPaths.TakesSharedData("kairos"), "another id, whatever its case");
+    }
+
     [Test]
     public static void Uninstall_stops_only_this_installs_processes()
     {
@@ -77,9 +143,9 @@ public static class InstallPathsTests
         string elsewhere = Path.Combine(Path.GetTempPath(), "kairos-tests", "clips-" + Guid.NewGuid().ToString("N"));
         try
         {
-            Assert.True(!ClipOrganizer.Usable(Path.Combine(root, "clips"), root), "inside the install: refused");
-            Assert.True(ClipOrganizer.Usable(elsewhere, root), "elsewhere: kept");
-            Assert.True(ClipOrganizer.Usable(elsewhere, installRoot: null), "a development build has no install");
+            Assert.True(!ClipOrganizer.Usable(Path.Combine(root, "clips"), root, out _), "inside the install: refused");
+            Assert.True(ClipOrganizer.Usable(elsewhere, root, out _), "elsewhere: kept");
+            Assert.True(ClipOrganizer.Usable(elsewhere, installRoot: null, out _), "a development build has no install");
         }
         finally
         {

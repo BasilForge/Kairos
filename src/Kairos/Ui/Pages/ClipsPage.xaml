@@ -3,12 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:l="clr-namespace:Kairos.Ui">
     <UserControl.Resources>
-        <!-- The cards under day headings (Today, Yesterday…); sorted by size there is one group with no heading -->
-        <CollectionViewSource x:Key="Grouped" Source="{Binding Items}">
-            <CollectionViewSource.GroupDescriptions>
-                <PropertyGroupDescription PropertyName="GroupLabel"/>
-            </CollectionViewSource.GroupDescriptions>
-        </CollectionViewSource>
         <!-- Round button on a clip picture (same look as the selection check) -->
         <Style x:Key="ThumbAction" TargetType="Button">
             <Setter Property="Cursor" Value="Hand"/>
@@ -16,13 +10,19 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
+                        <l:PressScale>
                         <Border x:Name="Bd" Width="30" Height="30" CornerRadius="15" Background="#99000000" BorderBrush="#66FFFFFF" BorderThickness="1">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
+                        </l:PressScale>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Accent}"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentPressed}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentPressed}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="White"/>
@@ -40,10 +40,10 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid Background="Transparent">
-                            <Border x:Name="Mark" Width="40" Height="40" CornerRadius="12" Background="{DynamicResource Accent}" Opacity="0.82"
+                            <Border x:Name="Mark" Width="46" Height="46" CornerRadius="23" Background="{DynamicResource Accent}" Opacity="0"
                                     HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock x:Name="Glyph" Style="{StaticResource Icon}" Text="&#xE768;" FontSize="15" Foreground="{DynamicResource OnAccent}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <l:PhIcon x:Name="Glyph" Kind="play" Foreground="{DynamicResource OnAccent}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                         </Grid>
                         <ControlTemplate.Triggers>
@@ -51,11 +51,14 @@
                                 <Setter TargetName="Mark" Property="Opacity" Value="1"/>
                                 <Setter TargetName="Mark" Property="Background" Value="{DynamicResource AccentHover}"/>
                             </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Mark" Property="Background" Value="{DynamicResource AccentPressed}"/>
+                            </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Mark" Property="Opacity" Value="1"/>
                             </Trigger>
                             <DataTrigger Binding="{Binding IsPicture}" Value="True">
-                                <Setter TargetName="Glyph" Property="Text" Value="&#xE722;"/>
+                                <Setter TargetName="Glyph" Property="Kind" Value="camera"/>
                             </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -67,164 +70,307 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <!-- One clip's card (the theme's own "Card" is the empty page's box) -->
+        <!-- A card's pieces made only when they show (hovered, focused, renamed, being prepared): made with every card they
+             were most of what a new line of the Library cost, a frame dropped each time it scrolled to one -->
+        <!-- A slot's piece while it is not shown: nothing at all (with no template, a slot would show its clip's name) -->
+        <DataTemplate x:Key="NoPiece"/>
+        <!-- Edit, then Share in the corner where it always was: the editor in one press, without opening the clip first -->
+        <DataTemplate x:Key="CardShare" DataType="{x:Type l:ClipItem}">
+            <StackPanel Orientation="Horizontal">
+                <Button Style="{StaticResource ThumbAction}" Margin="0,0,6,0"
+                        Command="{Binding DataContext.EditCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                        ToolTip="{l:T viewer.edit}" AutomationProperties.Name="{l:T viewer.edit}">
+                    <l:PhIcon Kind="pencil-simple" Size="16" Foreground="White"/>
+                </Button>
+                <Button Style="{StaticResource ThumbAction}"
+                        Command="{Binding DataContext.ShareCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                        ToolTip="{l:T clips.share}" AutomationProperties.Name="{l:T clips.share}">
+                    <l:PhIcon Kind="share-fat" Size="16" Foreground="White"/>
+                </Button>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="CardActions" DataType="{x:Type l:ClipItem}">
+            <Border Padding="24,0,0,0" Background="{Binding Tag, RelativeSource={RelativeSource AncestorType=ContentControl}}">
+                <Border.OpacityMask>
+                    <LinearGradientBrush MappingMode="Absolute" StartPoint="0,0" EndPoint="24,0">
+                        <GradientStop Color="Transparent" Offset="0"/>
+                        <GradientStop Color="Black" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.OpacityMask>
+                <StackPanel Orientation="Horizontal">
+                    <!-- The star: the folder size limit never removes a kept clip -->
+                    <Button Style="{StaticResource Ghost}" Padding="8,6" VerticalAlignment="Center"
+                            Command="{Binding DataContext.KeepCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                            ToolTip="{l:T clips.keepTip}" AutomationProperties.Name="{l:T clips.keep}">
+                        <l:PhIcon x:Name="KeepIcon" Kind="star" Size="14"/>
+                    </Button>
+                    <!-- The clip's own camera file: a camera mark that opens it -->
+                    <Button Style="{StaticResource Ghost}" Padding="8,6" Margin="4,0,0,0" VerticalAlignment="Center"
+                            Command="{Binding DataContext.OpenCameraCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                            Visibility="{Binding Camera, Converter={StaticResource Vis}}"
+                            ToolTip="{l:T clips.openCamera}" AutomationProperties.Name="{l:T clips.openCamera}">
+                        <l:PhIcon Kind="video-camera" Size="14"/>
+                    </Button>
+                    <Button Style="{StaticResource Ghost}" Padding="8,6" Margin="4,0" VerticalAlignment="Center"
+                            Command="{Binding DataContext.ShowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                            ToolTip="{l:T clips.show}" AutomationProperties.Name="{l:T clips.show}">
+                        <l:PhIcon Kind="folder-open" Size="14"/>
+                    </Button>
+                    <Button Style="{StaticResource Ghost}" Padding="8,6" VerticalAlignment="Center"
+                            Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                            ToolTip="{l:T clips.recycle}" AutomationProperties.Name="{l:T clips.recycle}">
+                        <l:PhIcon Kind="trash" Size="14" Foreground="{DynamicResource AccentText}"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsKept}" Value="True">
+                    <Setter TargetName="KeepIcon" Property="Weight" Value="Duotone"/>
+                    <Setter TargetName="KeepIcon" Property="Foreground" Value="{DynamicResource AccentText}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+        <DataTemplate x:Key="CardRename" DataType="{x:Type l:ClipItem}">
+            <TextBox FontWeight="SemiBold" FontSize="13" MinHeight="0" Padding="5,2" Margin="-6,-4,0,-4" MaxLength="120"
+                     Text="{Binding Title, Mode=OneWay}" AutomationProperties.Name="{l:T clips.rename}"
+                     IsVisibleChanged="OnRenameShown" PreviewKeyDown="OnRenameKey" LostKeyboardFocus="OnRenameLeft"/>
+        </DataTemplate>
+        <DataTemplate x:Key="CardPreparing" DataType="{x:Type l:ClipItem}">
+            <!-- On the card's dark disc: Kairos's colours in every theme (the ring's track is Kairos's Stroke, not a light theme's faint black) -->
+            <Grid Width="46" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" l:OnVideo.Area="True">
+                <Ellipse Fill="{DynamicResource RingDisc}"/>
+                <l:ProgressRing Value="{Binding PrepareProgress}" Thickness="3.5" Fill="{DynamicResource OnVideoAccent}" Track="{DynamicResource Stroke}"/>
+                <TextBlock Text="{Binding PreparePercent}" FontSize="11" FontWeight="SemiBold" Foreground="White"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="ClipCard" DataType="{x:Type l:ClipItem}">
+            <Border x:Name="Card" Margin="0,0,0,0" Background="{DynamicResource Surface}" BorderBrush="Transparent" BorderThickness="1.5" CornerRadius="16" Padding="5"
+                    ContextMenuOpening="OnCardMenuOpening">
+                <!-- Kept on the graphics card as a picture of itself, drawn again only when it changes: scrolling then moves
+                     pictures instead of drawing every card's picture, corners and words again each frame (phase 2) -->
+                <Border.CacheMode>
+                    <BitmapCache EnableClearType="True" SnapsToDevicePixels="True"/>
+                </Border.CacheMode>
+                <StackPanel>
+                    <l:Fitted>
+                        <Grid>
+                            <Border CornerRadius="12" Background="{DynamicResource FieldFill}">
+                                <l:PhIcon Kind="video" Size="32" Foreground="{DynamicResource StrokeStrong}" HorizontalAlignment="Center"/>
+                            </Border>
+                            <Border CornerRadius="12" FlowDirection="LeftToRight">
+                                <Border.Background>
+                                    <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                                </Border.Background>
+                            </Border>
+                            <!-- The clip playing, muted, while the mouse rests on its picture (the page sets its picture) -->
+                            <Border x:Name="HoverPicture" CornerRadius="12" FlowDirection="LeftToRight" Visibility="Collapsed" IsHitTestVisible="False"/>
+                            <!-- The video's length (read with its picture), or a camera mark on a screenshot, in the picture's corner -->
+                            <Border x:Name="Badge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" CornerRadius="6" Padding="6,1"
+                                    Background="{DynamicResource FloatingBar}" IsHitTestVisible="False" Visibility="{Binding DurationText, Converter={StaticResource Vis}}">
+                                <Grid>
+                                    <TextBlock Text="{Binding DurationText}" FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{DynamicResource OnVideoText}"
+                                               FlowDirection="LeftToRight" Visibility="{Binding IsPicture, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
+                                    <l:PhIcon Kind="camera" Size="14" Foreground="{DynamicResource OnVideoText}" Margin="0,2"
+                                              Visibility="{Binding IsPicture, Converter={StaticResource Vis}}"/>
+                                </Grid>
+                            </Border>
+                            <!-- Opens the clip; dragged, it goes out as a file (into Discord, a chat, a folder) -->
+                            <Button Style="{StaticResource OpenCard}" CommandParameter="{Binding}" Initialized="OnCardInitialized"
+                                    Command="{Binding DataContext.PlayCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                            <!-- An HEVC clip's H.264 copy being made for a drag: drag again once it is done (made only then) -->
+                            <ContentControl x:Name="PrepareSlot" Content="{Binding}" ContentTemplate="{StaticResource NoPiece}" Focusable="False" IsTabStop="False" IsHitTestVisible="False"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <!-- The hover-only pieces are not made until they show: made with every card (hidden by their opacity),
+                                 they were most of a line's cost, and the Library's scrolling dropped a frame at each new line -->
+                            <CheckBox x:Name="Choose" Style="{StaticResource SelectCheck}" IsChecked="{Binding IsSelected}" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                      Margin="9" Visibility="Collapsed" AutomationProperties.Name="{Binding Name}"/>
+                            <!-- Share straight from the card (a quick post), over the picture's own button: made when the card is hovered -->
+                            <ContentControl x:Name="ShareSlot" Content="{Binding}" ContentTemplate="{StaticResource NoPiece}" Focusable="False" IsTabStop="False" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"/>
+                        </Grid>
+                    </l:Fitted>
+                    <!-- One cell: the title and its short line take the card's whole width; the buttons come over their end -->
+                    <Grid Margin="9,8,5,6">
+                        <StackPanel>
+                            <Grid>
+                                <!-- The title (the game, or the name it was given; its Latin words keep their order in Arabic), the marks after it;
+                                     a double click renames it -->
+                                <DockPanel x:Name="TitleRow" HorizontalAlignment="Left" Background="Transparent" MouseLeftButtonDown="OnTitlePressed">
+                                    <!-- Saved while this page was open -->
+                                    <Border DockPanel.Dock="Right" Background="{DynamicResource Accent}" CornerRadius="8" Padding="7,0,7,1" Margin="7,0,0,0" VerticalAlignment="Center"
+                                            Visibility="{Binding IsNew, Converter={StaticResource Vis}}">
+                                        <TextBlock Text="{l:T clips.new}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource OnAccent}"/>
+                                    </Border>
+                                    <!-- Kept with the star -->
+                                    <l:PhIcon DockPanel.Dock="Right" Kind="star" Weight="Duotone" Size="14" Foreground="{DynamicResource AccentText}" Margin="7,0,0,0"
+                                              VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding IsKept, Converter={StaticResource Vis}}"/>
+                                    <TextBlock Text="{Binding TitleText}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
+                                </DockPanel>
+                                <!-- As tall as the title line, so the card keeps its height while it is renamed -->
+                                <ContentControl x:Name="RenameSlot" Content="{Binding}" ContentTemplate="{StaticResource NoPiece}" Focusable="False" IsTabStop="False"/>
+                            </Grid>
+                            <!-- Why the last rename did not happen -->
+                            <TextBlock Text="{Binding RenameError}" Foreground="{DynamicResource AccentText}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                                       Visibility="{Binding RenameError, Converter={StaticResource Vis}}"/>
+                            <!-- When (as short as its day heading allows) and the size; the full time in its tooltip -->
+                            <TextBlock Text="{Binding CardLine}" ToolTip="{Binding Meta}" Style="{StaticResource Caption}" FontSize="12" Margin="0,1,0,0"
+                                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                        </StackPanel>
+                        <!-- What a card can do beyond opening: seen when the mouse is on it, over the end of the text, which fades under
+                             them; made when the card is hovered (made with every card, they were most of a new line's cost) -->
+                        <ContentControl x:Name="ActionsSlot" Content="{Binding}" ContentTemplate="{StaticResource NoPiece}" Focusable="False" IsTabStop="False" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        Tag="{Binding Background, ElementName=Card}"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource CardHover}"/>
+                    <Setter TargetName="Choose" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="ShareSlot" Property="ContentTemplate" Value="{StaticResource CardShare}"/>
+                    <Setter TargetName="ActionsSlot" Property="ContentTemplate" Value="{StaticResource CardActions}"/>
+                </Trigger>
+                <Trigger SourceName="Card" Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter TargetName="Choose" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="ShareSlot" Property="ContentTemplate" Value="{StaticResource CardShare}"/>
+                    <Setter TargetName="ActionsSlot" Property="ContentTemplate" Value="{StaticResource CardActions}"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentText}"/>
+                    <Setter TargetName="Choose" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsPicture}" Value="True">
+                    <Setter TargetName="Badge" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Preparing}" Value="True">
+                    <Setter TargetName="PrepareSlot" Property="ContentTemplate" Value="{StaticResource CardPreparing}"/>
+                </DataTrigger>
+                <!-- Renaming: the box over the title, the buttons out of its way -->
+                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                    <Setter TargetName="TitleRow" Property="Visibility" Value="Hidden"/>
+                    <Setter TargetName="RenameSlot" Property="ContentTemplate" Value="{StaticResource CardRename}"/>
+                    <Setter TargetName="ActionsSlot" Property="ContentTemplate" Value="{StaticResource NoPiece}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- One line of cards: a day's first line has its heading (Today, Yesterday), 24 under the cards above (their line's 12
+             and its own 12) and 10 over its own; the list's first heading stays 4 under the page's head -->
+        <!-- Each card made a moment after its line while the Library glides, one card between two frames (LaterCard) -->
+        <DataTemplate x:Key="LaterClipCard" DataType="{x:Type l:ClipItem}">
+            <l:LaterCard Content="{Binding}" Card="{StaticResource ClipCard}"/>
+        </DataTemplate>
+        <DataTemplate x:Key="Row" DataType="{x:Type l:LibraryRow}">
+            <StackPanel x:Name="Row" Margin="24,0,22,12">
+                <TextBlock x:Name="Heading" Text="{Binding Heading}" Margin="4,12,4,10">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource Section}">
+                            <Setter Property="FontSize" Value="13"/>
+                            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Heading}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <ItemsControl ItemsSource="{Binding Cards}" ItemTemplate="{StaticResource LaterClipCard}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <l:CardGrid Columns="{Binding Columns}"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <!-- Room at the end, so the floating bar of chosen clips never covers the last cards -->
+                <DataTrigger Binding="{Binding IsLast}" Value="True">
+                    <Setter TargetName="Row" Property="Margin" Value="24,0,22,82"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsFirst}" Value="True">
+                    <Setter TargetName="Heading" Property="Margin" Value="4,4,4,10"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </UserControl.Resources>
-    <StackPanel>
-        <Grid Margin="0,0,0,14">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Grid x:Name="Head" Margin="24,0,22,14" SizeChanged="OnHeadSized">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <!-- One row: the title (with the chosen clips' size, in light grey), then choosing all, what to show and refresh
-                 (the counts are for screen readers only) -->
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <!-- One row: the title (with the chosen clips' size, in light grey), what to show, the folder and choosing all (the
+                 counts are for screen readers only; the list follows the folder by itself); a narrow window takes what to show
+                 to a second row -->
+            <StackPanel x:Name="HeadTitle" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Style="{StaticResource Title}" Text="{l:T clips.title}" Margin="0" VerticalAlignment="Center"
                            AutomationProperties.HelpText="{Binding CountText}"/>
-                <TextBlock Text="{Binding SelectedSizeText}" FontSize="16" FontWeight="Normal" Foreground="{StaticResource TextSecondary}"
+                <TextBlock Text="{Binding SelectedSizeText}" FontSize="15" FontWeight="Normal" Foreground="{DynamicResource TextSecondary}"
                            Margin="14,5,0,0" VerticalAlignment="Center"
                            Visibility="{Binding HasSelection, Converter={StaticResource Vis}}"/>
             </StackPanel>
-            <Button Grid.Column="2" Style="{StaticResource Ghost}" Command="{Binding SelectAllCommand}" Padding="12,7" Margin="0,0,8,0" VerticalAlignment="Center"
+            <!-- Videos, screenshots or both -->
+            <l:SegmentBar x:Name="KindBar" Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center" SizeChanged="OnHeadSized" AutomationProperties.Name="{l:T clips.kindList}">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton Style="{StaticResource Segment}" GroupName="clipKind" Content="{Binding Kinds[0].Label}"
+                                 IsChecked="{Binding Kind, Converter={StaticResource Eq}, ConverterParameter=''}"/>
+                    <RadioButton Style="{StaticResource Segment}" GroupName="clipKind" Content="{Binding Kinds[1].Label}"
+                                 IsChecked="{Binding Kind, Converter={StaticResource Eq}, ConverterParameter=video}"/>
+                    <RadioButton Style="{StaticResource Segment}" GroupName="clipKind" Content="{Binding Kinds[2].Label}"
+                                 IsChecked="{Binding Kind, Converter={StaticResource Eq}, ConverterParameter=picture}"/>
+                </StackPanel>
+            </l:SegmentBar>
+            <ComboBox Grid.Column="3" Width="170" VerticalAlignment="Center" ItemsSource="{Binding Apps}" DisplayMemberPath="Label"
+                      SelectedValuePath="Value" SelectedValue="{Binding Filter}" Margin="0,0,8,0" AutomationProperties.Name="{l:T clips.all}"/>
+            <!-- Choosing all (or none): a small pill with its word beside the well-known multi-select mark -->
+            <Button Grid.Column="4" Style="{StaticResource Ghost}" Command="{Binding SelectAllCommand}" Padding="12,7" Margin="0,0,8,0" VerticalAlignment="Center"
+                    AutomationProperties.Name="{Binding SelectAllLabel}"
                     Visibility="{Binding IsEmpty, Converter={StaticResource Vis}, ConverterParameter=invert}">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE8B3;" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding SelectAllLabel}" VerticalAlignment="Center"/>
+                    <l:PhIcon Kind="check-square" Size="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding SelectAllLabel}" FontSize="13" VerticalAlignment="Center"/>
                 </StackPanel>
-            </Button>
-            <!-- Videos, screenshots or both -->
-            <ComboBox Grid.Column="3" Width="150" VerticalAlignment="Center" ItemsSource="{Binding Kinds}" DisplayMemberPath="Label"
-                      SelectedValuePath="Value" SelectedValue="{Binding Kind}" Margin="0,0,8,0" AutomationProperties.Name="{l:T clips.kindList}"/>
-            <ComboBox Grid.Column="4" Width="190" VerticalAlignment="Center" ItemsSource="{Binding Apps}" DisplayMemberPath="Label"
-                      SelectedValuePath="Value" SelectedValue="{Binding Filter}" Margin="0,0,8,0" AutomationProperties.Name="{l:T clips.all}"/>
-            <Button Grid.Column="5" Style="{StaticResource Ghost}" Command="{Binding RefreshCommand}" VerticalAlignment="Center" Padding="11,9"
-                    ToolTip="{l:T clips.refresh}" AutomationProperties.Name="{l:T clips.refresh}">
-                <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="13"/>
             </Button>
         </Grid>
 
-        <Border Style="{StaticResource Card}" Padding="28" Visibility="{Binding IsEmpty, Converter={StaticResource Vis}}">
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="28" Margin="24,0,22,0" Visibility="{Binding IsEmpty, Converter={StaticResource Vis}}">
             <StackPanel HorizontalAlignment="Center">
-                <TextBlock Style="{StaticResource Icon}" Text="&#xE714;" FontSize="34" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center"/>
-                <TextBlock Text="{Binding EmptyText}" Foreground="{StaticResource TextSecondary}" Margin="0,12,0,0" TextAlignment="Center" TextWrapping="Wrap"/>
+                <l:PhIcon Kind="video" Size="40" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"/>
+                <TextBlock Text="{Binding EmptyText}" Foreground="{DynamicResource TextSecondary}" Margin="0,12,0,0" TextAlignment="Center" TextWrapping="Wrap"/>
             </StackPanel>
         </Border>
 
-        <!-- Room at the end, so the floating bar of chosen clips never covers the last cards -->
-        <ItemsControl ItemsSource="{Binding Source={StaticResource Grouped}}" Margin="-6,0,-6,64">
-            <ItemsControl.ItemsPanel>
+        <!-- The cards in lines, in a scroller of their own (the head above stays): only the lines on screen are made, and two
+             more each way, a line at a time (a page at a time, the scrolling dropped a frame for each new page) -->
+        <l:LibraryList x:Name="List" Grid.Row="2" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource Row}" Focusable="False"
+                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                      VirtualizingPanel.CacheLength="2" VirtualizingPanel.CacheLengthUnit="Item">
+            <l:LibraryList.Template>
+                <ControlTemplate TargetType="l:LibraryList">
+                    <l:SmoothScroller x:Name="Scroll" CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <ItemsPresenter/>
+                    </l:SmoothScroller>
+                </ControlTemplate>
+            </l:LibraryList.Template>
+            <l:LibraryList.ItemsPanel>
                 <ItemsPanelTemplate>
-                    <WrapPanel/>
+                    <l:LibraryLines/>
                 </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.GroupStyle>
-                <GroupStyle>
-                    <GroupStyle.HeaderTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Name}" Margin="8,10,8,4">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Section}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Name}" Value="">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </DataTemplate>
-                    </GroupStyle.HeaderTemplate>
-                </GroupStyle>
-            </ItemsControl.GroupStyle>
-            <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="{x:Type l:ClipItem}">
-                    <Border x:Name="Card" Width="250" Margin="6" Background="{StaticResource Surface}" BorderBrush="{StaticResource Stroke}" BorderThickness="1.5" CornerRadius="12">
-                        <StackPanel>
-                            <Border CornerRadius="11,11,0,0" Height="140" Background="#231D1C" ClipToBounds="True">
-                                <Grid>
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE714;" FontSize="28" Foreground="{StaticResource StrokeStrong}" HorizontalAlignment="Center"/>
-                                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" FlowDirection="LeftToRight"/>
-                                    <!-- Opens the clip; dragged, it goes out as a file (into Discord, a chat, a folder) -->
-                                    <Button Style="{StaticResource OpenCard}" CommandParameter="{Binding}" Initialized="OnCardInitialized"
-                                            Command="{Binding DataContext.PlayCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
-                                    <!-- An HEVC clip's H.264 copy being made for a drag: drag again once it is done -->
-                                    <Grid Width="46" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
-                                          Visibility="{Binding Preparing, Converter={StaticResource Vis}}">
-                                        <Ellipse Fill="#EE231D1C"/>
-                                        <l:ProgressRing Value="{Binding PrepareProgress}" Thickness="3.5" Fill="{DynamicResource Accent}" Track="{StaticResource Stroke}"/>
-                                        <TextBlock Text="{Binding PreparePercent}" FontSize="10.5" FontWeight="SemiBold" Foreground="White"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
-                                    </Grid>
-                                    <CheckBox Style="{StaticResource SelectCheck}" IsChecked="{Binding IsSelected}" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                              Margin="10" AutomationProperties.Name="{Binding Name}"/>
-                                    <!-- Share straight from the card (a quick post), over the picture's own button -->
-                                    <Button Style="{StaticResource ThumbAction}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
-                                            Command="{Binding DataContext.ShareCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
-                                            ToolTip="{l:T clips.share}" AutomationProperties.Name="{l:T clips.share}">
-                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE72D;" FontSize="13" Foreground="White"/>
-                                    </Button>
-                                </Grid>
-                            </Border>
-                            <Grid Margin="14,10,10,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Left">
-                                        <!-- The column is about 150 wide: the name gives the "New" mark room only while it shows -->
-                                        <TextBlock Text="{Binding App}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="MaxWidth" Value="150"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsNew}" Value="True">
-                                                            <Setter Property="MaxWidth" Value="104"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                        <!-- Saved while this page was open -->
-                                        <Border Background="{DynamicResource Accent}" CornerRadius="4" Padding="6,0,6,1" Margin="7,0,0,0" VerticalAlignment="Center"
-                                                Visibility="{Binding IsNew, Converter={StaticResource Vis}}">
-                                            <TextBlock Text="{l:T clips.new}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource OnAccent}"/>
-                                        </Border>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding Meta}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
-                                               FlowDirection="LeftToRight" HorizontalAlignment="Left"/>
-                                </StackPanel>
-                                <!-- The clip's own camera file: a camera mark that opens it -->
-                                <Button Grid.Column="1" Style="{StaticResource Ghost}" Padding="8,6" Margin="4,0,0,0" VerticalAlignment="Center"
-                                        Command="{Binding DataContext.OpenCameraCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
-                                        Visibility="{Binding Camera, Converter={StaticResource Vis}}"
-                                        ToolTip="{l:T clips.openCamera}" AutomationProperties.Name="{l:T clips.openCamera}">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE714;" FontSize="12"/>
-                                </Button>
-                                <Button Grid.Column="2" Style="{StaticResource Ghost}" Padding="8,6" Margin="4,0" VerticalAlignment="Center"
-                                        Command="{Binding DataContext.ShowCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
-                                        ToolTip="{l:T clips.show}" AutomationProperties.Name="{l:T clips.show}">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE838;" FontSize="12"/>
-                                </Button>
-                                <Button Grid.Column="3" Style="{StaticResource Ghost}" Padding="8,6" VerticalAlignment="Center"
-                                        Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
-                                        ToolTip="{l:T clips.recycle}" AutomationProperties.Name="{l:T clips.recycle}">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="12" Foreground="{DynamicResource Accent}"/>
-                                </Button>
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-                    <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                        </DataTrigger>
-                    </DataTemplate.Triggers>
-                </DataTemplate>
-            </ItemsControl.ItemTemplate>
-        </ItemsControl>
-    </StackPanel>
+            </l:LibraryList.ItemsPanel>
+        </l:LibraryList>
+    </Grid>
 </UserControl>

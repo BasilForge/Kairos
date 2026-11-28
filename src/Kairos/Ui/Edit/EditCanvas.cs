@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Kairos.Engine.Edit;
+using Kairos.Settings;
 using TextEffect = Kairos.Engine.Edit.TextEffect;
 
 namespace Kairos.Ui.Edit;
@@ -15,13 +16,14 @@ namespace Kairos.Ui.Edit;
 /// </summary>
 public sealed class EditCanvas : Canvas
 {
-    const double HandlePx = 9, HitMarginPx = 8, PointStep = 0.004, DragPx = 3;
+    /// <summary>HandlePx: how near a corner a press takes it; HandleDrawn: the white square shown there.</summary>
+    const double HandlePx = 9, HandleDrawn = 8, HitMarginPx = 8, PointStep = 0.004, DragPx = 3;
     /// <summary>A blur box's edge: thin and dashed, so the real blur inside shows as it will be saved.</summary>
     static readonly Pen BlurEdge = Freeze(new Pen(new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xFF, 0xFF)), 1.25) { DashStyle = DashStyles.Dash });
     static readonly Brush Dim = Freeze(new SolidColorBrush(Color.FromArgb(0x8C, 0, 0, 0)));
 
     readonly EditorViewModel _vm;
-    readonly Pen _selection, _handleEdge;
+    Pen _selection = null!, _handleEdge = null!;
     readonly Brush _handleFill;
     Gesture _gesture;
     Point _start, _startPx;
@@ -35,7 +37,24 @@ public sealed class EditCanvas : Canvas
     TextBox? _editor;
     Guid _editing;
 
-    enum Gesture { None, Move, Resize, Draw, Box, CropResize }
+    enum Gesture { None, Move, Resize, Turn, Draw, Box, CropResize, ZoomMove }
+
+    /// <summary>How far above the chosen item's top edge its turn handle is, its radius, and how near a quarter turn it snaps (degrees).</summary>
+    const double TurnReach = 26, TurnRadius = 5, TurnSnap = 3;
+
+    /// <summary>The sizes a corner can drag an item to.</summary>
+    internal const double MinScale = 0.05, MaxScale = 8;
+
+    /// <summary>An item that is sized, turned and faded as a whole (a blur box is part of the picture, a sound is not on it).</summary>
+    internal static bool Poses(EditItem item) => item is not (BlurItem or SoundItem or EffectItem);
+
+    /// <summary>The selection's pens in the theme's accent for the picture (they lie on it), made again when the theme changes.</summary>
+    void ReadTheme()
+    {
+        var accent = ThemeAccent.Brush(ThemeColors.OnVideoAccent);
+        _selection = Freeze(new Pen(accent, 1.5));
+        _handleEdge = Freeze(new Pen(accent, 1.5));
+    }
 
     public EditCanvas(EditorViewModel vm)
     {
@@ -45,16 +64,39 @@ public sealed class EditCanvas : Canvas
         Focusable = true;
         FlowDirection = FlowDirection.LeftToRight;
         Cursor = CursorFor(vm.EditMode);
-        var accent = (Application.Current?.TryFindResource("Accent") as Brush) ?? Brushes.HotPink;
-        _selection = new Pen(accent, 1.5) { DashStyle = DashStyles.Dash };
-        _selection.Freeze();
-        _handleEdge = new Pen(accent, 1.5);
-        _handleEdge.Freeze();
+        ReadTheme();
         _handleFill = Brushes.White;
+        void ThemeChanged()
+        {
+            if (!CheckAccess())
+                return;
+            ReadTheme();
+            InvalidateVisual();
+        }
+        Loaded += (_, _) =>
+        {
+            ThemeColors.Changed += ThemeChanged;
+            ThemeChanged(); // a theme chosen while it was away
+        };
+        Unloaded += (_, _) => ThemeColors.Changed -= ThemeChanged;
+        // A video over the picture: its picture is read on a thread of its own, and drawn when it has come.
+        void Arrived() => Dispatcher.BeginInvoke(() =>
+        {
+            InvalidateVisual();
+            if (ForCard().Any(i => i is VideoItem))
+                _vm.TellBlendedMoved(); // its picture is the card's to draw
+        });
+        Loaded += (_, _) => OverVideo.Arrived += Arrived;
+        Unloaded += (_, _) => OverVideo.Arrived -= Arrived;
+        vm.BlendedNow = ForCard;
         vm.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(EditorViewModel.Project))
+                OverVideo.Keep(_vm.Project); // a video that went lets go of its file (nothing to do in an edit without one)
+            if (e.PropertyName == nameof(EditorViewModel.CardMixes))
+                InvalidateVisual(); // the blended items come to the canvas, or leave it for the card
             // The playhead moving (60 times a second while playing) changes the overlay only when an item comes or goes.
-            if (e.PropertyName == nameof(EditorViewModel.PlayheadOutput) && !ShownChanged())
+            if (e.PropertyName == nameof(EditorViewModel.PlayheadOutput) && !ShownChanged() && !ChangesAsItPlays())
                 return;
             if (e.PropertyName is nameof(EditorViewModel.Project) or nameof(EditorViewModel.PlayheadOutput) or nameof(EditorViewModel.SelectedItems)
                 or nameof(EditorViewModel.EditMode) or nameof(EditorViewModel.SelectedParts))
@@ -79,12 +121,43 @@ public sealed class EditCanvas : Canvas
         };
     }
 
-    Rect Picture => EditGeometry.PictureRect(RenderSize, _vm.Aspect);
+    Rect Picture => EditGeometry.PictureRect(RenderSize, _vm.FrameAspect);
 
     double SourceNow => _vm.Project.ToSource(_vm.PlayheadOutput) ?? 0;
 
-    IReadOnlyList<EditItem> Visible() =>
-        _vm.Project.Items.Where(i => EditGeometry.ShowsAt(_vm.Project, i, SourceNow)).ToList();
+    /// <summary>What shows at the playhead, the bottom track first; a hidden track's items left out.</summary>
+    IReadOnlyList<EditItem> Visible() => Showing(_vm.Project, SourceNow);
+
+    internal static IReadOnlyList<EditItem> Showing(EditProject p, double source) =>
+        Tracks.InDrawOrder(p).Where(i => EditGeometry.ShowsAt(p, i, source) && Tracks.Shown(p, i)).ToList();
+
+    /// <summary>
+    /// What the card draws of the items showing at a source moment, bottom first: everything drawn on the picture from the
+    /// bottom up to the top-most blended item, so that one mixes with all that lies under it, as the saved clip does. The
+    /// card takes <see cref="Blending.MostOnCard"/>: a blended item with more than that up to it, and all above it, are the
+    /// canvas's (it shows as Normal there). None with nothing blended.
+    /// </summary>
+    internal static IReadOnlyList<EditItem> OnCard(EditProject p, double source)
+    {
+        var drawn = Showing(p, source).Where(Poses).Take(Blending.MostOnCard).ToList();
+        return drawn.GetRange(0, drawn.FindLastIndex(i => i.Blend != Blend.Normal) + 1);
+    }
+
+    /// <summary>
+    /// The items showing now that the card draws into the picture (<see cref="OnCard"/>), as they are held while dragged.
+    /// The canvas leaves these out, but for their frames and handles; none without a card or in a 9:16 frame (the page puts
+    /// that together, not the card), where every item is drawn here as Normal.
+    /// </summary>
+    internal IReadOnlyList<EditItem> ForCard() => !_vm.CardMixes || _vm.Project.Frame != null || _vm.Project.Items.All(i => i.Blend == Blend.Normal) ? []
+        : [.. OnCard(_vm.Project, SourceNow).Where(i => i.Id != _editing).Select(Shown)];
+
+    /// <summary>Something showing moves with the playhead (keys, a text coming in or going out, an animated picture): drawn again as it moves.</summary>
+    bool ChangesAsItPlays() => Visible().Any(i => i.Moves || i is VideoItem
+        || (i is ImageItem image && ImageCache.IsAnimated(image.File))
+        || (i is TextItem { Effect: Engine.Edit.TextEffect.Words } words && (!_lit.TryGetValue(words.Id, out int lit) || lit != TextWords.At(words, SourceNow))));
+
+    /// <summary>The word lit in each "word by word" text when last drawn: drawn again only when another word is said (a few times a second).</summary>
+    readonly Dictionary<Guid, int> _lit = [];
 
     // ---------------------------------------------------------------- drawing
 
@@ -115,10 +188,14 @@ public sealed class EditCanvas : Canvas
         var p = _vm.Project;
         _shown.Clear();
         _shown.AddRange(Visible().Select(i => i.Id));
+        _lit.Clear();
+        foreach (var words in Visible().OfType<TextItem>().Where(t => t.Effect == Engine.Edit.TextEffect.Words))
+            _lit[words.Id] = TextWords.At(words, SourceNow);
+        var onCard = ForCard();
         foreach (var item in Visible())
         {
             var shown = Shown(item);
-            if (shown.Id != _editing)
+            if (shown.Id != _editing && onCard.All(i => i.Id != shown.Id))
                 DrawItem(dc, shown, picture);
         }
         if (_transient is { } fresh && p.Items.All(i => i.Id != fresh.Id))
@@ -127,18 +204,55 @@ public sealed class EditCanvas : Canvas
         if ((_transientCrop ?? (_vm.IsZoomMode ? _vm.ZoomShown : p.Crop)) is { } crop)
             DrawCrop(dc, crop, picture);
 
-        // Every chosen item on screen has a dashed frame; the one chosen alone has corners to resize it.
+        // Every chosen item on screen has a rose frame; the one chosen alone has corners to resize it.
         var single = _vm.SelectedItem;
         foreach (var chosen in _vm.SelectedItems)
         {
             var shown = Shown(chosen);
             if (shown.Id == _editing || !EditGeometry.ShowsAt(p, shown, SourceNow))
                 continue;
-            var box = EditGeometry.ToPixels(EditGeometry.Bounds(shown), picture);
-            dc.DrawRectangle(null, _selection, box);
-            if (single != null && single.Id == shown.Id)
-                DrawCorners(dc, box);
+            if (EditGeometry.Bounds(shown).IsEmpty)
+                continue;
+            // The frame lies as the item does: moved, sized and turned with it.
+            var (corners, turn) = FrameOf(shown, SourceNow, picture);
+            var outline = new StreamGeometry();
+            using (var open = outline.Open())
+            {
+                open.BeginFigure(corners[0], false, true);
+                open.PolyLineTo([corners[1], corners[3], corners[2]], true, false);
+            }
+            dc.DrawGeometry(null, _selection, outline);
+            if (single != null && single.Id == shown.Id && !Tracks.Locked(p, shown))
+            {
+                foreach (var corner in corners)
+                    dc.DrawRectangle(_handleFill, _handleEdge, new Rect(corner.X - HandleDrawn / 2, corner.Y - HandleDrawn / 2, HandleDrawn, HandleDrawn));
+                if (Poses(shown))
+                {
+                    dc.DrawLine(_selection, Mid(corners[0], corners[1]), turn);
+                    dc.DrawEllipse(_handleFill, _handleEdge, turn, TurnRadius, TurnRadius);
+                }
+            }
         }
+    }
+
+    static Point Mid(Point a, Point b) => new((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+
+    /// <summary>
+    /// An item's frame on screen at a source moment, lying as the item is drawn: its corners (as <see cref="Corners"/>
+    /// orders them) and its turn handle, above the middle of its top edge.
+    /// </summary>
+    internal static (Point[] Corners, Point Turn) FrameOf(EditItem item, double source, Rect picture)
+    {
+        var pose = item.PoseAt(source);
+        var matrix = EditGeometry.PoseMatrix(item, pose, picture.Size);
+        matrix.Translate(picture.X, picture.Y);
+        var corners = Corners(EditGeometry.ToPixels(EditGeometry.Bounds(item), new Rect(picture.Size))).Select(matrix.Transform).ToArray();
+        var top = Mid(corners[0], corners[1]);
+        var up = top - Mid(corners[0], corners[3]);
+        if (up.Length < 1e-6)
+            up = new Vector(Math.Sin(pose.Rotation * Math.PI / 180), -Math.Cos(pose.Rotation * Math.PI / 180)); // a level line has no height
+        up.Normalize();
+        return (corners, top + up * TurnReach);
     }
 
     /// <summary>An item as it is drawn now: moved or resized while the mouse is down.</summary>
@@ -154,7 +268,7 @@ public sealed class EditCanvas : Canvas
             return;
         }
         dc.PushTransform(new TranslateTransform(picture.X, picture.Y));
-        ItemRenderer.Draw(dc, item, picture.Size);
+        ItemRenderer.DrawAt(dc, item, picture.Size, SourceNow);
         dc.Pop();
     }
 
@@ -174,14 +288,15 @@ public sealed class EditCanvas : Canvas
     void DrawCorners(DrawingContext dc, Rect box)
     {
         foreach (var corner in Corners(box))
-            dc.DrawRectangle(_handleFill, _handleEdge, new Rect(corner.X - HandlePx / 2, corner.Y - HandlePx / 2, HandlePx, HandlePx));
+            dc.DrawRectangle(_handleFill, _handleEdge, new Rect(corner.X - HandleDrawn / 2, corner.Y - HandleDrawn / 2, HandleDrawn, HandleDrawn));
     }
 
     static Point[] Corners(Rect r) => [r.TopLeft, r.TopRight, r.BottomLeft, r.BottomRight];
 
-    static Corner? CornerAt(Rect box, Point at)
+    static Corner? CornerAt(Rect box, Point at) => CornerAt(Corners(box), at);
+
+    static Corner? CornerAt(Point[] corners, Point at)
     {
-        var corners = Corners(box);
         for (int i = 0; i < corners.Length; i++)
             if (Math.Abs(corners[i].X - at.X) <= HandlePx && Math.Abs(corners[i].Y - at.Y) <= HandlePx)
                 return (Corner)i;
@@ -196,13 +311,24 @@ public sealed class EditCanvas : Canvas
         if (_editor != null && !_editor.IsMouseOver)
             CloseEditor();
         Focus();
+        if (Press(e.GetPosition(this), (Keyboard.Modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) != 0, e.ClickCount))
+            CaptureMouse();
+        e.Handled = true;
+    }
+
+    /// <summary>A press at a point of the canvas: whether something is now held (to be dragged and let go).</summary>
+    internal bool Press(Point at, bool add = false, int clicks = 1)
+    {
         var picture = Picture;
-        var at = e.GetPosition(this);
         _startPx = at;
         _moved = false;
         _start = EditGeometry.Normalize(at, picture);
         double margin = HitMarginPx / Math.Max(1, picture.Width);
-        bool add = (Keyboard.Modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) != 0;
+        if (_vm.PicksChroma)
+        {
+            _vm.PickChroma(_start, picture.Size); // the colour under the press is the one removed; nothing is held or chosen
+            return false;
+        }
 
         switch (_vm.EditMode)
         {
@@ -210,6 +336,9 @@ public sealed class EditCanvas : Canvas
                 _points.Clear();
                 _points.Add(_start);
                 _gesture = Gesture.Draw;
+                break;
+            case EditMode.Zoom when _vm.ZoomShown is { } zoom && zoom.Contains(_start):
+                _gesture = Gesture.ZoomMove; // in the box: it moves; outside: a new one is drawn
                 break;
             case EditMode.Shapes or EditMode.Blur or EditMode.Zoom:
                 _gesture = Gesture.Box;
@@ -224,28 +353,34 @@ public sealed class EditCanvas : Canvas
                     _gesture = Gesture.Box;
                 break;
             default:
-                if (!add && _vm.SelectedItem is { } selected && EditGeometry.ShowsAt(_vm.Project, selected, SourceNow)
-                    && CornerAt(EditGeometry.ToPixels(EditGeometry.Bounds(selected), picture), at) is { } corner)
+                var held = !add && _vm.SelectedItem is { } selected && EditGeometry.ShowsAt(_vm.Project, selected, SourceNow)
+                           && !Tracks.Locked(_vm.Project, selected) && !EditGeometry.Bounds(selected).IsEmpty ? selected : null;
+                var frame = held == null ? default : FrameOf(held, SourceNow, picture);
+                if (held != null && Poses(held) && (frame.Turn - at).Length <= HandlePx)
+                {
+                    _gesture = Gesture.Turn;
+                    _originals.Clear();
+                    _originals.Add(held);
+                }
+                else if (held != null && CornerAt(frame.Corners, at) is { } corner)
                 {
                     _gesture = Gesture.Resize;
                     _originals.Clear();
-                    _originals.Add(selected);
+                    _originals.Add(held);
                     _corner = corner;
                 }
-                else if (EditGeometry.HitTest(Visible(), _start, margin) is { } hit)
+                else if (EditGeometry.HitTest(Pickable(), _start, margin, SourceNow, picture.Size) is { } hit)
                 {
                     if (add)
                     {
                         _vm.Select(hit, add: true);
-                        e.Handled = true;
-                        return;
+                        return false;
                     }
-                    if (e.ClickCount == 2 && hit is TextItem text)
+                    if (clicks == 2 && hit is TextItem text)
                     {
                         _vm.Select(hit);
                         OpenEditor(text);
-                        e.Handled = true;
-                        return;
+                        return false;
                     }
                     // A press on one of the chosen moves them all; on another item, that one alone.
                     if (!_vm.IsChosen(hit))
@@ -257,15 +392,19 @@ public sealed class EditCanvas : Canvas
                 else
                 {
                     if (!add)
+                    {
+                        _vm.CloseSheet(); // Simple: a press where nothing is closes the sheet too (an item pressed never does)
                         _vm.ClearChoice();
-                    e.Handled = true;
-                    return;
+                    }
+                    return false;
                 }
                 break;
         }
-        CaptureMouse();
-        e.Handled = true;
+        return true;
     }
+
+    /// <summary>What a press can land on: what shows, but not what lies on a locked track (the press goes through to what is under it).</summary>
+    IReadOnlyList<EditItem> Pickable() => Visible().Where(i => !Tracks.Locked(_vm.Project, i)).ToList();
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -275,20 +414,56 @@ public sealed class EditCanvas : Canvas
             Cursor = HoverAt(_vm, Picture, e.GetPosition(this));
             return;
         }
-        var px = e.GetPosition(this);
-        if (!_moved && (px - _startPx).Length < DragPx)
+        Drag(e.GetPosition(this));
+    }
+
+    /// <summary>What is held, dragged to a point of the canvas.</summary>
+    internal void Drag(Point px)
+    {
+        if (_gesture == Gesture.None || (!_moved && (px - _startPx).Length < DragPx))
             return; // a click, not a drag yet
         _moved = true;
-        var now = EditGeometry.Normalize(px, Picture);
+        var picture = Picture;
+        var now = EditGeometry.Normalize(px, picture);
         switch (_gesture)
         {
             case Gesture.Move:
                 _transients.Clear();
-                _transients.AddRange(_originals.Select(o => EditGeometry.Move(o, now - _start)));
+                // An item whose place has keys gets its place at the playhead set (a key there); any other moves as a whole.
+                _transients.AddRange(_originals.Select(o => o.Keys.Any(k => k.Prop == KeyProp.Position) && o.OwnPoseAt(SourceNow) is var was
+                    ? EditGeometry.WithPose(o, KeyProp.Position, was.Dx + now.X - _start.X, was.Dy + now.Y - _start.Y, SourceNow)
+                    : EditGeometry.Move(o, now - _start)));
                 break;
             case Gesture.Resize:
-                _transient = EditGeometry.WithBounds(_originals[0], EditGeometry.Resize(EditGeometry.Bounds(_originals[0]), _corner, now));
+            {
+                var original = _originals[0];
+                var (pose, own) = (original.PoseAt(SourceNow), original.OwnPoseAt(SourceNow));
+                if (Poses(original) && (Math.Abs(pose.Rotation) > 1e-9 || Math.Abs(pose.Scale - 1) > 1e-9 || original.Keys.Any(k => k.Prop == KeyProp.Scale)))
+                {
+                    // Turned or sized: a corner sizes it as a whole about its middle, by how far the pointer is from it.
+                    var corners = FrameOf(original, SourceNow, picture).Corners;
+                    var middle = Mid(corners[0], corners[3]);
+                    double reach = (_startPx - middle).Length;
+                    if (reach > 1)
+                        _transient = EditGeometry.WithPose(original, KeyProp.Scale, Math.Clamp(own.Scale * (px - middle).Length / reach, MinScale, MaxScale), 0, SourceNow);
+                }
+                else
+                    _transient = EditGeometry.WithBounds(original, EditGeometry.Resize(EditGeometry.Bounds(original), _corner,
+                        EditGeometry.Unposed(original, pose, now, picture.Size)));
                 break;
+            }
+            case Gesture.Turn:
+            {
+                var corners = FrameOf(_originals[0], SourceNow, picture).Corners;
+                var middle = Mid(corners[0], corners[3]);
+                // Straight up is no turn; near a quarter turn it snaps to it.
+                double degrees = EditGeometry.Turned(Math.Atan2(px.X - middle.X, -(px.Y - middle.Y)) * 180 / Math.PI);
+                double quarter = Math.Round(degrees / 90) * 90;
+                if (Math.Abs(degrees - quarter) <= TurnSnap)
+                    degrees = EditGeometry.Turned(quarter);
+                _transient = EditGeometry.WithPose(_originals[0], KeyProp.Rotation, degrees, 0, SourceNow);
+                break;
+            }
             case Gesture.Draw:
                 if ((now - _points[^1]).Length >= PointStep)
                     _points.Add(now);
@@ -305,16 +480,27 @@ public sealed class EditCanvas : Canvas
             case Gesture.CropResize:
                 _transientCrop = EditGeometry.Resize(_vm.Project.Crop!.Value, _corner, now);
                 break;
+            case Gesture.ZoomMove when _vm.ZoomShown is { } zoom:
+                _transientCrop = VideoZoom.Fit(Rect.Offset(zoom, now - _start)); // the same size, inside the picture
+                break;
         }
         InvalidateVisual();
+        if (ForCard().Count > 0)
+            _vm.TellBlendedMoved(); // what the card mixes in is drawn where it is held
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
+        Release(e.GetPosition(this));
+    }
+
+    /// <summary>What is held, let go at a point of the canvas: the whole drag is one step to undo.</summary>
+    internal void Release(Point at)
+    {
         if (_gesture == Gesture.None)
             return;
-        var end = EditGeometry.Normalize(e.GetPosition(this), Picture);
+        var end = EditGeometry.Normalize(at, Picture);
         var p = _vm.Project;
         switch (_gesture)
         {
@@ -324,7 +510,7 @@ public sealed class EditCanvas : Canvas
                     moved = moved.With(item);
                 _vm.Apply(moved);
                 break;
-            case Gesture.Resize when _transient != null:
+            case Gesture.Resize or Gesture.Turn when _transient != null:
                 _vm.Apply(p.With(_transient));
                 break;
             case Gesture.Draw when _points.Count >= 2:
@@ -348,6 +534,9 @@ public sealed class EditCanvas : Canvas
             case Gesture.CropResize when _transientCrop is { } crop:
                 _vm.Apply(p with { Crop = crop });
                 break;
+            case Gesture.ZoomMove when _transientCrop is { } slid:
+                _vm.ZoomTo(slid);
+                break;
         }
         EndGesture();
     }
@@ -369,6 +558,8 @@ public sealed class EditCanvas : Canvas
         if (IsMouseCaptured)
             ReleaseMouseCapture();
         InvalidateVisual();
+        if (ForCard().Count > 0)
+            _vm.TellBlendedMoved();
     }
 
     StrokeItem Stroke(Guid id)
@@ -400,7 +591,10 @@ public sealed class EditCanvas : Canvas
     void OpenEditor(TextItem text)
     {
         CloseEditor();
+        bool onCard = ForCard().Any(i => i.Id == text.Id);
         _editing = text.Id;
+        if (onCard)
+            _vm.TellBlendedMoved(); // the card drew it (it lies under a blended item): while it is typed in, the box alone shows it
         var picture = Picture;
         _editor = TextEditor(text, Math.Max(10, text.SizeRel * picture.Height));
         _editor.TextChanged += (_, _) =>
@@ -420,12 +614,14 @@ public sealed class EditCanvas : Canvas
                 e.Handled = true;
             }
         };
-        _editor.LostKeyboardFocus += (_, e) =>
+        // The keyboard went elsewhere (a style, a colour, the font list, the words): typing ends, the text stays chosen and
+        // takes what is pressed; left empty, it goes when it is let go (EditorViewModel.ChoiceChanged).
+        var editor = _editor;
+        _editor.LostKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(() =>
         {
-            // On to another field (the inspector's words for this text): the text stays and that field keeps the keyboard.
-            bool movedOn = e.NewFocus is System.Windows.Controls.Primitives.TextBoxBase other && !ReferenceEquals(other, _editor);
-            Dispatcher.BeginInvoke(() => CloseEditor(movedOn));
-        };
+            if (_editor == editor)
+                CloseEditor(movedOn: true);
+        });
         Children.Add(_editor);
         PlaceEditor();
         Dispatcher.BeginInvoke(() =>
@@ -514,7 +710,7 @@ public sealed class EditCanvas : Canvas
 
     /// <summary>
     /// Ends typing: an empty text is removed (with the same step that made it) and the canvas takes the keyboard back;
-    /// unless the keyboard <paramref name="movedOn"/> to another field (the inspector's words), which keeps it and the text.
+    /// unless the keyboard <paramref name="movedOn"/> to another control (a style, the words), which keeps it and the text.
     /// </summary>
     internal void CloseEditor(bool movedOn = false)
     {
@@ -529,6 +725,8 @@ public sealed class EditCanvas : Canvas
         if (!movedOn && _vm.Project.Items.FirstOrDefault(i => i.Id == id) is TextItem { Text.Length: 0 })
             _vm.Amend("text:" + id, _vm.Project.Without(id));
         InvalidateVisual();
+        if (ForCard().Any(i => i.Id == id))
+            _vm.TellBlendedMoved(); // typed: the card draws it again
         if (!movedOn)
             Keyboard.Focus(this);
     }
@@ -549,18 +747,27 @@ public sealed class EditCanvas : Canvas
     /// </summary>
     internal static Cursor HoverAt(EditorViewModel vm, Rect picture, Point at)
     {
+        if (vm.PicksChroma)
+            return Cursors.Cross; // a press takes the colour under it
         var p = vm.Project;
         double source = p.ToSource(vm.PlayheadOutput) ?? 0;
         switch (vm.EditMode)
         {
             case EditMode.Crop when p.Crop is { } crop && CornerAt(EditGeometry.ToPixels(crop, picture), at) is { } cropCorner:
                 return CornerCursor(cropCorner);
+            case EditMode.Zoom when vm.ZoomShown is { } zoom && zoom.Contains(EditGeometry.Normalize(at, picture)):
+                return Cursors.SizeAll; // the zoom's box: drag it
             case EditMode.None:
-                if (vm.SelectedItem is { } chosen && EditGeometry.ShowsAt(p, chosen, source)
-                    && CornerAt(EditGeometry.ToPixels(EditGeometry.Bounds(chosen), picture), at) is { } corner)
-                    return CornerCursor(corner);
-                var visible = p.Items.Where(i => EditGeometry.ShowsAt(p, i, source)).ToList();
-                return EditGeometry.HitTest(visible, EditGeometry.Normalize(at, picture), HitMarginPx / Math.Max(1, picture.Width)) != null
+                if (vm.SelectedItem is { } chosen && EditGeometry.ShowsAt(p, chosen, source) && !Tracks.Locked(p, chosen) && !EditGeometry.Bounds(chosen).IsEmpty)
+                {
+                    var (corners, turn) = FrameOf(chosen, source, picture);
+                    if (Poses(chosen) && (turn - at).Length <= HandlePx)
+                        return Cursors.Hand;
+                    if (CornerAt(corners, at) is { } corner)
+                        return CornerCursor(corner);
+                }
+                var visible = Showing(p, source).Where(i => !Tracks.Locked(p, i)).ToList();
+                return EditGeometry.HitTest(visible, EditGeometry.Normalize(at, picture), HitMarginPx / Math.Max(1, picture.Width), source, picture.Size) != null
                     ? Cursors.SizeAll : Cursors.Arrow;
             default:
                 return CursorFor(vm.EditMode);

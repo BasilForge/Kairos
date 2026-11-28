@@ -47,7 +47,6 @@ public static class TrackLayoutTests
     {
         var three = TrackLayout.Of([], 3);
         Assert.Equal("Mix,System,Microphone", string.Join(",", three.Roles), "1.0.1's three tracks");
-        Assert.Equal("2", string.Join(",", three.VoiceTracks), "the mic for captions");
         Assert.Equal("Mix", string.Join(",", TrackLayout.Of([], 1).Roles), "one track");
         Assert.Equal("Mix", string.Join(",", TrackLayout.Of([], 2).Roles), "two tracks without names: only the mix is known");
         Assert.Equal("Mix", string.Join(",", TrackLayout.Of([], 5).Roles), "a separate-sources clip that lost its names: the mix only, not a wrong guess");
@@ -59,7 +58,6 @@ public static class TrackLayoutTests
     {
         var layout = TrackLayout.Of(["Mix", "Game", "Discord", "Microphone", "Other sounds"], 5);
         Assert.Equal("Mix,Game,Discord,Microphone,Other", string.Join(",", layout.Roles), "roles");
-        Assert.Equal("2,3", string.Join(",", layout.VoiceTracks), "Discord and the mic carry voices");
         Assert.Equal("1,2,3,4", string.Join(",", layout.PartitionTracks), "they add up to the mix");
         var app = TrackLayout.Of(["Mix", "Spotify", "Shared"], 3);
         Assert.Equal("Mix,App,Shared", string.Join(",", app.Roles), "an app's own track, and the shared one");

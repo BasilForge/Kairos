@@ -11,9 +11,6 @@ public enum TrackRole { Mix, Game, Discord, Microphone, Other, Shared, App, Syst
 /// </summary>
 public sealed record TrackLayout(IReadOnlyList<TrackRole> Roles, IReadOnlyList<string> Labels)
 {
-    /// <summary>The tracks that carry voices (captions listen to these): the microphone, and Discord.</summary>
-    public IReadOnlyList<int> VoiceTracks => Indexes(r => r is TrackRole.Microphone or TrackRole.Discord);
-
     /// <summary>
     /// The tracks after the mix: together they are the mix, so an edit can set each on its own (none when there is only
     /// one: it is the mix again).

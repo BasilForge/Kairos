@@ -77,9 +77,63 @@ public static class InstallPaths
         }
         Autostart.RemoveIfPointsInto(root);
         WizardLanguage.Forget();
+        if (!TakesSharedData(WizardLanguage.PackageId()))
+            return;
+        // The game filters: every game's folder back as it was before Kairos (the user's settings stay)
+        try
+        {
+            GameFilters.RemoveAll(Settings.SettingsStore.Load(Settings.SettingsStore.DefaultPath).Filters);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+        }
         // The replay's ring files (gigabytes on whichever drive was chosen): Kairos's working files, not the user's.
-        foreach (string folder in Engine.Replay.DiskReplayPlace.AllFolders(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)))
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        foreach (string folder in Engine.Replay.DiskReplayPlace.AllFolders(localAppData))
             Engine.Replay.DiskReplayPlace.Remove(folder);
+        // The editor's joined clips on other drives, Kairos's local data when the program was installed elsewhere, and
+        // the Smart Save phrase recordings (the user's voice). The clips, their lists and the settings stay.
+        foreach (string folder in Engine.Replay.DiskReplayPlace.UserFolders("EditTemp"))
+            Engine.Replay.DiskReplayPlace.RemoveUserFolder(folder);
+        foreach (string path in LocalLeftovers(root, Path.Combine(localAppData, AppInfo.Name))
+                     .Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppInfo.Name, "voice")))
+            DeleteQuietly(path);
+    }
+
+    /// <summary>
+    /// Whether uninstalling the package <paramref name="packageId"/> takes the data every Kairos shares (its folders in
+    /// %LocalAppData% and %AppData%, the game filters, the replay rings, the voice phrases). Only Kairos's own: a test
+    /// install (KairosTest) uses the very same folders, so removing it would wipe the real Kairos's sign-ins and drafts.
+    /// </summary>
+    internal static bool TakesSharedData(string packageId) => packageId == AppInfo.Name;
+
+    /// <summary>
+    /// What Kairos keeps in <paramref name="localData"/> (%LocalAppData%\Kairos) that an uninstall takes along when the
+    /// program was installed elsewhere (<paramref name="root"/>: Velopack removes only that folder), inside it too. Named
+    /// one by one, so nothing else there (a clips folder someone set inside it) is ever removed blindly; none when the
+    /// install holds it (Velopack's own removal takes it all).
+    /// </summary>
+    internal static IReadOnlyList<string> LocalLeftovers(string root, string localData) =>
+        IsInside(root, localData) ? [] : [.. LocalNames.Select(name => Path.Combine(localData, name))];
+
+    static readonly string[] LocalNames = ["WebView", "captions", "Share", "EditTemp", "Replay", "Drafts", "steam-shots", "jit", "share-links.json", "signed-in.txt"];
+
+    /// <summary>A file or folder removed for good, tried again while held a moment; a refusal leaves it (the hook has 30 s).</summary>
+    static void DeleteQuietly(string path)
+    {
+        try
+        {
+            HeldFile.Retry(() =>
+            {
+                if (Directory.Exists(path))
+                    Directory.Delete(path, recursive: true);
+                else
+                    File.Delete(path); // none there: nothing happens
+            });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     static List<int> Own(string root)

@@ -85,24 +85,4 @@ public static class LookAndStyleTests
         Assert.True(!ColourMath.TryParse("#12", out _), "too short");
         Assert.True(!ColourMath.TryParse("#GGGGGG", out _), "not hex");
     }
-
-    static void OnSta(Action test)
-    {
-        string? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                test();
-            }
-            catch (Exception e)
-            {
-                error = e.ToString();
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        Assert.True(error == null, error ?? "");
-    }
 }

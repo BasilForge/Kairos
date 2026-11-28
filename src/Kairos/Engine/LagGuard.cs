@@ -37,11 +37,12 @@ public readonly record struct FrameCount(ulong Lagged, ulong Rendered, ulong Ski
 /// <paramref name="share"/> of the frames lagged or skipped for <paramref name="windowSeconds"/>. With the defaults
 /// (10 % for 20 s) the clip stutters and falls further behind real time each second (libobs encodes every repeat of a
 /// late picture), so saves wait minutes: a game taking the graphics card (a user's PC, 2026-10-19: 22-95 % while
-/// playing, none without the game). Automatic's own step down watches 2 % over a minute. Counters that went back (a new
-/// pipeline) start it again.
+/// playing, none without the game). Automatic also steps at 2 % in each 20 s for a minute. Counters that went
+/// back (a new pipeline) or a long gap between samples start it again.
 /// </summary>
 public sealed class LagGuard(double share = 0.10, int windowSeconds = 20)
 {
+    static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(15);
     readonly TimeSpan _window = TimeSpan.FromSeconds(windowSeconds);
     readonly List<(DateTime At, FrameCount Frames)> _samples = [];
     DateTime? _behindSince;
@@ -58,8 +59,9 @@ public sealed class LagGuard(double share = 0.10, int windowSeconds = 20)
     /// <summary>Takes a sample; the share over the last full window when it is over the limit, else null.</summary>
     public double? Add(DateTime now, FrameCount frames)
     {
-        if (_samples.Count > 0 && frames.WentBack(_samples[^1].Frames))
-            Reset(); // a new pipeline: its own counters
+        // A new pipeline has its own counters; a gap is the PC asleep or the tick held up, whose jump in the counters says nothing.
+        if (_samples.Count > 0 && (frames.WentBack(_samples[^1].Frames) || now - _samples[^1].At > MaxGap))
+            Reset();
         _samples.Add((now, frames));
         while (_samples.Count > 1 && now - _samples[1].At >= _window)
             _samples.RemoveAt(0);
@@ -80,77 +82,107 @@ public sealed class LagGuard(double share = 0.10, int windowSeconds = 20)
 }
 
 /// <summary>
-/// Recording lighter when it falls behind (<see cref="LagGuard"/>), a step after each minute behind, kept for this PC
-/// and eased after a quiet week: only a PC whose game takes the graphics card records lighter, every other one as chosen.
+/// Recording lighter when it falls behind a game (<see cref="LagGuard"/>), a step after each minute behind, kept for that
+/// game only (any other game and the desktop record as chosen) and eased after a quiet day (a week when it came back).
+/// One ladder, in the owner's order: what the encoder asks of the card, then the frame rate, then the size, quality last.
 /// <list type="number">
 /// <item>NVIDIA's encoder without its multipass and adaptive quantization, which NVIDIA runs on the shader cores the game
 /// fills (the same kind as the p6 look-ahead that skipped 55-86 % of a user's frames): at the same CQ its gameplay VMAF
 /// was as high or higher, the clips about 5 % larger.</item>
-/// <item>60 fps and 1080p at most.</item>
-/// <item>30 fps: half the work on the graphics card, where the CPU has no room for the last step (a user's 8 threads).</item>
+/// <item>60 fps at most.</item>
+/// <item>30 fps: half the work on the graphics card.</item>
+/// <item>1080p at most.</item>
+/// <item>Automatic's quality one lighter (a quality chosen by hand is kept).</item>
 /// <item>The CPU's encoder (12 threads or more), which needs no time on the graphics card: Medal's own advice.</item>
 /// </list>
-/// The user's settings stay as they are. The REALTIME GPU class, 1.1.1's second step, runs from the start now
-/// (<see cref="GpuPriority"/>).
+/// The user's settings stay as they are. The REALTIME GPU class, 1.1.1's second step, runs from the start now where the
+/// card's hardware scheduling is off (<see cref="GpuPriority"/>).
 /// </summary>
 public static class LagRelief
 {
-    /// <summary>NVIDIA's encoder without the passes it runs on the shader cores (kept by every later step).</summary>
+    /// <summary>
+    /// The card's encoder asked for less (kept by every later step): NVIDIA's without the passes it runs on the shader
+    /// cores, AMD's at "balanced", Intel's at TU6 (<see cref="EncoderCatalog.Settings"/>).
+    /// </summary>
     public const int LightEncoder = 1;
 
-    /// <summary>60 fps and 1080p at most.</summary>
-    public const int Capped = 2;
+    /// <summary>60 fps at most.</summary>
+    public const int Fps60 = 2;
+
+    /// <summary>1080p at most: before 30 fps, as a clip at 1080p60 looks better in play than one at 1440p30 (the owner's order, 2026-11-21).</summary>
+    public const int P1080 = 3;
 
     /// <summary>30 fps.</summary>
-    public const int HalfRate = 3;
+    public const int HalfRate = 4;
+
+    /// <summary>Automatic's quality one lighter (a quality chosen by hand is kept).</summary>
+    public const int LighterQuality = 5;
 
     /// <summary>The step that records on the CPU.</summary>
-    public const int Cpu = 4;
+    public const int Cpu = 6;
 
     /// <summary>
-    /// These step numbers, kept with a step in hardware.json: 1.1.0 and the first 1.1.1 tests numbered them otherwise
-    /// (0 there), 1.1.1 with REALTIME second (1). One more whenever the steps change.
+    /// These step numbers, kept with the steps in hardware.json: 1.1.0 and the first 1.1.1 tests numbered them otherwise
+    /// (0 there), 1.1.1 with REALTIME second (1), 1.1.2-1.2 beta with 60 fps and 1080p in one step for the whole PC (2),
+    /// then 30 fps before 1080p (3). One more whenever the steps change.
     /// </summary>
-    public const int Numbering = 2;
+    public const int Numbering = 4;
 
-    /// <summary>
-    /// The step here for <paramref name="relief"/> kept under <paramref name="numbering"/>: 1.1.1's REALTIME step is the
-    /// light encoder it came after (REALTIME runs from the start now), its later ones one number lower; null for numbers
-    /// too old to tell (as chosen again).
-    /// </summary>
-    public static int? Renumbered(int relief, int numbering) => numbering == 1 ? relief <= 2 ? Math.Min(relief, LightEncoder) : relief - 1 : null;
+    /// <summary>Automatic's 2 % watch goes no further: it never moves recording onto the CPU.</summary>
+    public const int SoftMax = LighterQuality;
 
     public static bool OnCpu(int relief) => relief >= Cpu;
 
     /// <summary>How light it can go: the CPU step only with 12 threads or more, and not when the CPU already encodes.</summary>
-    public static int Max(int cpuThreads, bool software) => cpuThreads >= 12 && !software ? Cpu : HalfRate;
+    public static int Max(int cpuThreads, bool software) => cpuThreads >= 12 && !software ? Cpu : LighterQuality;
 
     /// <summary>
     /// The first step past <paramref name="relief"/>, up to <paramref name="max"/>, that records lighter than it (the light
-    /// encoder is NVIDIA's only; 60 fps and 1080p change nothing for a 1080p60 choice); <paramref name="relief"/> when none does.
+    /// encoder is a graphics card's only, <paramref name="lightStep"/>: the CPU's has none; 60 fps changes nothing for a
+    /// 60 fps choice, 1080p nothing on a screen of 1080 or less (<paramref name="native"/>), quality nothing for one chosen
+    /// by hand); <paramref name="relief"/> when none does.
     /// </summary>
-    public static int Next(VideoSettings chosen, int relief, int max, bool nvidia)
+    public static int Next(VideoSettings chosen, int relief, int max, bool lightStep, int native = int.MaxValue)
     {
         for (int next = relief + 1; next <= max; next++)
-            if (OnCpu(next) || (next == LightEncoder && nvidia) || Video(chosen, next) != Video(chosen, relief))
+            if (OnCpu(next) || (next == LightEncoder && lightStep) || Video(chosen, next, native) != Video(chosen, relief, native))
                 return next;
         return relief;
     }
 
     /// <summary>
+    /// The step to take: <paramref name="next"/> (<see cref="Next"/>); none for Automatic's 2 % watch (<paramref name="soft"/>)
+    /// when that is the CPU's step, as no step before it changes anything.
+    /// </summary>
+    public static int Step(int relief, int next, bool soft) => soft && next > SoftMax ? relief : next;
+
+    /// <summary>A step helped when the share lost a minute later is at least a quarter lower; else it was the game's last.</summary>
+    public static bool Helped(double before, double after) => after <= before * 0.75;
+
+    /// <summary>
     /// Whether a step that builds the pipeline again, which starts the replay empty, is taken now: never during a
     /// recording or while a clip is written; while the replay may hold a game played only once a clip was saved since, so
-    /// the minutes the player may still save are never thrown away (a user saved 2 s after the step and got a 2 s clip).
+    /// the minutes the player may still save are never thrown away (a user saved 2 s after the step and got a 2 s clip);
+    /// unless the whole replay is repeats of held pictures (<see cref="NothingToKeep"/>): nothing is thrown away then.
     /// </summary>
-    public static bool RebuildNow(bool recording, bool saving, bool gameInReplay, bool savedSince) =>
-        !recording && !saving && (!gameInReplay || savedSince);
+    public static bool RebuildNow(bool recording, bool saving, bool gameInReplay, bool savedSince, bool nothingToKeep = false) =>
+        !recording && !saving && (nothingToKeep || !gameInReplay || savedSince);
 
-    /// <summary>The video settings recorded with at <paramref name="relief"/> (the same object until <see cref="Capped"/>).</summary>
-    public static VideoSettings Video(VideoSettings chosen, int relief) => relief < Capped ? chosen : chosen with
+    /// <summary>
+    /// Over this share of the frames lost for as long as the replay is long, the replay holds nothing worth keeping (a user's
+    /// AV1 at 1440p120 lost 95 % for 22 minutes while its lighter step waited for a save).
+    /// </summary>
+    public const double NothingToKeep = 0.9;
+
+    /// <summary>
+    /// The video settings recorded with at <paramref name="relief"/> (the same object until <see cref="Fps60"/>), for a screen
+    /// <paramref name="native"/> tall (Native's height: a smaller screen keeps its own size).
+    /// </summary>
+    public static VideoSettings Video(VideoSettings chosen, int relief, int native = int.MaxValue) => relief < Fps60 ? chosen : chosen with
     {
         Fps = Math.Min(chosen.Fps, relief >= HalfRate ? 30 : 60),
-        // 1080p at most: a smaller screen keeps its own size
-        Resolution = ResolutionOptions.Height(chosen.Resolution, int.MaxValue) > 1080 ? OutputResolution.P1080 : chosen.Resolution,
+        Resolution = relief >= P1080 && ResolutionOptions.Height(chosen.Resolution, native) > 1080 ? OutputResolution.P1080 : chosen.Resolution,
+        Quality = relief >= LighterQuality && chosen.Auto ? SmartSetup.Lighter(chosen.Quality) : chosen.Quality,
     };
 }
 

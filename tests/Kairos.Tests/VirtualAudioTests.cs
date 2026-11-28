@@ -11,7 +11,6 @@ public static class VirtualAudioTests
     [Test]
     public static void Virtual_devices_are_told_apart_by_name()
     {
-        string Role(string name) => VirtualAudio.Classify(name) is { } v ? $"{v.Brand}/{v.Role}" : "real";
         Assert.Equal("SteelSeries Sonar/Game", Role("SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)"), "Sonar gaming");
         Assert.Equal("SteelSeries Sonar/Chat", Role("SteelSeries Sonar - Chat (SteelSeries Sonar Virtual Audio Device)"), "Sonar chat");
         Assert.Equal("SteelSeries Sonar/Media", Role("SteelSeries Sonar - Media (SteelSeries Sonar Virtual Audio Device)"), "Sonar media");
@@ -23,7 +22,7 @@ public static class VirtualAudioTests
         Assert.Equal("Voicemeeter/System", Role("Voicemeeter Input (VB-Audio Voicemeeter VAIO)"), "Voicemeeter");
         Assert.Equal("NVIDIA Broadcast/System", Role("Speakers (NVIDIA Broadcast)"), "Broadcast");
         Assert.Equal("real", Role("Speakers (Realtek(R) Audio)"), "a real device");
-        Assert.Equal("real", Role("26 (soundcore Q20i)"), "a headset");
+        Assert.Equal("real", Role("Headphones (soundcore Q20i)"), "a headset");
 
         Assert.Equal("SteelSeries Sonar - Chat", VirtualAudio.ShortName("SteelSeries Sonar - Chat (SteelSeries Sonar Virtual Audio Device)"), "its driver dropped");
         Assert.Equal("Chat (TC-Helicon GoXLR)", VirtualAudio.ShortName("Chat (TC-Helicon GoXLR)"), "the brand only in brackets: kept");
@@ -83,7 +82,7 @@ public static class VirtualAudioTests
         var vm = Together(new(gaming, "game-id"), new("SteelSeries Sonar - Chat (SteelSeries Sonar Virtual Audio Device)", "chat-id"),
             new("Headphones (4- Arctis Nova Pro Wireless)", "arctis-id"), new("Speakers (NVIDIA Broadcast)", "broadcast-id"));
         Assert.Equal("SteelSeries Sonar - Gaming has only part of your sound (SteelSeries Sonar splits it), so some sounds would be missing. "
-                     + "Pick Headphones (4- Arctis Nova Pro Wireless), or choose Separate sources.", vm.SystemDeviceWarning, "Default is Sonar's Gaming, named short");
+                     + "Pick Headphones (4- Arctis Nova Pro Wireless), or choose “Each app on its own”.", vm.SystemDeviceWarning, "Default is Sonar's Gaming, named short");
         vm.SystemDevice = "chat-id";
         Assert.True(vm.SystemDeviceWarning.Contains("Pick Headphones (4- Arctis", StringComparison.Ordinal), "Chat: the headphones too, not Gaming");
         vm.SystemDevice = "arctis-id";
@@ -91,6 +90,70 @@ public static class VirtualAudioTests
 
         var two = Together(new(gaming, "game-id"), new("Headphones (Arctis)", "a"), new("Speakers (Realtek(R) Audio)", "b"));
         Assert.True(two.SystemDeviceWarning.Contains("Pick the headphones or speakers you listen on", StringComparison.Ordinal), "two real devices: not guessed");
+    }
+
+    static string Role(string name) => VirtualAudio.Classify(name) is { } v ? $"{v.Brand}/{v.Role}" : "real";
+
+    const string ArctisGame = "Headphones (SteelSeries Arctis 7 Game)", ArctisChat = "Headset Earphone (SteelSeries Arctis 7 Chat)";
+
+    [Test]
+    public static void Arctis_game_and_chat_devices_are_told_apart()
+    {
+        Assert.Equal("SteelSeries Arctis/Game", Role(ArctisGame), "its Game device");
+        Assert.Equal("SteelSeries Arctis/Chat", Role(ArctisChat), "its Chat device");
+        Assert.Equal("SteelSeries Arctis/Chat", Role("Headset Microphone (SteelSeries Arctis 7 Chat)"), "its microphone, on Chat");
+        Assert.Equal("SteelSeries Sonar/Game", Role("SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)"), "Sonar still Sonar");
+    }
+
+    [Test]
+    public static void Astro_voice_is_its_chat_device()
+    {
+        Assert.Equal("ASTRO/Chat", Role("Speakers (ASTRO A50 Voice)"), "ASTRO's chat is Voice");
+        Assert.Equal("ASTRO/Game", Role("Speakers (ASTRO A50 Game)"), "its Game device");
+        Assert.Equal("ASTRO/Chat", Role("Microphone (ASTRO MixAmp Pro Voice)"), "the MixAmp's too");
+    }
+
+    [Test]
+    public static void An_arctis_without_game_or_chat_is_a_real_device()
+    {
+        Assert.Equal("real", Role("Headphones (Arctis Nova Pro Wireless)"), "a headset's main device");
+        Assert.Equal("real", Role("Speakers (SteelSeries Arctis 9 Stream)"), "only Game or Chat split it");
+        Assert.Equal("real", Role("Headphones (ASTRO A10)"), "an ASTRO without Game or Voice");
+    }
+
+    [Test]
+    public static void Voicemeeter_input_is_no_chat_device()
+    {
+        Assert.Equal("Voicemeeter/System", Role("Voicemeeter Input (VB-Audio Voicemeeter VAIO)"), "Voice is ASTRO's word only");
+        Assert.Equal(false, VirtualAudio.MissesTheGame("Voicemeeter Input (VB-Audio Voicemeeter VAIO)"), "it has the game");
+    }
+
+    [Test]
+    public static void The_audio_page_says_chat_is_missing_on_a_headsets_game_device()
+    {
+        var vm = Together(new(ArctisGame, "game"), new(ArctisChat, "chat"));
+        Assert.Equal($"{ArctisGame} has only part of your sound: SteelSeries Arctis sends chat like Discord to another device, so it would be missing. "
+                     + "Choose “Each app on its own” to record everything.", vm.SystemDeviceWarning, "Default is the Game device");
+        Assert.Equal("", Together(new(ArctisGame, "game"), new("Speakers (Realtek(R) Audio)", "realtek")).SystemDeviceWarning, "no Chat device here: nothing to say");
+        Assert.True(Together(new("Speakers (ASTRO A50 Game)", "game"), new("Speakers (ASTRO A50 Voice)", "voice")).SystemDeviceWarning.Contains("ASTRO sends chat", StringComparison.Ordinal),
+            "ASTRO's Game device");
+    }
+
+    [Test]
+    public static void An_arctis_nova_main_device_with_a_chat_device_says_chat_is_missing()
+    {
+        var vm = Together(new("Speakers (Arctis Nova 7)", "main"), new("Headset Earphone (Arctis Nova 7 Chat)", "chat"));
+        Assert.True(vm.SystemDeviceWarning.StartsWith("Speakers (Arctis Nova 7) has only part of your sound: SteelSeries Arctis", StringComparison.Ordinal),
+            vm.SystemDeviceWarning);
+        Assert.Equal("", Together(new NameValue("Headphones (Arctis Nova Pro Wireless)", "alone")).SystemDeviceWarning, "a main device alone has everything");
+    }
+
+    [Test]
+    public static void A_headsets_chat_device_says_pick_its_game_device()
+    {
+        var vm = Together(new(ArctisChat, "chat"), new(ArctisGame, "game"));
+        Assert.Equal($"{ArctisChat} has only the chat, not the game, so the game would be missing. Pick {ArctisGame}, or choose “Each app on its own”.",
+            vm.SystemDeviceWarning, "Default is the Chat device");
     }
 
     /// <summary>
@@ -177,7 +240,7 @@ public static class VirtualAudioTests
     {
         var vm = GoXlr(AudioLayout.Together, micDevice: "voice");
         Assert.Equal("System (TC-Helicon GoXLR) has only part of your sound: GoXLR sends chat like Discord to another device, so it would be missing. "
-                     + "Choose Separate sources to record everything.", vm.SystemDeviceWarning, "Default is GoXLR's System");
+                     + "Choose “Each app on its own” to record everything.", vm.SystemDeviceWarning, "Default is GoXLR's System");
         vm.SystemDevice = "game";
         Assert.True(vm.SystemDeviceWarning.StartsWith("Game (TC-Helicon GoXLR) has only part", StringComparison.Ordinal), "Game misses chat and music too");
     }
@@ -234,5 +297,18 @@ public static class VirtualAudioTests
         try { buffer.For(uint.MaxValue); }
         catch (InvalidOperationException) { refused = true; }
         Assert.True(refused, "an impossible packet: an error for the source, not OutOfMemoryException");
+    }
+
+    /// <summary>A packet whose time Windows flags as wrong takes the clock, as one with no time does: no jump, no click.</summary>
+    [Test]
+    public static void A_timestamp_windows_flags_as_wrong_takes_the_clock()
+    {
+        const ulong now = 5_000_000_000, qpc = 49_000_000; // 4.9 s in 100 ns
+        const ulong clock = now - 10_000_000; // 480 frames (10 ms) before now
+        Assert.Equal(clock, ProcessLoopback.Timestamp(qpc, 0x4, 480, now), "flagged wrong (TIMESTAMP_ERROR)");
+        Assert.Equal(clock, ProcessLoopback.Timestamp(qpc, 0x4 | 0x2, 480, now), "flagged wrong and silent");
+        Assert.Equal(qpc * 100, ProcessLoopback.Timestamp(qpc, 0, 480, now), "the device's own time");
+        Assert.Equal(qpc * 100, ProcessLoopback.Timestamp(qpc, 0x1 | 0x2, 480, now), "a gap or silence keeps the device's time");
+        Assert.Equal(clock, ProcessLoopback.Timestamp(0, 0, 480, now), "no time from the device");
     }
 }

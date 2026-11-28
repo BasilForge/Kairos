@@ -1,4 +1,5 @@
 using Kairos.App;
+using Kairos.Engine;
 using Kairos.Engine.Audio;
 using Kairos.Settings;
 
@@ -66,10 +67,15 @@ public static class AudioPartitionTests
         Assert.True(!a.ContainsKey(music.Id), "a device row is no process capture");
         Assert.Equal("{music-device}", heardOn.GetValueOrDefault("discord"), "Discord's row says which device row hears it");
         Assert.True(!heardOn.ContainsKey("game") && !heardOn.ContainsKey("other"), "the game is in its own row; Other sounds is no app's");
+
+        // Discord's first process has a session too (idle, on another device): its tree holds the voice on the device row,
+        // so Other sounds leaves it as the Discord row does (review 2026-11-14: the voice was heard twice).
+        var parent = AudioPartition.Assign(Processes, new HashSet<uint> { 21, 30, 31, 50 }, input);
+        Assert.Equal("50", Other(parent), "not Discord's parent: its capture would take the voice a second time");
     }
 
     /// <summary>
-    /// A user's RØDECaster Duo: Main Stereo, Windows's default device, added as a row, and his game played there: the Game
+    /// A user's RØDECaster Duo: Main Stereo, Windows's default device, added as a row, and the game played there: the Game
     /// row stayed silent. It says the game is heard on that device's row.
     /// </summary>
     [Test]
@@ -84,11 +90,80 @@ public static class AudioPartitionTests
         Assert.Equal("30", string.Join(",", a["discord"]), "Discord elsewhere keeps its row");
     }
 
+    /// <summary>
+    /// The game's root also holds a helper heard on a device row (its voice chat on the Chat device): the game itself is
+    /// the Game row's, never Other sounds'.
+    /// </summary>
     [Test]
-    public static void A_launcher_is_never_captured_with_its_game()
+    public static void A_game_beside_a_helper_on_a_device_row_keeps_its_row()
     {
+        ProcInfo[] processes = [.. Processes, new(90, 10, "ow"), new(91, 90, "ow"), new(92, 90, "chat")];
+        var chat = new AudioSource { Id = "output:chat", Kind = AudioSourceKind.Output, Target = "{chat}", Label = "Chat" };
+        var input = Rows(91, chat) with { OnOutputs = new Dictionary<uint, string> { [92] = "{chat}" } };
+        var a = AudioPartition.Assign(processes, new HashSet<uint> { 91, 92 }, input);
+        Assert.Equal("91", string.Join(",", a.GetValueOrDefault("game", [])), "the game in its row (its root holds the chat helper)");
+        Assert.True(!Other(a).Split(',').Contains("91"), "never in Other sounds");
+    }
+
+    /// <summary>
+    /// The game's own child plays on a device row (its voice chat on the Chat device): Windows captures a process only with
+    /// its children, so the game is still captured and that child heard a second time; the game's sound is never lost
+    /// (the owner's call, 2026-11-26).
+    /// </summary>
+    [Test]
+    public static void A_game_whose_own_child_plays_on_a_device_row_is_still_captured()
+    {
+        ProcInfo[] processes = [.. Processes, new(93, 21, "chat")];
+        var chat = new AudioSource { Id = "output:chat", Kind = AudioSourceKind.Output, Target = "{chat}", Label = "Chat" };
+        var input = Rows(21, chat) with { OnOutputs = new Dictionary<uint, string> { [93] = "{chat}" } };
+        var heardOn = new Dictionary<string, string>();
+        var a = AudioPartition.Assign(processes, new HashSet<uint> { 21, 93 }, input, heardOn: heardOn);
+        Assert.Equal("21", string.Join(",", a.GetValueOrDefault("game", [])), "the game in its row, its chat child with it");
+        Assert.True(!heardOn.ContainsKey("game"), "not said to be heard on the Chat row");
+        Assert.True(!Other(a).Split(',').Intersect(["20", "21"]).Any(), "and neither it nor its launcher in Other sounds");
+    }
+
+    /// <summary>Kairos started by a program that stays and plays sound (Steam, Playnite): that program's tree would hold Kairos's own sounds.</summary>
+    [Test]
+    public static void Other_sounds_never_takes_a_program_above_Kairos()
+    {
+        ProcInfo[] processes = [.. Processes, new(100, 1, "Playnite"), new(101, 100, "Kairos"), new(102, 100, "Spotify")];
+        var a = AudioPartition.Assign(processes, new HashSet<uint> { 100, 101, 102 }, Rows(0));
+        Assert.Equal("102", Other(a), "Spotify; not Playnite, whose tree holds Kairos's chime");
+    }
+
+    /// <summary>
+    /// A launcher above the game that plays sound itself (Riot Client plays VALORANT's voice chat, OBS users found) was
+    /// heard nowhere: the Game row now takes its tree, the game in it. Never Windows's own processes, another row's app,
+    /// or a launcher that also holds another row's app (that app would be heard twice).
+    /// </summary>
+    [Test]
+    public static void A_launcher_that_plays_sound_is_heard_with_its_game()
+    {
+        // A game library is never taken with its game: its tree holds the store, overlays and other apps (review 2026-11-14).
         var a = AudioPartition.Assign(Processes, new HashSet<uint> { 20, 21 }, Rows());
-        Assert.Equal("", Other(a), "Steam's tree holds the game: capturing it would record the game twice");
+        Assert.Equal("21", string.Join(",", a["game"]), "Steam is no launcher to take: the game alone");
+        Assert.Equal("", Other(a), "Steam's tree holds the game: never Other sounds either");
+
+        // RiotClientServices(80) ── VALORANT(81) ── VALORANT-Win64-Shipping(82); the client's UI(83) beside them
+        ProcInfo[] riot = [.. Processes, new(80, 10, "RiotClientServices"), new(81, 80, "VALORANT"), new(82, 81, "VALORANT-Win64-Shipping"), new(83, 80, "Riot Client")];
+        var r = AudioPartition.Assign(riot, new HashSet<uint> { 80, 82, 83, 50 }, Rows(82));
+        Assert.Equal("80", string.Join(",", r["game"]), "the voice chat's process and the game");
+        Assert.Equal("50", Other(r), "its UI is in the Game row's tree; Spotify still Other sounds");
+
+        // A game started from Explorer: Windows's shell never joins it.
+        ProcInfo[] desktop = [.. Processes, new(90, 10, "game")];
+        Assert.Equal("90", string.Join(",", AudioPartition.Assign(desktop, new HashSet<uint> { 10, 90 }, Rows(90))["game"]), "not Explorer");
+
+        // Riot Client also started Spotify, added as a row: the launcher's tree would record Spotify twice.
+        ProcInfo[] both = [.. riot.Where(p => p.Pid != 50), new(50, 80, "Spotify")];
+        var spotify = new AudioSource { Id = "app:spotify", Kind = AudioSourceKind.App, Target = "Spotify", Label = "Spotify" };
+        var s = AudioPartition.Assign(both, new HashSet<uint> { 80, 82, 50 }, Rows(82, spotify));
+        Assert.Equal("82", string.Join(",", s["game"]), "the game alone, not the launcher holding Spotify");
+        Assert.Equal("50", string.Join(",", s["app:spotify"]), "Spotify once, in its row");
+
+        Assert.Equal(80u, AudioPartition.WithLauncher(riot, 81, new HashSet<uint> { 80 }, "Kairos"), "game sound only: the same launcher");
+        Assert.Equal(81u, AudioPartition.WithLauncher(riot, 81, new HashSet<uint>(), "Kairos"), "none playing: the game's own");
     }
 
     [Test]
@@ -129,15 +204,88 @@ public static class AudioPartitionTests
         Assert.True(!pids.Contains(0), "system sounds are not a process");
     }
 
+    /// <summary>
+    /// Other sounds took a process only while it had a sound session, looked at every 2 s: a sound that began after its
+    /// app's session had closed (a browser closes its own after a few silent seconds) lost its start.
+    /// </summary>
     [Test]
-    public static void The_game_row_follows_the_full_screen_app_and_keeps_it_while_it_runs()
+    public static void A_process_heard_once_stays_in_other_sounds_while_it_runs()
+    {
+        var kept = new HashSet<uint>();
+        var silent = new HashSet<uint>();
+        Assert.Equal("41", Other(AudioPartition.AssignKeeping(kept, Processes, new HashSet<uint> { 41 }, Rows(game: 0))), "chrome plays: captured");
+        Assert.Equal("41", Other(AudioPartition.AssignKeeping(kept, Processes, silent, Rows(game: 0))), "its session has closed: still captured, so its next sound is whole");
+        ProcInfo[] closed = [.. Processes.Where(p => p.Pid != 41)];
+        Assert.Equal("", Other(AudioPartition.AssignKeeping(kept, closed, silent, Rows(game: 0))), "it has closed: dropped (its pid may be another program's next)");
+        Assert.Equal(0, kept.Count, "and nothing of it is kept");
+    }
+
+    /// <summary>
+    /// Review 2026-11-25: every process heard was kept, one heard on a device row too. Once its session there closed it
+    /// was captured as Other sounds as well, so its next sound on that device was recorded twice until the next look.
+    /// Only what Other sounds took is kept.
+    /// </summary>
+    [Test]
+    public static void A_process_heard_on_a_device_row_is_never_kept_for_other_sounds()
+    {
+        var music = new AudioSource { Id = "output:music", Kind = AudioSourceKind.Output, Target = "{music-device}", Label = "Music (GoXLR)" };
+        var kept = new HashSet<uint>();
+        var onMusic = Rows(0, music) with { OnOutputs = new Dictionary<uint, string> { [41] = "{music-device}" } };
+        Assert.Equal("", Other(AudioPartition.AssignKeeping(kept, Processes, new HashSet<uint> { 41 }, onMusic)), "chrome plays on the Music device: heard from that row");
+        var sessionClosed = Rows(0, music) with { OnOutputs = new Dictionary<uint, string>() };
+        Assert.Equal("", Other(AudioPartition.AssignKeeping(kept, Processes, new HashSet<uint>(), sessionClosed)),
+            "silent, its session there closed: no capture of its own waits to record its next sound a second time");
+
+        // The same for one in a named row's tree: Discord's voice process, once Discord's row lets go of nothing.
+        Assert.Equal("", Other(AudioPartition.AssignKeeping(kept, Processes, new HashSet<uint> { 31 }, Rows(game: 0))), "Discord's own process: its row's");
+        Assert.Equal(0, kept.Count, "kept: only what Other sounds took");
+    }
+
+    /// <summary>The Game row's game after one look, as the watcher works it out: what the front app gives, then who is followed.</summary>
+    static uint Next(uint following, bool fullscreen, uint front, string? frontExe, HashSet<uint> running, uint self)
+    {
+        var (filling, windowed) = GameFollow.Front(fullscreen, front, frontExe, self);
+        return GameSound.Follow((following, false), filling, windowed, running.Contains).Pid;
+    }
+
+    /// <summary>
+    /// A game in a window was never the Game row's (its sound sat in Other sounds, the row "Waiting for a game"): a sure
+    /// game in front is, once it plays sound. A silent tool from a game library's folder is not, nor any other app.
+    /// </summary>
+    [Test]
+    public static void A_sure_game_in_a_window_with_sound_is_the_game_rows()
+    {
+        Assert.Equal((0u, 30u), GameFollow.Front(fullscreen: false, front: 30, "cod", self: 60, hasSound: true), "a known game in a window, playing");
+        Assert.Equal((0u, 0u), GameFollow.Front(fullscreen: false, front: 30, "cod", self: 60, hasSound: false), "silent: not yet");
+        Assert.Equal((0u, 0u), GameFollow.Front(fullscreen: false, front: 30, "AlexPaint", self: 60, hasSound: true), "an unknown app in a window: never");
+        Assert.Equal((0u, 0u), GameFollow.Front(fullscreen: false, front: 30, "brave", self: 60, hasSound: true), "a browser in a window: never");
+        Assert.Equal((30u, 0u), GameFollow.Front(fullscreen: true, front: 30, "AlexPaint", self: 60), "filling its screen: as before, sound or not");
+        Assert.Equal((0u, 0u), GameFollow.Front(fullscreen: false, front: 60, "cod", self: 60, hasSound: true), "Kairos itself: never");
+    }
+
+    [Test]
+    public static void The_game_row_follows_the_full_screen_game_and_keeps_it_while_it_runs()
     {
         var running = new HashSet<uint> { 21, 50 };
-        Assert.Equal(21u, GameFollow.Next(following: 0, fullscreen: true, front: 21, running, self: 60), "a full-screen app in front");
-        Assert.Equal(21u, GameFollow.Next(following: 21, fullscreen: false, front: 30, running, self: 60), "alt-tab to Discord: still the game");
-        Assert.Equal(50u, GameFollow.Next(following: 21, fullscreen: true, front: 50, running, self: 60), "another full-screen app");
-        Assert.Equal(0u, GameFollow.Next(following: 99, fullscreen: false, front: 30, running, self: 60), "the game closed");
-        Assert.Equal(21u, GameFollow.Next(following: 21, fullscreen: true, front: 60, running, self: 60), "Kairos itself is never the game");
+        Assert.Equal(21u, Next(following: 0, fullscreen: true, front: 21, "r5apex", running, self: 60), "a full-screen game in front");
+        Assert.Equal(21u, Next(following: 21, fullscreen: false, front: 30, "Discord", running, self: 60), "alt-tab to Discord: still the game");
+        Assert.Equal(50u, Next(following: 21, fullscreen: true, front: 50, "VALORANT-Win64-Shipping", running, self: 60), "another full-screen game");
+        Assert.Equal(0u, Next(following: 99, fullscreen: false, front: 30, "Discord", running, self: 60), "the game closed");
+        Assert.Equal(21u, Next(following: 21, fullscreen: true, front: 60, "Kairos", running, self: 60), "Kairos itself is never the game");
+    }
+
+    /// <summary>
+    /// A browser's full-screen video took the Game row (Brave's sound on the game's track, then back in Other sounds once
+    /// the Claude app went full screen and took it in turn): only an app the game capture would hook is followed.
+    /// </summary>
+    [Test]
+    public static void The_game_row_never_follows_a_browser_or_an_app_in_full_screen()
+    {
+        var running = new HashSet<uint> { 21, 50 };
+        Assert.Equal(21u, Next(following: 21, fullscreen: true, front: 50, "brave", running, self: 60), "Brave's full-screen video: still the game");
+        Assert.Equal(0u, Next(following: 0, fullscreen: true, front: 50, "claude", running, self: 60), "the Claude app in full screen: no game");
+        Assert.Equal(21u, Next(following: 21, fullscreen: true, front: 50, "NVIDIA Overlay", running, self: 60), "an overlay over the game: still the game");
+        Assert.Equal(21u, Next(following: 21, fullscreen: true, front: 50, null, running, self: 60), "a front app not in the list: the game stays");
     }
 
     /// <summary>A sound is never in two named rows: the game pid inside a tree another row claims leaves the Game row empty.</summary>
@@ -198,5 +346,111 @@ public static class AudioPartitionTests
     {
         var waits = Enumerable.Range(0, 8).Select(ProcessAudioSource.RetryAfter).Select(t => (int)t.TotalSeconds).ToList();
         Assert.Equal("2,4,8,16,32,60,60,60", string.Join(",", waits), "2 s, doubling, a minute at most");
+    }
+
+    /// <summary>
+    /// A user's Discord, once heard on a playback device added as a row (Wave Link's Game), stayed out of its own row until
+    /// it was started again: Windows keeps an app's idle session on a device. An app idle on a device row stays heard there
+    /// (its sound comes back there, never twice) until it plays on another device; then the idle session no longer counts.
+    /// </summary>
+    [Test]
+    public static void An_app_that_plays_on_another_device_comes_back_to_its_own_row()
+    {
+        var players = new DeviceRowPlayers();
+        var none = new Dictionary<uint, string>();
+        var onGame = new Dictionary<uint, string> { [40] = "game-device" };
+        Assert.Equal("40=game-device", Text(players.Update(onGame, none, new HashSet<uint>())), "Discord plays on the Game device: heard there");
+        Assert.Equal("40=game-device", Text(players.Update(none, onGame, new HashSet<uint>())), "quiet, its session there idle: still there");
+        Assert.Equal("", Text(players.Update(none, onGame, new HashSet<uint> { 40 })), "plays on another device: its own row at once");
+        Assert.Equal("", Text(players.Update(none, onGame, new HashSet<uint>())), "quiet again: the old idle session no longer counts");
+        Assert.Equal("40=game-device", Text(players.Update(onGame, none, new HashSet<uint>())), "plays on the Game device again: heard there");
+        Assert.Equal("", Text(players.Update(none, none, new HashSet<uint>())), "its session there ended");
+        Assert.Equal("40=game-device", Text(new DeviceRowPlayers().Update(none, onGame, new HashSet<uint>())),
+            "idle there when Kairos starts, heard nowhere else: heard there, as before");
+        Assert.Equal("null", Text(players.Update(null)), "no device row: nothing heard on one");
+    }
+
+    /// <summary>
+    /// A game that sends its voice chat to a mixer's Chat device (a row) and its own sound to the speakers was held by the
+    /// Chat row alone: the game's sound was in no row. Playing on both, it keeps its own row, which hears all of it.
+    /// </summary>
+    [Test]
+    public static void An_app_playing_on_a_device_row_and_elsewhere_keeps_its_own_row()
+    {
+        var players = new DeviceRowPlayers();
+        var none = new Dictionary<uint, string>();
+        var onChat = new Dictionary<uint, string> { [40] = "chat-device", [41] = "chat-device" };
+        var game = new HashSet<uint> { 40 };
+        Assert.Equal("41=chat-device", Text(players.Update(onChat, none, game, onMain: game)), "the game plays there and on the speakers: its own row; the chat app only there: the Chat row");
+        Assert.Equal("40,41", string.Join(",", players.Update(onChat, none, new HashSet<uint>())!.Keys.Order()), "its other sound stopped: the Chat row hears it again");
+        Assert.Equal("41=chat-device", Text(players.Update(onChat, none, game, onMain: game)), "and back");
+    }
+
+    /// <summary>
+    /// The other way round: a game on a mixer's Game device (a row) that keeps a silent chat stream open on another
+    /// device stays the Game row's, recorded once, as before.
+    /// </summary>
+    [Test]
+    public static void A_stream_left_open_on_a_device_that_is_not_the_default_changes_nothing()
+    {
+        var players = new DeviceRowPlayers();
+        var onGame = new Dictionary<uint, string> { [40] = "game-device" };
+        Assert.Equal("40=game-device", Text(players.Update(onGame, new Dictionary<uint, string>(), new HashSet<uint> { 40 }, onMain: new HashSet<uint>())),
+            "elsewhere, but not on the default device: the Game row keeps it");
+    }
+
+    static string Text(IReadOnlyDictionary<uint, string>? d) => d == null ? "null" : string.Join(",", d.Select(e => $"{e.Key}={e.Value}"));
+
+    /// <summary>
+    /// A game's voice chat played by its own launcher or by a helper beside the game window's process (users' Call of Duty
+    /// clips had no voices): the game's capture takes the tree from the top process inside its install folder, never
+    /// Steam's or another library's launcher above it.
+    /// </summary>
+    [Test]
+    public static void The_game_is_captured_from_the_top_of_its_own_processes()
+    {
+        // steam(20) ── cod(22, the bootstrapper) ── cod-mp(23, the window), voice(24)
+        ProcInfo[] processes = [.. Processes, new(22, 20, "cod"), new(23, 22, "cod-mp"), new(24, 22, "voice")];
+        var paths = new Dictionary<uint, string>
+        {
+            [20] = @"C:\Program Files (x86)\Steam\steam.exe",
+            [22] = @"D:\SteamLibrary\steamapps\common\Call of Duty HQ\cod.exe",
+            [23] = @"D:\SteamLibrary\steamapps\common\Call of Duty HQ\mp\cod-mp.exe",
+            [24] = @"D:\SteamLibrary\steamapps\common\Call of Duty HQ\voice.exe",
+        };
+        string? Path(uint pid) => paths.GetValueOrDefault(pid);
+        Assert.Equal(22u, AudioPartition.GameRoot(processes, 23, pathOf: Path), "the bootstrapper in the game's folder, not Steam");
+        var a = AudioPartition.Assign(processes, new HashSet<uint> { 23, 24 }, Rows(23), pathOf: Path);
+        Assert.Equal("22", string.Join(",", a["game"]), "the Game row takes the whole tree");
+        Assert.Equal("", Other(a), "the voice helper is in the game's tree, not Other sounds");
+        Assert.Equal(23u, AudioPartition.GameRoot(processes, 23), "without program files: only parents of the same name");
+        // Ubisoft Connect holds its games in a folder of its own: the launcher stays out.
+        ProcInfo[] ubi = [new(10, 1, "explorer"), new(90, 10, "upc"), new(91, 90, "RainbowSix")];
+        var ubiPaths = new Dictionary<uint, string>
+        {
+            [90] = @"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe",
+            [91] = @"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\Rainbow Six Siege\RainbowSix.exe",
+        };
+        Assert.Equal(91u, AudioPartition.GameRoot(ubi, 91, pathOf: pid => ubiPaths.GetValueOrDefault(pid)), "not Ubisoft Connect");
+        // A parent started after its child is another process that took a closed launcher's id.
+        Assert.Equal(23u, AudioPartition.GameRoot(processes, 23, pid => pid == 22 ? 100 : 50, Path), "a reused pid");
+        Assert.Equal(@"D:\SteamLibrary\steamapps\common\Call of Duty HQ", GameDetect.InstallFolder(paths[23]), "a library game's folder");
+        Assert.Equal(@"C:\Games\Old", GameDetect.InstallFolder(@"C:\Games\Old\old.exe"), "elsewhere: its program's folder");
+    }
+
+    /// <summary>
+    /// A row whose app's sound cannot be captured is heard as all the PC's sound meanwhile: in the mix in place of the
+    /// app rows and Other sounds (all of them are in it, so nothing is heard twice), the devices and the microphone as
+    /// they were.
+    /// </summary>
+    [Test]
+    public static void A_failing_row_falls_back_to_all_pc_sound_with_nothing_twice()
+    {
+        var a = new AudioSettings { Layout = AudioLayout.Separate, Sources = AudioSettings.BuiltInSources() };
+        var apps = a.Sources.Where(r => !r.Kind.IsDevice()).ToList();
+        var plan = RowFallback.Plan([.. apps.Select((r, i) => new FallbackRow(r.Id, Failing: i == 0, Muted: false, OffDefaultDevice: false))]);
+        Assert.True(plan.Use, "the first app row fails: the stand-in runs");
+        foreach (var row in a.Sources)
+            Assert.Equal(!row.Kind.IsDevice(), plan.LeaveMix.Contains(row.Id), $"{row.Id} during the fallback (the rules: RowFallbackTests)");
     }
 }

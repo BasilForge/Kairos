@@ -30,24 +30,30 @@ public sealed unsafe class FrameGrabber : IDisposable
     /// <summary>The decoder was told the clip ended: it must be seeked before it decodes again.</summary>
     bool _drained;
 
-    public FrameGrabber(string path)
+    Gpu.GpuDevice? _gpu;
+
+    /// <param name="gpu">Decodes on this device, for <see cref="GrabOnCard"/>.</param>
+    public FrameGrabber(string path, Gpu.GpuDevice? gpu = null)
     {
         if (!File.Exists(path))
             throw new ShareException($"The clip was not found: {path}");
-        ClipTranscoder.RequireLoaded();
-        AVFormatContext* format = null;
-        ClipTranscoder.Check(ffmpeg.avformat_open_input(&format, path, null, null), "Opening the clip");
-        _format = format;
-        try
+        gpu?.AddUse();
+        _gpu = gpu;
+        try // from here on a failure gives the device's use back (Dispose), the clip not opening included
         {
-            ClipTranscoder.Check(ffmpeg.avformat_find_stream_info(format, null), "Reading the clip");
+            ClipTranscoder.RequireLoaded();
+            AVFormatContext* format = null;
+            ClipTranscoder.Check(ClipTranscoder.OpenInput(&format, path), "Opening the clip");
+            _format = format;
+            ClipTranscoder.Check(ClipTranscoder.ReadStreams(format), "Reading the clip");
             _video = ffmpeg.av_find_best_stream(format, AVMediaType.AVMEDIA_TYPE_VIDEO, -1, -1, null, 0);
             if (_video < 0)
                 throw new ShareException("The clip has no video.");
             AVStream* stream = format->streams[_video];
             _timeBase = stream->time_base;
             _startPts = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
-            _decoder = HardwareDecoding.OpenVideo(stream, hardwareDecode: true, out _device);
+            _decoder = HardwareDecoding.OpenVideo(stream, hardwareDecode: true, out _device, gpu != null ? gpu.FfmpegDevice : null);
+            ClipPlayback.ReadOnly(format, _video); // the sound tracks' packets are skipped by the demuxer, never read and dropped
             _frame = ffmpeg.av_frame_alloc();
             _packet = ffmpeg.av_packet_alloc();
         }
@@ -65,10 +71,27 @@ public sealed unsafe class FrameGrabber : IDisposable
     /// </summary>
     public GrabbedFrame? Grab(double seconds, int width, bool exact)
     {
+        return Find(seconds, exact) ? Convert(width, exact ? SwsFlags.SWS_BILINEAR : SwsFlags.SWS_AREA) : null; // area: clean downscaling
+    }
+
+    /// <summary>The picture at <paramref name="seconds"/> on the card (in <paramref name="reuse"/> when it fits; else a new one, and that one is freed), its time set; null if nothing could be decoded there.</summary>
+    internal Gpu.FrameTexture? GrabOnCard(double seconds, bool exact, Gpu.FrameTexture? reuse)
+    {
+        if (!Find(seconds, exact))
+            return reuse;
+        return Gpu.FrameTexture.From(_gpu!, _frame, seconds, reuse, _converter);
+    }
+
+    /// <summary>The picture kept in the decoder's frame, small, as it is before any look (the look tiles).</summary>
+    internal GrabbedFrame Small(int width) => Convert(width, SwsFlags.SWS_BILINEAR);
+
+    /// <summary>Decodes the picture at <paramref name="seconds"/> into <c>_frame</c>; false if nothing could be decoded there.</summary>
+    bool Find(double seconds, bool exact)
+    {
         long target = _startPts + (long)(Math.Max(0, seconds) / ffmpeg.av_q2d(_timeBase));
         // The same moment again (an edit while the playhead stays): the picture is still here, only converted again.
         if (exact && _at == target)
-            return Convert(width, SwsFlags.SWS_BILINEAR);
+            return true;
         // A little ahead of the last picture (stepping, a short drag): decoding on from it costs less than going back to
         // the key frame and decoding up to here again, and gives the very same picture. Anything else seeks as before.
         long ahead = (long)(AheadSeconds / ffmpeg.av_q2d(_timeBase));
@@ -125,10 +148,10 @@ public sealed unsafe class FrameGrabber : IDisposable
                 break;
         }
         if (best == null)
-            return null;
+            return false;
         // The picture stays decoded in _frame for the next grab (the same moment, or a step on from it).
         _at = exact ? (best->best_effort_timestamp == ffmpeg.AV_NOPTS_VALUE ? best->pts : best->best_effort_timestamp) : long.MinValue;
-        return Convert(width, exact ? SwsFlags.SWS_BILINEAR : SwsFlags.SWS_AREA); // area: clean downscaling
+        return true;
     }
 
     /// <summary>How far ahead of the last picture a grab decodes on instead of seeking (about half a key frame interval).</summary>
@@ -167,5 +190,8 @@ public sealed unsafe class FrameGrabber : IDisposable
         if (format != null)
             ffmpeg.avformat_close_input(&format);
         _format = null;
+        var gpu = _gpu;
+        _gpu = null;
+        gpu?.Dispose(); // last: the decoder above was on it
     }
 }

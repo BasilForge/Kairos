@@ -15,8 +15,10 @@ public static class PictureComposer
     public static string Save(string source, EditProject p, string target)
     {
         var picture = Compose(source, p);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(picture));
+        // In the target's own format: a .jpg holding PNG bytes is several times the size, and wrong in other programs.
+        bool jpeg = Path.GetExtension(target).ToLowerInvariant() is ".jpg" or ".jpeg";
+        BitmapEncoder encoder = jpeg ? new JpegBitmapEncoder { QualityLevel = 95 } : new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(jpeg ? new FormatConvertedBitmap(picture, PixelFormats.Bgr24, null, 0) : picture));
         string temp = $"{target}.{Guid.NewGuid():N}.part";
         try
         {

@@ -34,10 +34,14 @@ public static class ReplayRingTests
             Assert.True(slice.Packets[0].Track == 0 && slice.Packets[0].Key, "starts on a video keyframe");
             Assert.Equal(35 * 1_000_000L, slice.Packets[0].DtsUsec, "the keyframe 5 s before the newest frame");
             Assert.True(slice.Packets.Where(p => p.Track == 1).All(p => p.DtsUsec >= slice.Packets[0].DtsUsec), "sound from that moment on");
-            var read = slice.ReadAll().ToList();
-            Assert.Equal(slice.Packets.Count, read.Count, "every packet read back");
-            Assert.True(read.Where(r => r.Packet.Track == 0).All(r => r.Data.Length == 400 && r.Data.ToArray().All(b => b == (byte)(r.Packet.Pts % 251))),
-                "each frame's own bytes");
+            int read = 0;
+            foreach (var (packet, data) in slice.ReadAll()) // each packet's bytes are valid until the next one is read
+            {
+                read++;
+                if (packet.Track == 0)
+                    Assert.True(data.Length == 400 && data.ToArray().All(b => b == (byte)(packet.Pts % 251)), $"frame {packet.Pts}'s own bytes");
+            }
+            Assert.Equal(slice.Packets.Count, read, "every packet read back");
             Assert.True(ring.BytesWritten > 3 * 256 * 1024, "it really looped");
         }
         Assert.Equal(256L * 1024, new FileInfo(path).Length, "the file stays at its size");
@@ -200,6 +204,114 @@ public static class ReplayRingTests
         var slice = ring.Take(600)!;
         Assert.True(slice.Packets[0].DtsUsec >= 24 * 1_000_000L, $"no older than its length and a margin: from {slice.Packets[0].DtsUsec / 1e6:F0} s");
         Assert.Equal(slice.Packets.Count, slice.ReadAll().Count(), "read back in runs");
+    }
+
+    /// <summary>A clip's runs are read into one buffer (a 2 GB clip made some 275 arrays of 8 MB), each packet right as it comes.</summary>
+    [Test]
+    public static void A_clip_is_read_through_one_buffer()
+    {
+        using var ring = new ReplayRing(NewPath(), capacity: 256 * 1024, keepSeconds: 60, blockBytes: 16 * 1024);
+        for (int s = 0; s < 40; s++)
+            FeedSecond(ring, s); // the file loops: the clip's packets cross its end, two runs at least
+        var slice = ring.Take(9)!;
+        var arrays = new HashSet<byte[]>();
+        int runs = 0;
+        foreach (var (packet, data) in slice.ReadAll())
+        {
+            Assert.True(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(data, out var segment), "a buffer's part");
+            arrays.Add(segment.Array!);
+            if (segment.Offset == 0)
+                runs++;
+            byte want = packet.Track == 0 ? (byte)(packet.Pts % 251) : (byte)7;
+            Assert.True(data.Span.IndexOfAnyExcept(want) < 0, $"packet {packet.Pts} (track {packet.Track}): its own bytes as it comes");
+        }
+        Assert.True(runs >= 2, $"read in runs ({runs})");
+        Assert.Equal(1, arrays.Count, "one buffer for the whole clip");
+    }
+
+    /// <summary>A clip's read is any run of the ring: each part decrypts on its own, whatever its start.</summary>
+    [Test]
+    public static void The_cipher_round_trips_at_any_offset()
+    {
+        var plain = new byte[300_000];
+        new Random(5).NextBytes(plain);
+        var secret = new byte[RingCipher.SecretBytes];
+        new Random(6).NextBytes(secret);
+        var cipher = new RingCipher(secret);
+        var data = plain.ToArray();
+        cipher.Apply(13, data); // the bytes at logical 13 on
+        Assert.True(!data.AsSpan().SequenceEqual(plain), "encrypted");
+        foreach (var (from, to) in new[] { (20, 9_000), (0, 1), (65_530, 131_100), (299_999, 300_000), (0, 300_000) })
+        {
+            var part = data[from..to];
+            cipher.Apply(13 + from, part);
+            Assert.True(part.AsSpan().SequenceEqual(plain.AsSpan(from, to - from)), $"[{from}, {to}) decrypted on its own");
+        }
+
+        // AES-256-CTR: byte P is XORed with AES(key, nonce || P / 16) at P % 16.
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = secret[..32];
+        var counter = new byte[16];
+        secret.AsSpan(32).CopyTo(counter);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(counter.AsSpan(8), (13 + 100) / 16);
+        byte[] stream = aes.EncryptEcb(counter, System.Security.Cryptography.PaddingMode.None);
+        Assert.Equal((byte)(plain[100] ^ stream[(13 + 100) % 16]), data[100], "the key stream of nonce || P / 16");
+
+        var one = plain.ToArray();
+        var two = plain.ToArray();
+        new RingCipher().Apply(13, one);
+        new RingCipher().Apply(13, two);
+        Assert.True(!one.AsSpan().SequenceEqual(two), "two rings, two keys: never the same bytes");
+    }
+
+    /// <summary>Someone reading the drive (another account, a disk taken out) finds no picture or sound in the file.</summary>
+    [Test]
+    public static void The_ring_file_holds_no_plain_bytes()
+    {
+        string path = NewPath();
+        using (var ring = new ReplayRing(path, capacity: 1 << 20, keepSeconds: 60, blockBytes: 16 * 1024))
+        {
+            for (int f = 0; f < 300; f++)
+                ring.Append(new RingPacket(f, f, f * 1_000_000L / 60, 1, 60, 0, f % 60 == 0), Fill(1000, 7));
+            var slice = ring.Take(10)!;
+            int read = 0;
+            foreach (var (_, data) in slice.ReadAll())
+            {
+                Assert.True(data.Span.IndexOfAnyExcept((byte)7) < 0, "a clip reads the packets' own bytes");
+                read++;
+            }
+            Assert.Equal(300, read, "every packet");
+        }
+        int sevens = File.ReadAllBytes(path).AsSpan(0, 300_000).Count((byte)7);
+        Assert.True(sevens < 300_000 / 64, $"the file shows none of them: {sevens} of its 300 000 bytes are 0x07 (1 in 256 by chance)");
+    }
+
+    /// <summary>The main replay's key is beside its ring while it runs (a recovery after a crash needs it), never after.</summary>
+    [Test]
+    public static void A_recoverable_ring_keeps_its_key_only_while_it_runs()
+    {
+        string path = NewPath();
+        string key = path + ".key";
+        using (var ring = new ReplayRing(path, capacity: 1 << 20, keepSeconds: 60, blockBytes: 16 * 1024, recoverable: true))
+        {
+            Assert.True(File.Exists(key), "the key beside the ring as it starts");
+            ring.Append(new RingPacket(0, 0, 0, 1, 60, 0, true), Fill(5000, 9));
+            Assert.Equal(1, ring.Take(1)!.ReadAll().Count(), "on the drive");
+            var secret = System.Security.Cryptography.ProtectedData.Unprotect(File.ReadAllBytes(key), null,
+                System.Security.Cryptography.DataProtectionScope.CurrentUser);
+            Assert.Equal(RingCipher.SecretBytes, secret.Length, "the key and nonce, for this Windows account only");
+            var raw = new byte[5000];
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                file.ReadExactly(raw);
+            Assert.True(raw.Count(b => b == 9) < 200, "the file alone shows nothing");
+            new RingCipher(secret).Apply(0, raw);
+            Assert.True(raw.All(b => b == 9), "with the kept key the packet comes back (what a recovery does)");
+        }
+        Assert.True(!File.Exists(key), "a clean end: the key goes");
+
+        string other = NewPath();
+        using (new ReplayRing(other, capacity: 1 << 20, keepSeconds: 60, blockBytes: 16 * 1024))
+            Assert.True(!File.Exists(other + ".key"), "the camera's ring keeps none");
     }
 }
 

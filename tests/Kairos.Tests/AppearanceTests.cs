@@ -49,13 +49,21 @@ public static class AppearanceTests
     }
 
     [Test]
-    public static void Tray_icon_uses_the_theme_color()
+    public static void The_tray_icon_stays_kairos_rose_with_any_theme() => OnSta(() =>
     {
-        Assert.Equal(0xF48BA4u, TrayController.ColorFor("active"), "active");
-        Assert.Equal(0xF48BA4u, TrayController.ColorFor("recording"), "recording");
-        Assert.Equal(0x2ED47Au, TrayController.ColorFor("saved"), "saved stays green");
-        Assert.Equal(0xFFB020u, TrayController.ColorFor("error"), "error stays amber");
-    }
+        try
+        {
+            ThemeColors.Use(ThemePalette.Discord(0x3366CC, null));
+            Assert.Equal(0xF48BA4u, TrayController.ColorFor("active"), "active");
+            Assert.Equal(0xF48BA4u, TrayController.ColorFor("recording"), "recording");
+            Assert.Equal(0x2ED47Au, TrayController.ColorFor("saved"), "saved stays green");
+            Assert.Equal(0xFFB020u, TrayController.ColorFor("error"), "error stays amber");
+        }
+        finally
+        {
+            ThemeColors.Use(ThemePalette.From(ThemePalette.KairosSeed));
+        }
+    });
 
     [Test]
     public static void Appearance_language_sound_and_hotkeys_keep_the_buffer()
@@ -68,6 +76,19 @@ public static class AppearanceTests
         after.General.StartWithWindows = false;
         after.Hotkeys.Save = "Ctrl+F8";
         Assert.Equal(false, SettingsDiff.NeedsRebuild(before, after), "no restart");
+    }
+
+    /// <summary>
+    /// The mouse cursor on or off is set on the running captures: building them again let a full-screen game left with
+    /// Alt+Tab go, and it was never hooked again (a user's Overwatch, 2026-10-25).
+    /// </summary>
+    [Test]
+    public static void The_cursor_is_set_on_the_running_captures()
+    {
+        var before = new AppSettings();
+        var after = SettingsStore.Deserialize(SettingsStore.Serialize(before));
+        after.Capture.CaptureCursor = !before.Capture.CaptureCursor;
+        Assert.Equal(false, SettingsDiff.NeedsRebuild(before, after), "no rebuild");
     }
 
     [Test]
@@ -83,7 +104,9 @@ public static class AppearanceTests
         Assert.Equal(true, SettingsDiff.NeedsRebuild(before, Changed(s => s.Video.Fps = 30)), "fps");
         Assert.Equal(true, SettingsDiff.NeedsRebuild(before, Changed(s => s.Replay.Seconds = 120)), "length");
         Assert.Equal(true, SettingsDiff.NeedsRebuild(before, Changed(s => s.Audio.Mic = false)), "mic");
-        Assert.Equal(true, SettingsDiff.NeedsRebuild(before, Changed(s => s.Output.Folder = @"D:\Other")), "folder");
+        // The replay's ring follows the clips folder's drive: a folder on another drive than the default one's, whichever this PC keeps Videos on.
+        string other = Path.GetPathRoot(before.Output.Folder)!.StartsWith("C", StringComparison.OrdinalIgnoreCase) ? @"D:\Other" : @"C:\Other";
+        Assert.Equal(true, SettingsDiff.NeedsRebuild(before, Changed(s => s.Output.Folder = other)), "folder (on another drive)");
         Assert.Equal(true, SettingsDiff.NeedsRebuild(before, Changed(s => s.General.OnlyWhenGaming = !s.General.OnlyWhenGaming)), "games only");
     }
 }

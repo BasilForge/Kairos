@@ -15,6 +15,7 @@ namespace Kairos.App;
 /// heard while a game run as administrator is in front, where the looks see nothing (measured 2026-10-25 with Task
 /// Manager in front).</item>
 /// </list>
+/// Pad combos (<see cref="PadMatcher"/>) are looked at by the same looks, and the pads read only while one is set.
 /// No hotkeys, or while one is typed into a hotkey box (<see cref="Suspend"/>): the thread sleeps, Windows holds no key.
 /// </summary>
 public sealed class HotkeyWatcher : IDisposable
@@ -26,6 +27,10 @@ public sealed class HotkeyWatcher : IDisposable
     const int KeepUnpairedMs = 5000;
 
     readonly HotkeyMatcher _matcher = new();
+    readonly PadMatcher _padMatcher = new();
+    readonly PadReader _pads;
+    /// <summary>The pads' look while no combo is set: they are never asked.</summary>
+    static readonly uint[] NoPads = new uint[PadReader.Slots];
     readonly byte[] _states = new byte[256];
     readonly object _gate = new();
     readonly AutoResetEvent _wake = new(false);
@@ -45,18 +50,19 @@ public sealed class HotkeyWatcher : IDisposable
     public bool Suspended { get; private set; }
 
     /// <param name="post">Runs a fired hotkey's action where it belongs (Kairos's UI thread, which makes the watcher).</param>
-    public HotkeyWatcher(Action<Action> post) : this(post, GetAsyncKeyState, start: true)
+    public HotkeyWatcher(Action<Action> post) : this(post, GetAsyncKeyState, start: true, new PadReader())
     {
     }
 
     /// <summary>
-    /// Tests: keys read by <paramref name="read"/>; when not <paramref name="start"/>, no thread (<see cref="LookOnce"/>
-    /// instead) and no Windows hotkeys (<see cref="Heard"/> instead).
+    /// Tests: keys read by <paramref name="read"/>, pads by <paramref name="pads"/> (none: pad combos never fire); when not
+    /// <paramref name="start"/>, no thread (<see cref="LookOnce"/> instead) and no Windows hotkeys (<see cref="Heard"/> instead).
     /// </summary>
-    internal HotkeyWatcher(Action<Action> post, Func<int, short> read, bool start)
+    internal HotkeyWatcher(Action<Action> post, Func<int, short> read, bool start, PadReader? pads = null)
     {
         _post = post;
         _read = read;
+        _pads = pads ?? new PadReader(_ => null);
         if (!start)
             return;
         _windows = new WindowsHotkeys((id, at) => Heard(id, at, byWindows: true));
@@ -65,14 +71,15 @@ public sealed class HotkeyWatcher : IDisposable
     }
 
     /// <summary>
-    /// Watches these hotkeys from now on (keys held now do not fire until pressed anew); the ids whose keys another app
-    /// holds in Windows (heard by the looks only).
+    /// Watches these hotkeys and pad combos (<see cref="HotkeyParser.TryParsePad"/>) from now on (keys and buttons held now
+    /// do not fire until pressed anew); the ids whose keys another app holds in Windows (heard by the looks only).
     /// </summary>
-    public IReadOnlyList<string> Set(IReadOnlyDictionary<string, Hotkey> keys)
+    public IReadOnlyList<string> Set(IReadOnlyDictionary<string, Hotkey> keys, IReadOnlyDictionary<string, uint>? pads = null)
     {
         lock (_gate)
         {
             _matcher.Set(keys);
+            _padMatcher.Set(pads ?? new Dictionary<string, uint>());
             _unpaired.Clear();
             _prime = true;
         }
@@ -125,7 +132,7 @@ public sealed class HotkeyWatcher : IDisposable
     }
 
     /// <summary>Milliseconds between two Environment.TickCount moments, either order, across its wrap.</summary>
-    static long Gap(int a, int b) => Math.Abs((long)unchecked(a - b));
+    internal static long Gap(int a, int b) => Math.Abs((long)unchecked(a - b));
 
     void Run()
     {
@@ -145,14 +152,25 @@ public sealed class HotkeyWatcher : IDisposable
         int at;
         lock (_gate)
         {
-            if (Suspended || _matcher.Watched.Length == 0)
+            bool keys = _matcher.Watched.Length > 0, pads = _padMatcher.Count > 0;
+            if (Suspended || !keys && !pads)
                 return false;
             at = Environment.TickCount;
-            Look(_matcher.Watched);
+            if (keys)
+                Look(_matcher.Watched);
+            var buttons = pads ? _pads.Look(at) : NoPads;
             if (_prime)
+            {
                 _matcher.Prime(_states);
-            else if (_matcher.Look(_states) is { Count: > 0 } now)
-                fired = [.. now];
+                _padMatcher.Prime(buttons);
+            }
+            else
+            {
+                var now = _matcher.Look(_states);
+                var padNow = _padMatcher.Look(buttons);
+                if (now.Count + padNow.Count > 0)
+                    fired = [.. now, .. padNow];
+            }
             _prime = false;
         }
         if (fired != null)
@@ -191,5 +209,5 @@ public sealed class HotkeyWatcher : IDisposable
     }
 
     [DllImport("user32.dll")]
-    static extern short GetAsyncKeyState(int vKey);
+    internal static extern short GetAsyncKeyState(int vKey);
 }

@@ -1,17 +1,21 @@
+using System.Text.RegularExpressions;
 using FFmpeg.AutoGen;
 using Kairos.Engine.Share;
 
 namespace Kairos.Engine.Replay;
 
-/// <summary>An encoder's stream as the MP4 needs it: its codec ("h264", "hevc", "av1", "aac"), size or sound, header bytes.</summary>
-public sealed record StreamInfo(string Codec, int Width, int Height, int SampleRate, int Channels, byte[] Extra);
+/// <summary>
+/// An encoder's stream as the MP4 needs it: its codec ("h264", "hevc", "av1", "aac"), size or sound, header bytes, and
+/// whether its pictures are HDR10 (<see cref="HdrVideo"/>).
+/// </summary>
+public sealed record StreamInfo(string Codec, int Width, int Height, int SampleRate, int Channels, byte[] Extra, bool Hdr = false);
 
 /// <summary>
 /// Writes a ring's clip (<see cref="RingSlice"/>) as an MP4: the packets copied as they are (no conversion), the time
-/// starting at its first video keyframe, Rec.709 limited colour like the canvas, the index at the end (one pass, no
+/// starting at its first video keyframe, the canvas's colours (Rec.709 limited, or HDR10's tags), the index at the end (one pass, no
 /// second write of the file). Via a .part file, so a half-written clip never looks like one.
 /// </summary>
-public static unsafe class RingMuxer
+public static unsafe partial class RingMuxer
 {
     static readonly AVRational Usec = new() { num = 1, den = 1_000_000 };
 
@@ -56,7 +60,9 @@ public static unsafe class RingMuxer
             }
             ClipTranscoder.Check(ffmpeg.av_write_trailer(output), "Finishing the clip");
             ffmpeg.avio_closep(&output->pb);
-            return ClipTranscoder.Place(temp, path);
+            // Never over a clip of the same name (a quick clip in the same second); a whole clip written is worth a longer
+            // wait on a scanner holding it than the usual 3 s: a failed move deletes it (review 2026-11-14).
+            return ClipOrganizer.Move(temp, path, totalMs: 15000);
         }
         finally
         {
@@ -70,6 +76,32 @@ public static unsafe class RingMuxer
             ClipTranscoder.TryDelete(temp);
         }
     }
+
+    /// <summary>
+    /// The clips a stopped engine left half written (a crash, a kill, a sign-out while a clip was written): gigabytes of
+    /// "&lt;clip&gt;.mp4.&lt;32 hex&gt;.part" in the clips folder, for ever. Those last written before
+    /// <paramref name="olderThanUtc"/> go (the editor's own dot-files stay its own); how many went.
+    /// </summary>
+    public static int ClearLeftovers(string clipsFolder, DateTime olderThanUtc)
+    {
+        if (!Directory.Exists(clipsFolder))
+            return 0;
+        int gone = 0;
+        var walk = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 8 };
+        foreach (var file in new DirectoryInfo(clipsFolder).EnumerateFiles("*.part", walk))
+        {
+            if (!LeftoverName().IsMatch(file.Name) || file.LastWriteTimeUtc >= olderThanUtc)
+                continue;
+            ClipTranscoder.TryDelete(file.FullName);
+            if (!File.Exists(file.FullName))
+                gone++;
+        }
+        return gone;
+    }
+
+    /// <summary>A clip's part file, or a recording's interrupted faststart copy (as large as the recording: review 2026-11-14).</summary>
+    [GeneratedRegex(@"^[^.].*\.mp4(\.faststart)?\.[0-9a-f]{32}\.part$")]
+    internal static partial Regex LeftoverName();
 
     static AVStream* AddStream(AVFormatContext* output, StreamInfo info, AVMediaType type)
     {
@@ -89,9 +121,14 @@ public static unsafe class RingMuxer
         if (type == AVMediaType.AVMEDIA_TYPE_VIDEO)
         {
             if (par->codec_id == AVCodecID.AV_CODEC_ID_HEVC)
-                par->codec_tag = 0x31637668; // 'hvc1', as libobs's own replay writes it (players expect it)
+                par->codec_tag = ClipTranscoder.Hvc1Tag; // as libobs's own replay writes it (players expect it)
             par->width = info.Width;
             par->height = info.Height;
+            if (info.Hdr)
+            {
+                HdrVideo.TagHdr(par);
+                return stream;
+            }
             par->color_range = AVColorRange.AVCOL_RANGE_MPEG;
             par->color_primaries = AVColorPrimaries.AVCOL_PRI_BT709;
             par->color_trc = AVColorTransferCharacteristic.AVCOL_TRC_BT709;

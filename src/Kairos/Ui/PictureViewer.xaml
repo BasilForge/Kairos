@@ -4,87 +4,80 @@
              xmlns:l="clr-namespace:Kairos.Ui"
              Focusable="False">
     <!-- A screenshot at full size over the window: copy, share, show in folder, delete. Esc or a click outside closes. -->
-    <Grid x:Name="Scrim" Background="#E01A1514" MouseLeftButtonDown="OnScrimClick">
+    <Grid x:Name="Scrim" Background="{DynamicResource Bg}" MouseLeftButtonDown="OnScrimClick">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Grid Margin="28,44,20,10" WindowChrome.IsHitTestVisibleInChrome="True">
+        <!-- The top strip, on one line with the window's buttons -->
+        <Grid Height="48" Margin="12,0,146,0">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock x:Name="Heading" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="Meta" Style="{StaticResource Caption}" FlowDirection="LeftToRight" HorizontalAlignment="Left"/>
+            <Button x:Name="CloseButton" Style="{StaticResource Ghost}" Padding="13,0" Height="36" VerticalAlignment="Center" Click="OnClose" AutomationProperties.Name="{l:T viewer.close}">
+                <StackPanel Orientation="Horizontal">
+                    <l:PhIcon x:Name="BackIcon" Kind="arrow-left" Mirrors="True" Size="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{l:T editor.back}" FontSize="13" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0" IsHitTestVisible="False">
+                <TextBlock x:Name="Heading" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="260" VerticalAlignment="Center"/>
+                <TextBlock x:Name="Meta" Style="{StaticResource Caption}" FontSize="12" Margin="12,0,0,0" FlowDirection="LeftToRight" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
-            <Button x:Name="EditButton" Grid.Column="1" Style="{StaticResource Ghost}" Click="OnEdit" Padding="14,9" Margin="0,0,8,0"
-                    AutomationProperties.Name="{l:T viewer.edit}">
+            <Button Grid.Column="2" Style="{StaticResource Primary}" Click="OnShare" Height="36" Margin="0,0,6,0" VerticalAlignment="Center" AutomationProperties.Name="{l:T clips.share}">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE70F;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{l:T viewer.edit}" VerticalAlignment="Center"/>
+                    <l:PhIcon Kind="share-fat" Size="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{l:T clips.share}" FontSize="13" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
-            <Button x:Name="CloseButton" Grid.Column="2" Style="{StaticResource Ghost}" Padding="11,9" Click="OnClose"
-                    ToolTip="{l:T viewer.close}" AutomationProperties.Name="{l:T viewer.close}">
-                <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="13"/>
+            <Button x:Name="EditButton" Grid.Column="3" Style="{StaticResource Ghost}" Click="OnEdit" Padding="13,0" Height="36" Margin="0,0,6,0" VerticalAlignment="Center" AutomationProperties.Name="{l:T viewer.edit}">
+                <StackPanel Orientation="Horizontal">
+                    <l:PhIcon Kind="pencil-simple" Size="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{l:T viewer.edit}" FontSize="13" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="4" Style="{StaticResource Ghost}" Click="OnCopy" Padding="13,0" Height="36" Margin="0,0,6,0" VerticalAlignment="Center" AutomationProperties.Name="{l:T viewer.copy}">
+                <StackPanel Orientation="Horizontal">
+                    <l:PhIcon x:Name="CopyIcon" Kind="copy" Size="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="CopyLabel" Text="{l:T viewer.copy}" FontSize="13" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="5" Style="{StaticResource IconButton}" Click="OnShow" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="{l:T clips.show}" AutomationProperties.Name="{l:T clips.show}">
+                <l:PhIcon Kind="folder-open" Size="16"/>
+            </Button>
+            <Button Grid.Column="6" Style="{StaticResource IconButton}" Click="OnDelete" VerticalAlignment="Center" ToolTip="{l:T clips.recycle}" AutomationProperties.Name="{l:T clips.recycle}">
+                <l:PhIcon Kind="trash" Size="16" Foreground="{DynamicResource AccentText}"/>
             </Button>
         </Grid>
 
-        <!-- The pictures before and after this one on the Library page (arrow keys too) -->
-        <Grid Grid.Row="1" Margin="12,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Button x:Name="PrevButton" Style="{StaticResource Ghost}" Click="OnPrev" Padding="12,14" VerticalAlignment="Center"
-                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{l:T viewer.previous}" AutomationProperties.Name="{l:T viewer.previous}">
-                <TextBlock x:Name="PrevIcon" Style="{StaticResource Icon}" Text="&#xE76B;" FontSize="14"/>
-            </Button>
-            <Button x:Name="NextButton" Grid.Column="2" Style="{StaticResource Ghost}" Click="OnNext" Padding="12,14" VerticalAlignment="Center"
-                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{l:T viewer.next}" AutomationProperties.Name="{l:T viewer.next}">
-                <TextBlock x:Name="NextIcon" Style="{StaticResource Icon}" Text="&#xE76C;" FontSize="14"/>
-            </Button>
-        <!-- Never mirrored: a picture reads the same in Arabic -->
-        <Border Grid.Column="1" Margin="16,0" CornerRadius="10" ClipToBounds="True" HorizontalAlignment="Center" VerticalAlignment="Center"
-                BorderBrush="{StaticResource Stroke}" BorderThickness="1" MouseLeftButtonDown="OnPictureClick">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="40" ShadowDepth="0" Opacity="0.5" Color="Black"/>
-            </Border.Effect>
-            <Image x:Name="Picture" Stretch="Uniform" FlowDirection="LeftToRight" RenderOptions.BitmapScalingMode="HighQuality"
-                   AutomationProperties.Name="{Binding Text, ElementName=Heading}"/>
-        </Border>
+        <!-- The picture takes the room; the pictures before and after it on the Library page float at its sides (arrow keys too) -->
+        <Grid Grid.Row="1" Margin="12,0,12,12">
+            <!-- Never mirrored: a picture reads the same in Arabic -->
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MouseLeftButtonDown="OnPictureClick">
+                <!-- Clipped round: the page behind may be two colours -->
+                <Image x:Name="Picture" Stretch="Uniform" FlowDirection="LeftToRight" RenderOptions.BitmapScalingMode="HighQuality"
+                       AutomationProperties.Name="{Binding Text, ElementName=Heading}" l:RoundClip.Radius="18"/>
+            </Grid>
+            <!-- Dark bars over the picture: they keep Kairos's dark in every theme -->
+            <Border HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0" Background="{DynamicResource FloatingBar}" CornerRadius="22" Padding="4" l:OnVideo.Area="True">
+                <Button x:Name="PrevButton" Style="{StaticResource BarButton}" Click="OnPrev"
+                        ToolTip="{l:T viewer.previous}" AutomationProperties.Name="{l:T viewer.previous}">
+                    <l:PhIcon x:Name="PrevIcon" Kind="caret-left" Mirrors="True" Size="16"/>
+                </Button>
+            </Border>
+            <Border HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0" Background="{DynamicResource FloatingBar}" CornerRadius="22" Padding="4" l:OnVideo.Area="True">
+                <Button x:Name="NextButton" Style="{StaticResource BarButton}" Click="OnNext"
+                        ToolTip="{l:T viewer.next}" AutomationProperties.Name="{l:T viewer.next}">
+                    <l:PhIcon x:Name="NextIcon" Kind="caret-right" Mirrors="True" Size="16"/>
+                </Button>
+            </Border>
         </Grid>
-
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,24" WindowChrome.IsHitTestVisibleInChrome="True">
-            <Button Style="{StaticResource Primary}" Click="OnShare" Padding="18,9" Margin="0,0,8,0" AutomationProperties.Name="{l:T clips.share}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE72D;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{l:T clips.share}" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-            <Button Style="{StaticResource Ghost}" Click="OnCopy" Padding="16,9" Margin="0,0,8,0" AutomationProperties.Name="{l:T viewer.copy}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="CopyIcon" Style="{StaticResource Icon}" Text="&#xE8C8;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="CopyLabel" Text="{l:T viewer.copy}" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-            <Button Style="{StaticResource Ghost}" Click="OnShow" Padding="16,9" Margin="0,0,8,0" AutomationProperties.Name="{l:T clips.show}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE838;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{l:T clips.show}" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-            <Button Style="{StaticResource Ghost}" Click="OnDelete" Padding="16,9" AutomationProperties.Name="{l:T clips.recycle}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
-                    <TextBlock Text="{l:T clips.recycle}" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-        </StackPanel>
     </Grid>
 </UserControl>

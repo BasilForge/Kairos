@@ -1,0 +1,1208 @@
+<ResourceDictionary x:Class="Kairos.Ui.Edit.EditorSections"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:l="clr-namespace:Kairos.Ui"
+                    xmlns:e="clr-namespace:Kairos.Ui.Edit"
+                    xmlns:ed="clr-namespace:Kairos.Engine.Edit">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Kairos;component/Ui/Edit/EditorStyles.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+    <!-- The inspector's sections, each bound to the editor model. Advanced stacks those of what is chosen (InspectorSections),
+         Simple's sheet those of its tile (SimpleSheet). Each is made the first time it shows (a host not in the stack is never
+         measured, so its template is not applied), and short of room it leaves out its own optional lines -->
+
+    <!-- Advanced, nothing chosen on a clip: the edit's facts and no controls (the library adds; the video's own effects show
+         when its bar is pressed) -->
+    <DataTemplate x:Key="FactsSection">
+        <e:FitPanel>
+            <ItemsControl ItemsSource="{Binding Facts}" Focusable="False" Margin="0,6,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid MinHeight="32">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource MonoFont}" FontSize="13" Foreground="{DynamicResource TextPrimary}"
+                                       VerticalAlignment="Center" FlowDirection="LeftToRight" Margin="12,0,0,0"/>
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"
+                       Visibility="{Binding PageHint, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- The whole clip (or picture): its 9:16 shape and where the game sits in it -->
+    <DataTemplate x:Key="FrameSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.shape, Upper=True}" e:FitPanel.Optional="True"
+                       Visibility="{Binding CanShape, Converter={StaticResource Vis}}"/>
+            <Grid Margin="0,4,0,0" Visibility="{Binding CanShape, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <l:PhIcon Kind="frame-corners" Width="28" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" ToolTip="{l:T editor.shape}"/>
+                <ComboBox x:Name="ShapeBox" Grid.Column="1" Margin="10,0,0,0" ItemsSource="{Binding Shapes}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                          SelectedValue="{Binding ShapeKey, Mode=TwoWay}" Height="32" AutomationProperties.Name="{l:T editor.shape}"/>
+            </Grid>
+            <Grid Margin="0,6,0,0" Visibility="{Binding ShowsShapePosition, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <l:PhIcon Kind="arrows-horizontal" Width="28" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" ToolTip="{l:T editor.shape.position}"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Margin="10,0,0,0" Minimum="0" Maximum="1" Value="{Binding ShapePosition}"
+                        SmallChange="0.01" LargeChange="0.1" FlowDirection="LeftToRight" AutomationProperties.Name="{l:T editor.shape.position}"/>
+            </Grid>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- The whole clip's speed -->
+    <DataTemplate x:Key="ClipSpeedSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.speed, Upper=True}" e:FitPanel.Optional="True"
+                       Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}"/>
+            <ItemsControl ItemsSource="{Binding ClipSpeeds}" Focusable="False" Margin="-2.5,0"
+                          e:FitPanel.Optional="True" e:FitPanel.Priority="3" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="6"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <RadioButton Style="{StaticResource Tile}" GroupName="clipSpeed" Margin="2.5,0" FlowDirection="LeftToRight" Content="{Binding Label}" FontSize="11"
+                                     IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Grid Margin="0,6,0,0" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <l:PhIcon Kind="gauge" Width="28" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" ToolTip="{l:T editor.speed}"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Margin="10,0,8,0" Minimum="0" Maximum="1" Value="{Binding ClipSpeedSlider}"
+                        SmallChange="0.0125" LargeChange="0.0625" AutomationProperties.Name="{l:T editor.speed}"/>
+                <TextBlock Grid.Column="2" Text="{Binding ClipSpeedLabel}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource ValueText}">
+                            <Style.Triggers>
+                                <!-- Parts at several speeds: a word, not a number, in the text's own font -->
+                                <DataTrigger Binding="{Binding ClipSpeedLabel}" Value="{l:T editor.speed.varies}">
+                                    <Setter Property="FontFamily" Value="{DynamicResource UiFont}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            <!-- Faster or slower, the sound is never higher or lower (FFmpeg's atempo, in the preview too) -->
+            <TextBlock Style="{StaticResource Hint}" Text="{l:T editor.speed.pitchKept}" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"
+                       Visibility="{Binding ShowsPitchNote, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- The whole clip's colour look -->
+    <DataTemplate x:Key="ClipLookSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.look, Upper=True}" e:FitPanel.Optional="True"/>
+            <ItemsControl ItemsSource="{Binding Looks}" Focusable="False" Margin="0,4,-4,0" e:FitPanel.Optional="True" e:FitPanel.Priority="1">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <e:LookGrid Narrowest="84"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <RadioButton Style="{StaticResource LookTile}" GroupName="look" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                     ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <!-- Short of room: smaller tiles, each still named -->
+            <ItemsControl ItemsSource="{Binding Looks}" Focusable="False" Margin="0,4,-4,0" e:FitPanel.StandIn="True">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <e:LookGrid Narrowest="72" Fewest="4" Most="6"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <RadioButton Style="{StaticResource SmallLookTile}" GroupName="smallLook" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                     ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Grid Margin="0,2,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.strength}" VerticalAlignment="Center"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0" Maximum="1" Value="{Binding LookStrength}" SmallChange="0.05"
+                        LargeChange="0.1" AutomationProperties.Name="{l:T editor.strength}" Margin="10,0,0,0"/>
+            </Grid>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Brightness, contrast and saturation; in Advanced also temperature, tint, highlights, shadows and sharpness -->
+    <DataTemplate x:Key="ClipColourSection">
+        <e:FitPanel>
+            <StackPanel Grid.IsSharedSizeScope="True" e:FitPanel.Optional="True" e:FitPanel.Priority="1" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
+                <DockPanel Margin="0,10,0,2">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" BorderThickness="0" Padding="6,2" FontSize="12" Content="{l:T editor.track.reset}" Command="{Binding ResetColoursCommand}"
+                            Visibility="{Binding HasAdjust, Converter={StaticResource Vis}}"/>
+                    <TextBlock Style="{StaticResource SecHead}" Margin="0" Text="{Binding ColoursHeading}" VerticalAlignment="Center"/>
+                </DockPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="ColourName"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.brightness}" VerticalAlignment="Center"/>
+                    <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Brightness}" SmallChange="0.02" LargeChange="0.1" Margin="10,0,8,0" AutomationProperties.Name="{l:T editor.brightness}"/>
+                    <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding BrightnessLabel}"/>
+                </Grid>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="ColourName"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.contrast}" VerticalAlignment="Center"/>
+                    <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Contrast}" SmallChange="0.02" LargeChange="0.1" Margin="10,0,8,0" AutomationProperties.Name="{l:T editor.contrast}"/>
+                    <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding ContrastLabel}"/>
+                </Grid>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="ColourName"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.saturation}" VerticalAlignment="Center"/>
+                    <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Saturation}" SmallChange="0.02" LargeChange="0.1" Margin="10,0,8,0" AutomationProperties.Name="{l:T editor.saturation}"/>
+                    <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding SaturationLabel}"/>
+                </Grid>
+                <StackPanel Visibility="{Binding IsAdvanced, Converter={StaticResource Vis}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="ColourName"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.temperature}" VerticalAlignment="Center"/>
+                        <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Temperature}" SmallChange="0.02" LargeChange="0.1" Margin="10,0,8,0" AutomationProperties.Name="{l:T editor.temperature}"/>
+                        <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding TemperatureLabel}"/>
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="ColourName"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.tint}" VerticalAlignment="Center"/>
+                        <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Tint}" SmallChange="0.02" LargeChange="0.1" Margin="10,0,8,0" AutomationProperties.Name="{l:T editor.tint}"/>
+                        <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding TintLabel}"/>
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="ColourName"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.highlights}" VerticalAlignment="Center"/>
+                        <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Highlights}" SmallChange="0.02" LargeChange="0.1" Margin="10,0,8,0" AutomationProperties.Name="{l:T editor.highlights}"/>
+                        <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding HighlightsLabel}"/>
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="ColourName"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.shadows}" VerticalAlignment="Center"/>
+                        <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Shadows}" SmallChange="0.02" LargeChange="0.1" Margin="10,0,8,0" AutomationProperties.Name="{l:T editor.shadows}"/>
+                        <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding ShadowsLabel}"/>
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="ColourName"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.sharpness}" VerticalAlignment="Center"/>
+                        <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Sharpness}" SmallChange="0.02" LargeChange="0.1" Margin="10,0,8,0" AutomationProperties.Name="{l:T editor.sharpness}"/>
+                        <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding SharpnessLabel}"/>
+                    </Grid>
+                </StackPanel>
+                </StackPanel>
+            <!-- Short of room: three side by side, each word over its slider, the reset beside the first three -->
+            <StackPanel e:FitPanel.StandIn="True" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Margin="0" Text="{l:T editor.brightness}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                           ToolTip="{l:T editor.brightness}"/>
+                <TextBlock Grid.Column="1" Style="{StaticResource Caption}" FontSize="12" Margin="0" Text="{l:T editor.contrast}" TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis" ToolTip="{l:T editor.contrast}"/>
+                <TextBlock Grid.Column="2" Style="{StaticResource Caption}" FontSize="12" Margin="0" Text="{l:T editor.saturation}" TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis" ToolTip="{l:T editor.saturation}"/>
+                <Slider Grid.Row="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Brightness}" SmallChange="0.02" LargeChange="0.1"
+                        Margin="0,2,10,0" AutomationProperties.Name="{l:T editor.brightness}"/>
+                <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Contrast}" SmallChange="0.02"
+                        LargeChange="0.1" Margin="0,2,10,0" AutomationProperties.Name="{l:T editor.contrast}"/>
+                <Slider Grid.Row="1" Grid.Column="2" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Saturation}" SmallChange="0.02"
+                        LargeChange="0.1" Margin="0,2,4,0" AutomationProperties.Name="{l:T editor.saturation}"/>
+                <Button Grid.Column="3" Grid.RowSpan="2" Style="{StaticResource IconButton}" Width="28" Height="28" VerticalAlignment="Bottom"
+                        Command="{Binding ResetColoursCommand}" Visibility="{Binding HasAdjust, Converter={StaticResource Vis}}"
+                        ToolTip="{l:T editor.track.reset}" AutomationProperties.Name="{l:T editor.track.reset}">
+                    <l:PhIcon Kind="arrows-counter-clockwise"/>
+                </Button>
+            </Grid>
+                <Grid Margin="0,6,0,0" Visibility="{Binding IsAdvanced, Converter={StaticResource Vis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Column="0" Style="{StaticResource Caption}" FontSize="12" Margin="0" Text="{l:T editor.temperature}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               ToolTip="{l:T editor.temperature}"/>
+                    <Slider Grid.Row="1" Grid.Column="0" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Temperature}" SmallChange="0.02" LargeChange="0.1"
+                            Margin="0,2,10,0" AutomationProperties.Name="{l:T editor.temperature}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource Caption}" FontSize="12" Margin="0" Text="{l:T editor.tint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               ToolTip="{l:T editor.tint}"/>
+                    <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Tint}" SmallChange="0.02" LargeChange="0.1"
+                            Margin="0,2,10,0" AutomationProperties.Name="{l:T editor.tint}"/>
+                    <TextBlock Grid.Column="2" Style="{StaticResource Caption}" FontSize="12" Margin="0" Text="{l:T editor.sharpness}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               ToolTip="{l:T editor.sharpness}"/>
+                    <Slider Grid.Row="1" Grid.Column="2" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Sharpness}" SmallChange="0.02" LargeChange="0.1"
+                            Margin="0,2,10,0" AutomationProperties.Name="{l:T editor.sharpness}"/>
+                </Grid>
+                <Grid Margin="0,6,0,0" Visibility="{Binding IsAdvanced, Converter={StaticResource Vis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Column="0" Style="{StaticResource Caption}" FontSize="12" Margin="0" Text="{l:T editor.highlights}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               ToolTip="{l:T editor.highlights}"/>
+                    <Slider Grid.Row="1" Grid.Column="0" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Highlights}" SmallChange="0.02" LargeChange="0.1"
+                            Margin="0,2,10,0" AutomationProperties.Name="{l:T editor.highlights}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource Caption}" FontSize="12" Margin="0" Text="{l:T editor.shadows}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               ToolTip="{l:T editor.shadows}"/>
+                    <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="-1" Maximum="1" Value="{Binding Shadows}" SmallChange="0.02" LargeChange="0.1"
+                            Margin="0,2,10,0" AutomationProperties.Name="{l:T editor.shadows}"/>
+                </Grid>
+            </StackPanel>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- The clip's own tracks (two columns when room runs short), or a one-track clip's level -->
+    <DataTemplate x:Key="ClipSoundSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.clipSound, Upper=True}" e:FitPanel.Optional="True" Visibility="{Binding HasSeparateTracks, Converter={StaticResource Vis}}"/>
+            <ItemsControl ItemsSource="{Binding ClipTracks}" ItemTemplate="{StaticResource TrackRow}" Focusable="False"
+                          e:FitPanel.Optional="True" e:FitPanel.Priority="1"/>
+            <ItemsControl ItemsSource="{Binding ClipTracks}" ItemTemplate="{StaticResource TrackCell}" Focusable="False" Margin="0,0,-8,0"
+                          ItemsPanel="{StaticResource TwoColumns}" ItemContainerStyle="{StaticResource TwoColumnCell}" e:FitPanel.StandIn="True"/>
+            <Grid Visibility="{Binding HasOneTrack, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <l:PhIcon Kind="speaker-high" Width="28" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0" Maximum="2" Value="{Binding AllLevel}" SmallChange="0.05"
+                        LargeChange="0.1" AutomationProperties.Name="{l:T editor.allSound}"/>
+                <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding AllLabel}"/>
+            </Grid>
+            <!-- Advanced: the whole edit's sound comes in and goes out (every track, the added sounds too) -->
+            <StackPanel Visibility="{Binding IsAdvanced, Converter={StaticResource Vis}}">
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.fade.in}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Slider Style="{StaticResource EditSlider}" Minimum="0" Maximum="10" SmallChange="0.1" LargeChange="0.5" Value="{Binding EditFadeIn}" AutomationProperties.Name="{l:T editor.fade.in}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding EditFadeInLabel}"/>
+                </Grid>
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.fade.out}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Slider Style="{StaticResource EditSlider}" Minimum="0" Maximum="10" SmallChange="0.1" LargeChange="0.5" Value="{Binding EditFadeOut}" AutomationProperties.Name="{l:T editor.fade.out}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding EditFadeOutLabel}"/>
+                </Grid>
+                <!-- A one-track clip's steady noise (a clip with its own tracks: each track's page), then the clip's own sound at an even loudness -->
+                <StackPanel Visibility="{Binding HasOneTrack, Converter={StaticResource Vis}}">
+                    <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.clean}"/>
+                    <UniformGrid Columns="3" Margin="0,4,-5,0">
+                        <RadioButton Style="{StaticResource Tile}" GroupName="cleanAll" Content="{l:T editor.clean.off}"
+                                     IsChecked="{Binding AllClean, Converter={StaticResource Eq}, ConverterParameter=Off}"/>
+                        <RadioButton Style="{StaticResource Tile}" GroupName="cleanAll" Content="{l:T editor.clean.light}"
+                                     IsChecked="{Binding AllClean, Converter={StaticResource Eq}, ConverterParameter=Light}"/>
+                        <RadioButton Style="{StaticResource Tile}" GroupName="cleanAll" Content="{l:T editor.clean.strong}"
+                                     IsChecked="{Binding AllClean, Converter={StaticResource Eq}, ConverterParameter=Strong}"/>
+                    </UniformGrid>
+                </StackPanel>
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.even}" VerticalAlignment="Center"/>
+                    <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding EvenLoudness}" AutomationProperties.Name="{l:T editor.even}"/>
+                </Grid>
+            </StackPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"
+                       Visibility="{Binding PageHint, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+
+    <!-- The chosen parts: a zoomed part's zoom, and the pointer it can follow -->
+    <DataTemplate x:Key="PartZoomSection">
+        <e:FitPanel>
+            <!-- A zoomed part: its zoom can go -->
+            <DockPanel Margin="0,4,0,6" Visibility="{Binding PartZoomed, Converter={StaticResource Vis}}">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="10,4" FontSize="12"
+                        Command="{Binding RemoveZoomCommand}" Content="{l:T editor.zoomRemove}"/>
+                <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.zoomPart, Upper=True}" Margin="0" VerticalAlignment="Center"/>
+            </DockPanel>
+            <!-- The clip knows where the pointer was: the zoom can glide after it -->
+            <ToggleButton Style="{StaticResource AddButton}" Tag="cursor" Content="{l:T editor.zoomFollow}" IsChecked="{Binding PartFollows}" Margin="0,0,0,4"
+                          ToolTip="{l:T editor.zoomFollowTip}" AutomationProperties.Name="{l:T editor.zoomFollow}" Visibility="{Binding ShowsFollow, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Advanced, the Video page's Zoom tab: the whole clip's picture mirrored or turned a quarter. Each press is one step;
+         what was placed on the picture goes with it. The icons never mirror: the picture does not either -->
+    <DataTemplate x:Key="ClipPictureSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.page.picture, Upper=True}" e:FitPanel.Optional="True"/>
+            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                <Button Style="{StaticResource ToolIcon}" Content="flip-horizontal" Command="{Binding FlipCommand}" CommandParameter="h"
+                        ToolTip="{l:T editor.flip.h}" AutomationProperties.Name="{l:T editor.flip.h}"/>
+                <Button Style="{StaticResource ToolIcon}" Content="flip-vertical" Command="{Binding FlipCommand}" CommandParameter="v" Margin="4,0,0,0"
+                        ToolTip="{l:T editor.flip.v}" AutomationProperties.Name="{l:T editor.flip.v}"/>
+                <Button Style="{StaticResource ToolIcon}" Content="arrow-counter-clockwise" Command="{Binding TurnCommand}" CommandParameter="left" Margin="12,0,0,0"
+                        ToolTip="{l:T editor.turn.left}" AutomationProperties.Name="{l:T editor.turn.left}"/>
+                <Button Style="{StaticResource ToolIcon}" Content="arrow-clockwise" Command="{Binding TurnCommand}" CommandParameter="right" Margin="4,0,0,0"
+                        ToolTip="{l:T editor.turn.right}" AutomationProperties.Name="{l:T editor.turn.right}"/>
+            </StackPanel>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Played backwards or frozen, and how long a frozen moment holds -->
+    <DataTemplate x:Key="PartHoldSection">
+        <e:FitPanel>
+            <UniformGrid Columns="2" Margin="0,6,-6,4" Visibility="{Binding IsPlayingPart, Converter={StaticResource Vis}}">
+                <ToggleButton Style="{StaticResource AddButton}" Tag="rewind" Content="{l:T editor.part.reverse}" Command="{Binding ReverseCommand}" IsChecked="{Binding PartReversed, Mode=OneWay}"
+                              ToolTip="{Binding ReverseNote}" AutomationProperties.Name="{l:T editor.part.reverse}"/>
+                <Button Style="{StaticResource AddButton}" Tag="pause" Content="{l:T editor.part.freeze}" Command="{Binding FreezeCommand}" ToolTip="{l:T editor.part.freezeTip}"
+                        AutomationProperties.Name="{l:T editor.part.freeze}"/>
+            </UniformGrid>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding ReverseNote}" Margin="0,0,0,4" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"
+                       Visibility="{Binding ReverseNote, Converter={StaticResource Vis}}"/>
+            <StackPanel Visibility="{Binding IsHoldPart, Converter={StaticResource Vis}}">
+                <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.part.holdSeconds, Upper=True}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Slider Style="{StaticResource EditSlider}" Margin="0,0,8,0" Minimum="0.2" Maximum="10" Value="{Binding HoldSeconds}" SmallChange="0.1" LargeChange="1" AutomationProperties.Name="{l:T editor.part.holdSeconds}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding HoldLabel}"/>
+                </Grid>
+            </StackPanel>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- The chosen parts' speed -->
+    <DataTemplate x:Key="PartSpeedSection">
+        <e:FitPanel>
+            <TextBlock Visibility="{Binding IsPlayingPart, Converter={StaticResource Vis}}" Style="{StaticResource SecHead}" Text="{l:T editor.speed, Upper=True}" e:FitPanel.Optional="True"/>
+            <ItemsControl ItemsSource="{Binding Speeds}" Focusable="False" Margin="-2.5,0"
+                          e:FitPanel.Optional="True" e:FitPanel.Priority="3" Visibility="{Binding IsPlayingPart, Converter={StaticResource Vis}}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="6"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <RadioButton Style="{StaticResource Tile}" GroupName="speed" Margin="2.5,0" FlowDirection="LeftToRight" Content="{Binding Label}" FontSize="12"
+                                     IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Grid Margin="0,6,0,0" Visibility="{Binding IsPlayingPart, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <l:PhIcon Kind="gauge" Width="28" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" ToolTip="{l:T editor.speed}"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Margin="10,0,8,0" Minimum="0" Maximum="1" Value="{Binding PartSpeedSlider}"
+                        SmallChange="0.0125" LargeChange="0.0625" AutomationProperties.Name="{l:T editor.speed}"/>
+                <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding PartSpeedLabel}"/>
+            </Grid>
+            <!-- The speed eases from and to the parts beside it (only beside a part at another speed) -->
+            <Grid Margin="0,8,0,0" ToolTip="{l:T editor.part.rampTip}" Visibility="{Binding CanRampPart, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.part.ramp}" VerticalAlignment="Center" Margin="0"/>
+                <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding PartRamp}" AutomationProperties.Name="{l:T editor.part.ramp}"/>
+            </Grid>
+            <!-- Faster or slower, the sound is never higher or lower (FFmpeg's atempo, in the preview too) -->
+            <TextBlock Style="{StaticResource Hint}" Text="{l:T editor.speed.pitchKept}" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"
+                       Visibility="{Binding ShowsPitchNote, Converter={StaticResource Vis}}"/>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"
+                       Visibility="{Binding PageHint, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- The chosen parts' colour look -->
+    <DataTemplate x:Key="PartLookSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.look, Upper=True}" e:FitPanel.Optional="True"/>
+            <ItemsControl ItemsSource="{Binding PartLooks}" Focusable="False" Margin="0,4,-4,0" e:FitPanel.Optional="True" e:FitPanel.Priority="1">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <e:LookGrid Narrowest="84"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <RadioButton Style="{StaticResource LookTile}" GroupName="partLook" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                     ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <!-- Short of room: smaller tiles, each still named -->
+            <ItemsControl ItemsSource="{Binding PartLooks}" Focusable="False" Margin="0,4,-4,0" e:FitPanel.StandIn="True">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <e:LookGrid Narrowest="72" Fewest="4" Most="6"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <RadioButton Style="{StaticResource SmallLookTile}" GroupName="smallPartLook" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                     ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Grid Margin="0,2,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.strength}" VerticalAlignment="Center"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0" Maximum="1" Value="{Binding PartLookStrength}" SmallChange="0.05"
+                        LargeChange="0.1" AutomationProperties.Name="{l:T editor.strength}" Margin="10,0,0,0"/>
+            </Grid>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- The chosen parts' own sound -->
+    <DataTemplate x:Key="PartSoundSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.partSound, Upper=True}" e:FitPanel.Optional="True" Visibility="{Binding HasSound, Converter={StaticResource Vis}}"/>
+            <ItemsControl ItemsSource="{Binding PartTracks}" ItemTemplate="{StaticResource TrackRow}" Focusable="False"
+                          Visibility="{Binding HasSound, Converter={StaticResource Vis}}" e:FitPanel.Optional="True" e:FitPanel.Priority="1"/>
+            <ItemsControl ItemsSource="{Binding PartTracks}" ItemTemplate="{StaticResource TrackCell}" Focusable="False" Margin="0,0,-8,0"
+                          ItemsPanel="{StaticResource TwoColumns}" ItemContainerStyle="{StaticResource TwoColumnCell}"
+                          Visibility="{Binding HasSound, Converter={StaticResource Vis}}" e:FitPanel.StandIn="True"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- The Video page's Sound tab: each track for the whole video is set under the opened video row in the timeline (only a clip
+         with tracks of its own opens it) -->
+    <DataTemplate x:Key="SoundHintSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="{l:T editor.tab.soundHint}" Margin="0,8,0,0" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"
+                       Visibility="{Binding HasSeparateTracks, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+
+    <!-- Advanced: where the chosen box is and how big, in the output's pixels; each number drags (or steps with the arrows),
+         and the pair reads left to right in every language -->
+    <DataTemplate x:Key="TransformSection">
+        <e:FitPanel Grid.IsSharedSizeScope="True">
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.transform, Upper=True}" e:FitPanel.Optional="True"/>
+            <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="TransformName"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="28"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.position}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <UniformGrid Grid.Column="1" Columns="2" FlowDirection="LeftToRight">
+                    <Slider Style="{StaticResource NumberField}" Tag="X" Margin="0,0,3,0" Value="{Binding TransformX}" SmallChange="1"
+                            ToolTip="{l:T editor.position.x}" AutomationProperties.Name="{l:T editor.position.x}"/>
+                    <Slider Style="{StaticResource NumberField}" Tag="Y" Margin="3,0,0,0" Value="{Binding TransformY}" SmallChange="1"
+                            ToolTip="{l:T editor.position.y}" AutomationProperties.Name="{l:T editor.position.y}"/>
+                </UniformGrid>
+                <!-- A blur box is part of the picture: it has a place and a size, no keys -->
+                <Button Grid.Column="2" Style="{StaticResource KeyButton}" Command="{Binding ToggleKeyCommand}" CommandParameter="{x:Static ed:KeyProp.Position}"
+                        Tag="{Binding PositionKeyed}" HorizontalAlignment="Right" ToolTip="{l:T editor.key}" AutomationProperties.Name="{l:T editor.key}" Visibility="{Binding HasPose, Converter={StaticResource Vis}}"/>
+            </Grid>
+            <Grid Margin="0,6,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="TransformName"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="28"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.size}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <UniformGrid Grid.Column="1" Columns="2" FlowDirection="LeftToRight">
+                    <!-- A level arrow has no height and an upright one no width: that field is off -->
+                    <Slider Style="{StaticResource NumberField}" Tag="W" Margin="0,0,3,0" Value="{Binding TransformW}" SmallChange="1" IsEnabled="{Binding HasWidth}"
+                            ToolTip="{l:T editor.width}" AutomationProperties.Name="{l:T editor.width}"/>
+                    <Slider Style="{StaticResource NumberField}" Tag="H" Margin="3,0,0,0" Value="{Binding TransformH}" SmallChange="1" IsEnabled="{Binding HasHeight}"
+                            ToolTip="{l:T editor.height}" AutomationProperties.Name="{l:T editor.height}"/>
+                </UniformGrid>
+            </Grid>
+            <!-- The whole item sized, turned and faded; with a key on a value, a change writes a key at the playhead -->
+            <Grid Margin="0,6,0,0" Visibility="{Binding HasPose, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="TransformName"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="28"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.scale}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <Slider Grid.Column="1" Style="{StaticResource NumberField}" Tag="%" Value="{Binding TransformScale}" Minimum="5" Maximum="800" SmallChange="1"
+                        ToolTip="{l:T editor.scale}" AutomationProperties.Name="{l:T editor.scale}"/>
+                <Button Grid.Column="2" Style="{StaticResource KeyButton}" Command="{Binding ToggleKeyCommand}" CommandParameter="{x:Static ed:KeyProp.Scale}"
+                        Tag="{Binding ScaleKeyed}" HorizontalAlignment="Right" ToolTip="{l:T editor.key}" AutomationProperties.Name="{l:T editor.key}"/>
+            </Grid>
+            <Grid Margin="0,6,0,0" Visibility="{Binding HasPose, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="TransformName"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="28"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.rotation}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <Slider Grid.Column="1" Style="{StaticResource NumberField}" Tag="°" Value="{Binding TransformRotation}" Minimum="-180" Maximum="180" SmallChange="1"
+                        ToolTip="{l:T editor.rotation}" AutomationProperties.Name="{l:T editor.rotation}"/>
+                <Button Grid.Column="2" Style="{StaticResource KeyButton}" Command="{Binding ToggleKeyCommand}" CommandParameter="{x:Static ed:KeyProp.Rotation}"
+                        Tag="{Binding RotationKeyed}" HorizontalAlignment="Right" ToolTip="{l:T editor.key}" AutomationProperties.Name="{l:T editor.key}"/>
+            </Grid>
+            <Grid Margin="0,6,0,0" Visibility="{Binding HasPose, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="TransformName"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="28"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.opacity}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <Slider Grid.Column="1" Style="{StaticResource NumberField}" Tag="%" Value="{Binding TransformOpacity}" Minimum="0" Maximum="100" SmallChange="1"
+                        ToolTip="{l:T editor.opacity}" AutomationProperties.Name="{l:T editor.opacity}"/>
+                <Button Grid.Column="2" Style="{StaticResource KeyButton}" Command="{Binding ToggleKeyCommand}" CommandParameter="{x:Static ed:KeyProp.Opacity}"
+                        Tag="{Binding OpacityKeyed}" HorizontalAlignment="Right" ToolTip="{l:T editor.key}" AutomationProperties.Name="{l:T editor.key}"/>
+            </Grid>
+        </e:FitPanel>
+    </DataTemplate>
+
+    <!-- How the values go from the key at or before the playhead to the next one -->
+    <DataTemplate x:Key="KeyEaseSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.ease, Upper=True}" e:FitPanel.Optional="True"/>
+            <UniformGrid Columns="2" Margin="0,4,-5,0">
+                <RadioButton Style="{StaticResource Tile}" GroupName="ease" Content="{l:T editor.ease.linear}" Margin="0,0,5,5"
+                             IsChecked="{Binding KeyEase, Converter={StaticResource Eq}, ConverterParameter=Linear}"/>
+                <RadioButton Style="{StaticResource Tile}" GroupName="ease" Content="{l:T editor.ease.smooth}" Margin="0,0,5,5"
+                             IsChecked="{Binding KeyEase, Converter={StaticResource Eq}, ConverterParameter=Smooth}"/>
+                <RadioButton Style="{StaticResource Tile}" GroupName="ease" Content="{l:T editor.ease.in}"
+                             IsChecked="{Binding KeyEase, Converter={StaticResource Eq}, ConverterParameter=EaseIn}"/>
+                <RadioButton Style="{StaticResource Tile}" GroupName="ease" Content="{l:T editor.ease.out}"
+                             IsChecked="{Binding KeyEase, Converter={StaticResource Eq}, ConverterParameter=EaseOut}"/>
+            </UniformGrid>
+        </e:FitPanel>
+    </DataTemplate>
+
+    <!-- The chosen texts or captions, in three sections (Advanced's Text, Motion and Place tabs; Simple's sheet stacks them):
+         their words and look -->
+    <DataTemplate x:Key="TextWordsSection">
+        <e:FitPanel>
+            <TextBox LostKeyboardFocus="OnWordsLostFocus" Text="{Binding Words, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,2" FontSize="13"
+                     Visibility="{Binding HasWords, Converter={StaticResource Vis}}" AutomationProperties.Name="{l:T editor.words}"/>
+            <!-- A caption's sound track ("From the game": a character's line is quick to tell and remove) -->
+            <TextBlock Style="{StaticResource Caption}" Text="{Binding WordsSource}" FontSize="12" Margin="0,2,0,0"
+                       Visibility="{Binding WordsSource, Converter={StaticResource Vis}}"/>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.font, Upper=True}" e:FitPanel.Optional="True"/>
+            <ComboBox ItemsSource="{Binding Fonts}" SelectedValue="{Binding TextFont, Mode=TwoWay}" SelectedValuePath="Key" Margin="0,4,0,0"
+                      Height="34" AutomationProperties.Name="{l:T editor.font}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Label}" FontFamily="{Binding Family}" FontWeight="{Binding Weight}" FontSize="13" VerticalAlignment="Center"/>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.style, Upper=True}" e:FitPanel.Optional="True"/>
+            <!-- Each style shows itself on a sample, with its name (three a row when four would cut a name) -->
+            <e:FitGrid Margin="0,4,-5,0" e:FitPanel.Optional="True" e:FitPanel.Priority="1">
+                <RadioButton Style="{StaticResource Tile}" MinHeight="46" Height="Auto" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.plain}"
+                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Plain}}">
+                    <StackPanel>
+                        <Border Style="{StaticResource SampleStage}"><TextBlock Style="{StaticResource Sample}"/></Border>
+                        <TextBlock Text="{l:T editor.effect.plain}" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Style="{StaticResource Tile}" MinHeight="46" Height="Auto" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.box}"
+                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Box}}">
+                    <StackPanel>
+                        <Border Style="{StaticResource SampleStage}">
+                            <Border Background="#E0141010" CornerRadius="4" Padding="6,0" Height="22" HorizontalAlignment="Center">
+                                <TextBlock Style="{StaticResource Sample}"/>
+                            </Border>
+                        </Border>
+                        <TextBlock Text="{l:T editor.effect.box}" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Style="{StaticResource Tile}" MinHeight="46" Height="Auto" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.shadow}"
+                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Shadow}}">
+                    <StackPanel>
+                        <Border Style="{StaticResource SampleStage}">
+                            <TextBlock Style="{StaticResource Sample}">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="Black" ShadowDepth="2.5" Direction="315" BlurRadius="0" Opacity="1"/>
+                                </TextBlock.Effect>
+                            </TextBlock>
+                        </Border>
+                        <TextBlock Text="{l:T editor.effect.shadow}" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Style="{StaticResource Tile}" MinHeight="46" Height="Auto" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.outline}"
+                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Outline}}">
+                    <StackPanel>
+                        <Border Style="{StaticResource SampleStage}">
+                            <Grid HorizontalAlignment="Center">
+                                <TextBlock Style="{StaticResource Sample}" Foreground="Black" Margin="-1.5,0,1.5,0"/>
+                                <TextBlock Style="{StaticResource Sample}" Foreground="Black" Margin="1.5,0,-1.5,0"/>
+                                <TextBlock Style="{StaticResource Sample}" Foreground="Black" Margin="0,-1.5,0,1.5"/>
+                                <TextBlock Style="{StaticResource Sample}" Foreground="Black" Margin="0,1.5,0,-1.5"/>
+                                <TextBlock Style="{StaticResource Sample}"/>
+                            </Grid>
+                        </Border>
+                        <TextBlock Text="{l:T editor.effect.outline}" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Style="{StaticResource Tile}" MinHeight="46" Height="Auto" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.glow}"
+                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Glow}}">
+                    <StackPanel>
+                        <Border Style="{StaticResource SampleStage}">
+                            <TextBlock Style="{StaticResource Sample}">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="White" ShadowDepth="0" BlurRadius="9" Opacity="0.95"/>
+                                </TextBlock.Effect>
+                            </TextBlock>
+                        </Border>
+                        <TextBlock Text="{l:T editor.effect.glow}" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Style="{StaticResource Tile}" MinHeight="46" Height="Auto" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.neon}"
+                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Neon}}">
+                    <StackPanel>
+                        <Border Style="{StaticResource SampleStage}">
+                            <TextBlock Style="{StaticResource Sample}" Foreground="#FFD5E0">
+                                <TextBlock.Effect>
+                                    <DropShadowEffect Color="#F48BA4" ShadowDepth="0" BlurRadius="10" Opacity="1"/>
+                                </TextBlock.Effect>
+                            </TextBlock>
+                        </Border>
+                        <TextBlock Text="{l:T editor.effect.neon}" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Style="{StaticResource Tile}" MinHeight="46" Height="Auto" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.pill}"
+                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Pill}}">
+                    <StackPanel>
+                        <Border Style="{StaticResource SampleStage}">
+                            <Border Background="#E0141010" CornerRadius="10" Padding="8,0" Height="22" HorizontalAlignment="Center">
+                                <TextBlock Style="{StaticResource Sample}"/>
+                            </Border>
+                        </Border>
+                        <TextBlock Text="{l:T editor.effect.pill}" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Style="{StaticResource Tile}" MinHeight="46" Height="Auto" GroupName="effect" AutomationProperties.Name="{l:T editor.effect.words}"
+                             IsChecked="{Binding TextEffect, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:TextEffect.Words}}">
+                    <StackPanel>
+                        <!-- Two words, the one being said in the accent -->
+                        <Border Style="{StaticResource SampleStage}">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <TextBlock Style="{StaticResource Sample}" FontSize="13"/>
+                                <TextBlock Style="{StaticResource Sample}" FontSize="13" Foreground="{DynamicResource OnVideoAccent}" Margin="4,0,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="{l:T editor.effect.words}" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                    </StackPanel>
+                </RadioButton>
+            </e:FitGrid>
+            <!-- Short of room: the styles by name in a list -->
+            <ComboBox SelectedValue="{Binding TextEffect, Mode=TwoWay}" SelectedValuePath="Tag" Margin="0,4,0,0" Height="34" e:FitPanel.StandIn="True"
+                      AutomationProperties.Name="{l:T editor.style}">
+                <ComboBoxItem Tag="{x:Static ed:TextEffect.Plain}" Content="{l:T editor.effect.plain}"/>
+                <ComboBoxItem Tag="{x:Static ed:TextEffect.Box}" Content="{l:T editor.effect.box}"/>
+                <ComboBoxItem Tag="{x:Static ed:TextEffect.Shadow}" Content="{l:T editor.effect.shadow}"/>
+                <ComboBoxItem Tag="{x:Static ed:TextEffect.Outline}" Content="{l:T editor.effect.outline}"/>
+                <ComboBoxItem Tag="{x:Static ed:TextEffect.Glow}" Content="{l:T editor.effect.glow}"/>
+                <ComboBoxItem Tag="{x:Static ed:TextEffect.Neon}" Content="{l:T editor.effect.neon}"/>
+                <ComboBoxItem Tag="{x:Static ed:TextEffect.Pill}" Content="{l:T editor.effect.pill}"/>
+                <ComboBoxItem Tag="{x:Static ed:TextEffect.Words}" Content="{l:T editor.effect.words}"/>
+            </ComboBox>
+            <e:ColourRow Swatches="{Binding TextSwatches}" Colour="{Binding TextColor, Mode=TwoWay}" GroupName="text" Margin="0,12,0,0"/>
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="A" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0.03" Maximum="0.15" Value="{Binding TextSize}" SmallChange="0.005"
+                        LargeChange="0.02" ToolTip="{l:T editor.size}" AutomationProperties.Name="{l:T editor.size}"/>
+                <TextBlock Grid.Column="2" Text="A" FontSize="18" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+            </Grid>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- How the chosen texts come in and go out -->
+    <DataTemplate x:Key="TextMotionSection">
+        <e:FitPanel>
+            <UniformGrid Columns="2" Margin="0,8,-6,0" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
+                <StackPanel Margin="0,0,6,0">
+                    <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.motion.in}" Margin="0,0,0,3"/>
+                    <ComboBox ItemsSource="{Binding Motions}" SelectedValuePath="Value" DisplayMemberPath="Label" SelectedValue="{Binding TextIn, Mode=TwoWay}" Height="32" AutomationProperties.Name="{l:T editor.motion.in}"/>
+                </StackPanel>
+                <StackPanel Margin="0,0,6,0">
+                    <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.motion.out}" Margin="0,0,0,3"/>
+                    <ComboBox ItemsSource="{Binding Motions}" SelectedValuePath="Value" DisplayMemberPath="Label" SelectedValue="{Binding TextOut, Mode=TwoWay}" Height="32" AutomationProperties.Name="{l:T editor.motion.out}"/>
+                </StackPanel>
+            </UniformGrid>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Where the chosen texts stand -->
+    <DataTemplate x:Key="TextPlaceSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.place, Upper=True}" e:FitPanel.Optional="True"/>
+            <UniformGrid Columns="3" Margin="0,4,-5,0">
+                <RadioButton Style="{StaticResource Tile}" GroupName="place" Content="{l:T editor.place.top}"
+                             IsChecked="{Binding TextPlace, Converter={StaticResource Eq}, ConverterParameter=top}"/>
+                <RadioButton Style="{StaticResource Tile}" GroupName="place" Content="{l:T editor.place.middle}"
+                             IsChecked="{Binding TextPlace, Converter={StaticResource Eq}, ConverterParameter=middle}"/>
+                <RadioButton Style="{StaticResource Tile}" GroupName="place" Content="{l:T editor.place.bottom}"
+                             IsChecked="{Binding TextPlace, Converter={StaticResource Eq}, ConverterParameter=bottom}"/>
+            </UniformGrid>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"
+                       Visibility="{Binding PageHint, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Lines: the brush for the next one (Draw), or the chosen ones -->
+    <DataTemplate x:Key="LineSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.color, Upper=True}"/>
+            <e:ColourRow Swatches="{Binding PenSwatches}" Colour="{Binding PenColor, Mode=TwoWay}" GroupName="pen"/>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.thickness, Upper=True}"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="12" Height="1.5" Background="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0.003" Maximum="0.025" Value="{Binding PenThickness}" SmallChange="0.001"
+                        LargeChange="0.004" AutomationProperties.Name="{l:T editor.thickness}"/>
+                <Border Grid.Column="2" Width="14" Height="6" CornerRadius="3" Background="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+            </Grid>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"
+                       Visibility="{Binding PageHint, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Shapes: the next one (Shapes), or the chosen ones -->
+    <DataTemplate x:Key="ShapeSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.kind, Upper=True}"/>
+            <!-- The same Phosphor icons as the timeline draws for each kind (EditTimeline.BarGlyph) -->
+            <UniformGrid Columns="3" Margin="0,0,-5,0">
+                <RadioButton Style="{StaticResource Tile}" GroupName="shape" ToolTip="{l:T editor.arrow}" AutomationProperties.Name="{l:T editor.arrow}"
+                             IsChecked="{Binding ShapeKind, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:ShapeKind.Arrow}}">
+                    <l:PhIcon Kind="arrow-up-right"/>
+                </RadioButton>
+                <RadioButton Style="{StaticResource Tile}" GroupName="shape" ToolTip="{l:T editor.ellipse}" AutomationProperties.Name="{l:T editor.ellipse}"
+                             IsChecked="{Binding ShapeKind, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:ShapeKind.Ellipse}}">
+                    <l:PhIcon Kind="circle"/>
+                </RadioButton>
+                <RadioButton Style="{StaticResource Tile}" GroupName="shape" ToolTip="{l:T editor.rectangle}" AutomationProperties.Name="{l:T editor.rectangle}"
+                             IsChecked="{Binding ShapeKind, Converter={StaticResource Eq}, ConverterParameter={x:Static ed:ShapeKind.Rectangle}}">
+                    <l:PhIcon Kind="square"/>
+                </RadioButton>
+            </UniformGrid>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.color, Upper=True}"/>
+            <e:ColourRow Swatches="{Binding ShapeSwatches}" Colour="{Binding ShapeColor, Mode=TwoWay}" GroupName="shape"/>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.thickness, Upper=True}"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="12" Height="1.5" Background="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Minimum="0.003" Maximum="0.025" Value="{Binding ShapeThickness}" SmallChange="0.001"
+                        LargeChange="0.004" AutomationProperties.Name="{l:T editor.thickness}"/>
+                <Border Grid.Column="2" Width="14" Height="6" CornerRadius="3" Background="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+            </Grid>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- A blur box: moved and resized on the picture -->
+    <DataTemplate x:Key="BlurSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" Margin="0,8,0,0" Visibility="{Binding PageHint, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- An effect on the picture: how much of it and (a shake, a glitch) how fast it moves -->
+    <DataTemplate x:Key="EffectSection">
+        <e:FitPanel Grid.IsSharedSizeScope="True">
+            <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="EffectName"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.strength}" VerticalAlignment="Center"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Margin="10,0,8,0" Minimum="0" Maximum="2" Value="{Binding EffectStrength}"
+                        SmallChange="0.05" LargeChange="0.25" AutomationProperties.Name="{l:T editor.strength}"/>
+                <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding EffectStrengthLabel}"/>
+            </Grid>
+            <Grid Margin="0,8,0,0" Visibility="{Binding HasEffectSpeed, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="EffectName"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.speed}" VerticalAlignment="Center"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Margin="10,0,8,0" Minimum="0" Maximum="1" Value="{Binding EffectSpeedSlider}"
+                        SmallChange="0.0125" LargeChange="0.0625" AutomationProperties.Name="{l:T editor.speed}"/>
+                <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding EffectSpeedLabel}"/>
+            </Grid>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" Margin="0,10,0,0" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- An image: moved and resized on the picture -->
+    <DataTemplate x:Key="ImageSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" Margin="0,8,0,0"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- A video over the video: moved and resized on the picture. Advanced, a file with sound: its sound's level, mute and fades -->
+    <DataTemplate x:Key="VideoItemSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True" e:FitPanel.Priority="-1" Margin="0,8,0,0"/>
+            <StackPanel Visibility="{Binding ShowsOverSound, Converter={StaticResource Vis}}">
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.track.level}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Slider Style="{StaticResource TrackSlider}" Value="{Binding OverLevel}" AutomationProperties.Name="{l:T editor.track.level}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding OverLevelLabel}"/>
+                </Grid>
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.track.mute}" VerticalAlignment="Center"/>
+                    <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding OverMuted}" AutomationProperties.Name="{l:T editor.track.mute}"/>
+                </Grid>
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.fade.in}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Slider Style="{StaticResource EditSlider}" Minimum="0" Maximum="10" SmallChange="0.1" LargeChange="0.5" Value="{Binding ChosenFadeIn}" AutomationProperties.Name="{l:T editor.fade.in}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding ChosenFadeInLabel}"/>
+                </Grid>
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.fade.out}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Slider Style="{StaticResource EditSlider}" Minimum="0" Maximum="10" SmallChange="0.1" LargeChange="0.5" Value="{Binding ChosenFadeOut}" AutomationProperties.Name="{l:T editor.fade.out}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding ChosenFadeOutLabel}"/>
+                </Grid>
+            </StackPanel>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Advanced, a picture or a video over the picture: one colour of it made see-through (a green screen). Its colour comes
+         from the row's dots, the picker, or a press on the picture itself -->
+    <DataTemplate x:Key="KeySection">
+        <e:FitPanel Grid.IsSharedSizeScope="True">
+            <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource SecHead}" Margin="0" Text="{l:T editor.chroma, Upper=True}" VerticalAlignment="Center"/>
+                <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding ChromaOn}" AutomationProperties.Name="{l:T editor.chroma}"/>
+            </Grid>
+            <StackPanel Visibility="{Binding ChromaOn, Converter={StaticResource Vis}}">
+                <e:ColourRow Swatches="{Binding ChromaSwatches}" Colour="{Binding ChromaColour, Mode=TwoWay}" GroupName="chroma" Margin="0,8,0,0"/>
+                <ToggleButton Style="{StaticResource AddButton}" Tag="eyedropper" Content="{l:T editor.chroma.pick}" IsChecked="{Binding PicksChroma}" Margin="0,4,0,4"
+                              AutomationProperties.Name="{l:T editor.chroma.pick}"/>
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="ChromaName"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.chroma.tolerance}" VerticalAlignment="Center"/>
+                    <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Margin="10,0,8,0" Minimum="0" Maximum="1" Value="{Binding ChromaTolerance}"
+                            SmallChange="0.01" LargeChange="0.1" AutomationProperties.Name="{l:T editor.chroma.tolerance}"/>
+                    <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding ChromaToleranceLabel}"/>
+                </Grid>
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="ChromaName"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.chroma.softness}" VerticalAlignment="Center"/>
+                    <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Margin="10,0,8,0" Minimum="0" Maximum="1" Value="{Binding ChromaSoftness}"
+                            SmallChange="0.01" LargeChange="0.1" AutomationProperties.Name="{l:T editor.chroma.softness}"/>
+                    <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding ChromaSoftnessLabel}"/>
+                </Grid>
+            </StackPanel>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Advanced, a picture or a video over the picture: the shape it is cut to in its box, and how soft that shape's edge is.
+         Its name stands on the list's own row, never a heading: a heading goes when the page is full, and the shapes then
+         read as the section above's (Remove a colour). A list, not three tiles: beside the name three words do not fit the
+         narrow panel in every language -->
+    <DataTemplate x:Key="MaskSection">
+        <e:FitPanel Grid.IsSharedSizeScope="True">
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="MaskName"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.mask}" VerticalAlignment="Center"/>
+                <ComboBox Grid.Column="1" Margin="10,0,0,0" Height="32" SelectedValue="{Binding LayerMask, Mode=TwoWay}" SelectedValuePath="Tag" AutomationProperties.Name="{l:T editor.mask}">
+                    <ComboBoxItem Tag="{x:Static ed:MaskKind.None}" Content="{l:T editor.mask.none}"/>
+                    <ComboBoxItem Tag="{x:Static ed:MaskKind.Rounded}" Content="{l:T editor.mask.rounded}"/>
+                    <ComboBoxItem Tag="{x:Static ed:MaskKind.Circle}" Content="{l:T editor.ellipse}"/>
+                </ComboBox>
+            </Grid>
+            <Grid Margin="0,8,0,0" Visibility="{Binding HasLayerMask, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="MaskName"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.mask.feather}" VerticalAlignment="Center"/>
+                <Slider Grid.Column="1" Style="{StaticResource EditSlider}" Margin="10,0,8,0" Minimum="0" Maximum="1" Value="{Binding LayerFeather}"
+                        SmallChange="0.01" LargeChange="0.1" AutomationProperties.Name="{l:T editor.mask.feather}"/>
+                <TextBlock Grid.Column="2" Style="{StaticResource ValueText}" Text="{Binding LayerFeatherLabel}"/>
+            </Grid>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Advanced, anything drawn on the picture: how it mixes with the picture under it. The note shows while the preview
+         cannot mix it (no graphics card draws it, a 9:16 frame, more than the card takes): the saved clip always does.
+         Its name stands on the list's own row (a heading goes when the page is full, and the list then had no name), 8 px
+         under the row above it -->
+    <DataTemplate x:Key="BlendSection">
+        <e:FitPanel>
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Caption}" FontSize="12" Text="{l:T editor.blend}" VerticalAlignment="Center"/>
+                <ComboBox Grid.Column="1" Margin="10,0,0,0" Height="32" SelectedValue="{Binding ItemBlend, Mode=TwoWay}" SelectedValuePath="Tag" AutomationProperties.Name="{l:T editor.blend}">
+                    <ComboBoxItem Tag="{x:Static ed:Blend.Normal}" Content="{l:T editor.blend.normal}"/>
+                    <ComboBoxItem Tag="{x:Static ed:Blend.Screen}" Content="{l:T editor.blend.screen}"/>
+                    <ComboBoxItem Tag="{x:Static ed:Blend.Multiply}" Content="{l:T editor.blend.multiply}"/>
+                    <ComboBoxItem Tag="{x:Static ed:Blend.Add}" Content="{l:T editor.blend.add}"/>
+                    <ComboBoxItem Tag="{x:Static ed:Blend.Overlay}" Content="{l:T editor.blend.overlay}"/>
+                </ComboBox>
+            </Grid>
+            <TextBlock Style="{StaticResource Hint}" Text="{l:T editor.hint.blend}" Margin="0,8,0,0" Visibility="{Binding ShowsBlendNote, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- A sound track, or a piece of it: its level and mute, nothing more -->
+    <DataTemplate x:Key="TrackSection">
+        <e:FitPanel>
+            <StackPanel Visibility="{Binding CanNameTrack, Converter={StaticResource Vis}}">
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.track.name}"/>
+                <TextBox Initialized="OnTrackNameReady" Text="{Binding ChosenTrackName, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="{l:T editor.track.name}" KeyDown="OnTrackNameKey"/>
+            </StackPanel>
+            <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.track.level}"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Slider Style="{StaticResource TrackSlider}" Value="{Binding ChosenTrackLevel}" AutomationProperties.Name="{l:T editor.track.level}"/>
+                <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding ChosenTrackLabel}"/>
+            </Grid>
+            <Grid Margin="0,10,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.track.mute}" VerticalAlignment="Center"/>
+                <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding ChosenTrackMuted}" AutomationProperties.Name="{l:T editor.track.mute}"/>
+            </Grid>
+            <!-- Advanced, a whole track of the clip or an added sound: its steady noise (hiss, a fan) taken out -->
+            <StackPanel Visibility="{Binding ShowsClean, Converter={StaticResource Vis}}">
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.clean}"/>
+                <UniformGrid Columns="3" Margin="0,4,-5,0">
+                    <RadioButton Style="{StaticResource Tile}" GroupName="clean" Content="{l:T editor.clean.off}"
+                                 IsChecked="{Binding ChosenClean, Converter={StaticResource Eq}, ConverterParameter=Off}"/>
+                    <RadioButton Style="{StaticResource Tile}" GroupName="clean" Content="{l:T editor.clean.light}"
+                                 IsChecked="{Binding ChosenClean, Converter={StaticResource Eq}, ConverterParameter=Light}"/>
+                    <RadioButton Style="{StaticResource Tile}" GroupName="clean" Content="{l:T editor.clean.strong}"
+                                 IsChecked="{Binding ChosenClean, Converter={StaticResource Eq}, ConverterParameter=Strong}"/>
+                </UniformGrid>
+            </StackPanel>
+            <!-- Advanced, an added sound: its fades (also the two dots on its bar) -->
+            <StackPanel Visibility="{Binding ShowsFades, Converter={StaticResource Vis}}">
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.fade.in}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Slider Style="{StaticResource EditSlider}" Minimum="0" Maximum="10" SmallChange="0.1" LargeChange="0.5" Value="{Binding ChosenFadeIn}" AutomationProperties.Name="{l:T editor.fade.in}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding ChosenFadeInLabel}"/>
+                </Grid>
+                <TextBlock Style="{StaticResource Sec}" Text="{l:T editor.fade.out}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Slider Style="{StaticResource EditSlider}" Minimum="0" Maximum="10" SmallChange="0.1" LargeChange="0.5" Value="{Binding ChosenFadeOut}" AutomationProperties.Name="{l:T editor.fade.out}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding ChosenFadeOutLabel}"/>
+                </Grid>
+            </StackPanel>
+            <Button Style="{StaticResource Ghost}" Command="{Binding ResetTrackCommand}" Content="{l:T editor.track.reset}" Padding="10,5" Margin="0,12,0,0" HorizontalAlignment="Left"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- How two parts meet -->
+    <DataTemplate x:Key="TransitionSection">
+        <e:FitPanel>
+            <!-- Three a row while each cell holds the longest name's longest word (Russian "Растворение", chosen: SemiBold), else
+                 two; a name may take two lines, as the styles' do -->
+            <ItemsControl ItemsSource="{Binding Transitions}" Focusable="False" Margin="0,6,-5,0" Visibility="{Binding HasCuts, Converter={StaticResource Vis}}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <e:FitGrid Most="3" Narrowest="92"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <RadioButton Style="{StaticResource Tile}" GroupName="transition" MinHeight="56" Height="Auto" Margin="0,0,5,5" IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}">
+                            <StackPanel Margin="0,6">
+                                <l:PhIcon Kind="{Binding Glyph}" HorizontalAlignment="Center"/>
+                                <TextBlock Text="{Binding Label}" FontSize="12" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </RadioButton>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Visibility="{Binding HasCuts, Converter={StaticResource Vis}}">
+                <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.transition.seconds, Upper=True}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Slider Style="{StaticResource EditSlider}" Margin="0,0,8,0" Minimum="0.2" Maximum="2" Value="{Binding TransitionSeconds}" SmallChange="0.1" LargeChange="0.2" AutomationProperties.Name="{l:T editor.transition.seconds}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource ValueText}" Text="{Binding TransitionSecondsLabel}"/>
+                </Grid>
+                <Button Style="{StaticResource Ghost}" Command="{Binding AllTransitionsCommand}" Content="{l:T editor.transition.all}" Margin="0,12,0,0" Padding="10,6"/>
+            </StackPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="{l:T editor.transition.noCuts}" Visibility="{Binding HasNoCuts, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Several kinds chosen: one colour for all of them -->
+    <DataTemplate x:Key="MixedSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.color, Upper=True}"/>
+            <e:ColourRow Swatches="{Binding MixedSwatches}" Colour="{Binding MixedColor, Mode=TwoWay}" GroupName="mixed"/>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding PageHint}" e:FitPanel.Optional="True" e:FitPanel.Priority="-1"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- Crop (pictures) -->
+    <DataTemplate x:Key="CropSection">
+        <e:FitPanel>
+            <UniformGrid Columns="2" Margin="0,8,-6,0">
+                <Button Style="{StaticResource Ghost}" Command="{Binding CropRatioCommand}" CommandParameter="free" Content="{l:T editor.free}"
+                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
+                <Button Style="{StaticResource Ghost}" Command="{Binding CropRatioCommand}" CommandParameter="16:9" Content="16:9"
+                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
+                <Button Style="{StaticResource Ghost}" Command="{Binding CropRatioCommand}" CommandParameter="9:16" Content="9:16"
+                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
+                <Button Style="{StaticResource Ghost}" Command="{Binding CropRatioCommand}" CommandParameter="1:1" Content="1:1"
+                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
+            </UniformGrid>
+        </e:FitPanel>
+    </DataTemplate>
+
+    <!-- Simple's Zoom: how close, in three steps; each zooms the chosen parts (or the one playing) at once, and the box on the
+         picture can then be dragged, or drawn again (owner, 2026-11-26: drawing alone was not found) -->
+    <DataTemplate x:Key="ZoomLevelsSection">
+        <e:FitPanel>
+            <TextBlock Style="{StaticResource SecHead}" Text="{l:T editor.zoomLevel, Upper=True}" e:FitPanel.Optional="True"/>
+            <UniformGrid Columns="3" Margin="0,4,-6,0">
+                <Button Style="{StaticResource Ghost}" Command="{Binding ZoomLevelCommand}" CommandParameter="1.5" Content="1.5×"
+                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
+                <Button Style="{StaticResource Ghost}" Command="{Binding ZoomLevelCommand}" CommandParameter="2" Content="2×"
+                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
+                <Button Style="{StaticResource Ghost}" Command="{Binding ZoomLevelCommand}" CommandParameter="3" Content="3×"
+                        Padding="0,8" Margin="0,0,6,6" FontSize="13"/>
+            </UniformGrid>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- No zoom made: a part chosen, a button that starts the zoom tool on it (no hint then); in the tool, how to draw the zoom;
+         no part chosen, how to start -->
+    <DataTemplate x:Key="ZoomHintSection">
+        <e:FitPanel>
+            <Button Style="{StaticResource AddButton}" Tag="magnifying-glass-plus" Content="{l:T keys.zoomTool}" Command="{Binding ZoomCommand}" Margin="0,6,0,0"
+                    AutomationProperties.Name="{l:T keys.zoomTool}" Visibility="{Binding ZoomHint, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding ZoomHint}" Margin="0,8,0,0" Visibility="{Binding ZoomHint, Converter={StaticResource Vis}}"/>
+        </e:FitPanel>
+    </DataTemplate>
+    <!-- The sounds added to the edit (a press chooses one: its level shows); more come from Add media's Add sound -->
+    <DataTemplate x:Key="AddedSoundsSection">
+        <e:FitPanel>
+            <ItemsControl ItemsSource="{Binding AddedSounds}" Focusable="False" Margin="0,6,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Style="{StaticResource AddButton}" Tag="music-notes" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}"
+                                Command="{Binding DataContext.ChooseLayerCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}">
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </e:FitPanel>
+    </DataTemplate>
+</ResourceDictionary>

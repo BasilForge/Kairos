@@ -26,14 +26,23 @@ namespace Kairos.Ui;
 /// </summary>
 public static partial class SettingsApp
 {
-    sealed record WalkLine(string Area, string Control, string Kind, string Result);
+    /// <param name="BusyMs">The longest the window's thread was held while this control was pressed and settled.</param>
+    sealed record WalkLine(string Area, string Control, string Kind, string Result, double BusyMs = 0);
 
     static readonly List<WalkLine> Walked = [];
     static readonly List<string> WalkHeld = [], WalkErrors = [], WalkBindings = [], WalkCommands = [];
+    static Action? WalkReset;
 
-    static int PerfWalk(string fixtures, string reportPath, string language)
+    /// <summary>The controls a switch or choice brought out are being pressed (a reset then keeps what brought them out).</summary>
+    static bool WalkRevealing;
+
+    static int PerfWalk(string fixtures, string reportPath, string language, (string Folder, double Width, double Height)? mouse = null)
     {
         var started = Stopwatch.StartNew();
+        // As the window's start does (its profile in the walk's own data folder): the presses' times are then what a user
+        // who had done them before waits, the second walk on one data folder on.
+        if (Environment.GetEnvironmentVariable("KAIROS_PERF_NO_JIT_PROFILE") == null)
+            Program.QuickerJit("walk");
         // The made-up engine's pipe, before anything reads Ipc.PipeName.
         Environment.SetEnvironmentVariable("KAIROS_PIPE", $"KairosWalk{Environment.ProcessId}");
         string clips = Path.Combine(SettingsStore.AppDataDir, "clips");
@@ -52,19 +61,20 @@ public static partial class SettingsApp
         var settings = new AppSettings();
         settings.Output.Folder = clips;
         settings.General.Language = language;
+        settings.Appearance = RenderTheme(); // dev only: KAIROS_RENDER_THEME's pick, as the renders wear it (unset: Kairos's look)
         settings.Normalize();
         SettingsStore.Save(SettingsStore.DefaultPath, settings);
         Text.Language = language;
 
         string status = JsonSerializer.Serialize(new StatusDto(
-            new EngineStatus(true, false, 60, 0, 0, 1000, 300, 300, "obs_nvenc_av1_tex", 2560, 1440, 700, 600, clips, false, null,
+            // KAIROS_WALK_RECORDING: a recording runs too (the Status page's stop and pause card).
+            new EngineStatus(true, Environment.GetEnvironmentVariable("KAIROS_WALK_RECORDING") != null, 60, 0, 0, 1000, 300, 300, "obs_nvenc_av1_tex", 2560, 1440, 700, 600, clips, false, null,
                 QuietAudioRows: []), video, null, false, false, AppInfo.Version, LastShot: picture), Ipc.Json);
         string caps = JsonSerializer.Serialize(new CapsDto(
             [new MonitorInfo(@"\\?\DISPLAY1", "Display 1", 2560, 1440, true)],
             [new("Roblox", "Roblox:WINDOWSCLIENT:RobloxPlayerBeta.exe"), new("Discord", "Discord:Chrome_WidgetWin_1:Discord.exe")],
             [new("Default", "default"), new("Microphone (Shure MV7)", "mv7")], [new("Default", "default")],
-            ["obs_nvenc_av1_tex", "obs_nvenc_hevc_tex", "obs_nvenc_h264_tex", "obs_x264"], "32.2.2",
-            [new("Spotify", "Spotify"), new("Discord", "Discord")], "default", 144), Ipc.Json);
+            ["obs_nvenc_av1_tex", "obs_nvenc_hevc_tex", "obs_nvenc_h264_tex", "obs_x264"], "32.2.2", "default", 144), Ipc.Json);
         using var engine = new PipeServer(command =>
         {
             lock (WalkCommands)
@@ -119,16 +129,29 @@ public static partial class SettingsApp
         };
         window.Show();
         Settle();
+        if (mouse is { } m)
+        {
+            MouseCheck = new MouseWalk(window, m.Folder, m.Width, m.Height);
+            Settle();
+        }
         vm.Start();
         WaitUntil(() => vm.EngineOnline, 5);
         Console.WriteLine($"WALK engine online={vm.EngineOnline} clips={clips}");
+        if (mouse != null && Environment.GetEnvironmentVariable("KAIROS_FEEL") != null)
+            return WalkFeel(window);
+        if (mouse is { } looks && Environment.GetEnvironmentVariable("KAIROS_SHOTS") != null)
+            return WalkShots(window, video, picture, looks.Folder);
 
         var probes = new Dictionary<string, double>();
         void Area(string name, Func<FrameworkElement?> root, Action? reset = null)
         {
+            if (MouseOnly is { } only && !name.Contains(only, StringComparison.Ordinal))
+                return;
             current = name;
             using var probe = new StallProbe();
             int before = Walked.Count;
+            MouseCheck?.Shot(name);
+            MouseCheck?.Lint(name, root());
             WalkArea(name, root, reset, a => current = a);
             probes[name] = probe.LongestMs;
             Console.WriteLine(FormattableString.Invariant($"WALK {name}: {Walked.Count - before} controls, thread busy up to {probe.LongestMs:F0} ms"));
@@ -137,12 +160,23 @@ public static partial class SettingsApp
             Settle();
         }
 
+        // What a press opened over the walked area (Status's Play opens the player) is shut again before the next press.
+        var pick = (vm.IsKairosTheme, vm.ThemeFirst, vm.ThemeSecond);
+        void CloseOpened()
+        {
+            if (window.VideoLayer.IsVisible) window.VideoLayer.Hide();
+            if (window.PictureLayer.IsVisible) window.PictureLayer.Hide();
+            window.CloseOverWalk();
+            if (vm.IsKairosTheme && !pick.IsKairosTheme) // General's "Reset to Kairos": the seeded pick again, so the rest is walked in it
+                (vm.ThemeFirst, vm.ThemeSecond) = (pick.ThemeFirst, pick.ThemeSecond);
+        }
+
         // The pages (the Library last: its cards are deleted there).
         foreach (string page in PerfPages.Where(p => p != "clips"))
         {
             window.ShowPage(page);
             Settle();
-            Area($"page {page}", () => window.FindName("PageHost") as FrameworkElement);
+            Area($"page {page}", () => window.FindName("PageHost") as FrameworkElement, CloseOpened);
         }
 
         // The player and the picture viewer, opened from the Library.
@@ -152,16 +186,37 @@ public static partial class SettingsApp
         if (window.Library.Items.FirstOrDefault(i => i.Kind == ClipKind.Video) is { } clipItem)
         {
             window.ShowVideo(clipItem);
+            WaitUntil(() => window.VideoLayer.Ready, 5); // the clip opens on its own thread: its buttons come with it
             Settle();
-            Area("player", () => window.VideoLayer, () => { if (!window.VideoLayer.IsVisible) window.ShowVideo(clipItem); });
+            MouseCheck?.Shape("player", window.VideoLayer.Video, 16.0 / 9);
+            Area("player", () => window.VideoLayer, () =>
+            {
+                window.CloseOverWalk();
+                if (!window.VideoLayer.IsVisible)
+                {
+                    window.ShowVideo(clipItem);
+                    WaitUntil(() => window.VideoLayer.Ready, 5);
+                }
+            });
             window.VideoLayer.Hide();
         }
+        Settle();
         if (window.Library.Items.FirstOrDefault(i => i.Kind == ClipKind.Picture) is { } shotItem)
         {
             window.ShowPicture(shotItem);
             Settle();
-            Area("picture viewer", () => window.PictureLayer, () => { if (!window.PictureLayer.IsVisible) window.ShowPicture(shotItem); });
+            Area("picture viewer", () => window.PictureLayer, () =>
+            {
+                window.CloseOverWalk();
+                if (!window.PictureLayer.IsVisible)
+                    window.ShowPicture(shotItem);
+            });
             window.PictureLayer.Hide();
+        }
+        if (MouseOnly is not { } menus || "menu switch".Contains(menus, StringComparison.Ordinal))
+        {
+            current = "menu switch";
+            WalkMenuSwitch(window, vm, mouse?.Folder);
         }
 
         // The share panel, then the editor on the clip and on the screenshot.
@@ -173,41 +228,102 @@ public static partial class SettingsApp
         OpenShare();
         WaitUntil(() => panel!.Filmstrip.Count > 0, 10);
         Area("share panel", () => window.FindName("ShareHost") as FrameworkElement,
-            () => { if (window.FindName("ShareHost") is UIElement { IsVisible: false }) OpenShare(); });
+            () =>
+            {
+                if (window.EditorNow != null)
+                    window.CloseEditorNow();
+                if (panel is { ShowingPhone: true }) // Send to phone covers the panel with its own card
+                    panel.ClosePhoneCommand.Execute(null);
+                if (window.FindName("ShareHost") is UIElement { IsVisible: false })
+                    OpenShare();
+            });
         panel?.Close();
         Settle();
         current = "share scenarios";
         Restore();
-        ShareScenarios(window, video, clips, s => current = s);
+        if (mouse == null)
+            ShareScenarios(window, video, clips, s => current = s);
+        // The editor at the walk's size (in use it fills the screen), in each look, on the clip and on the screenshot.
+        window.FullScreenAllowed = false;
         foreach (var (what, path, isPicture) in new[] { ("editor (clip)", video, false), ("editor (screenshot)", picture, true) })
-        {
-            Restore();
-            Edit.EditorView? Open() => window.OpenEditor(path, isPicture, Edit.EditorMode.Library, new RenderCaptionMaker(true, false));
-            if (Open() == null)
+            foreach (var look in new[] { Edit.EditorLook.Advanced, Edit.EditorLook.Simple })
             {
-                Walked.Add(new WalkLine(what, "(open)", "editor", "FAIL did not open"));
-                continue;
+                string area = $"{what} {look.ToString().ToLowerInvariant()}";
+                if (MouseOnly is { } only && !area.Contains(only, StringComparison.Ordinal))
+                    continue;
+                Restore();
+                Edit.EditorView? Open()
+                {
+                    var opened = window.OpenEditor(path, isPicture, Edit.EditorMode.Library, new RenderCaptionMaker(true, false));
+                    if (opened != null)
+                        opened.Model.EditorLayout = look;
+                    return opened;
+                }
+                if (Open() == null)
+                {
+                    Walked.Add(new WalkLine(area, "(open)", "editor", "FAIL did not open"));
+                    continue;
+                }
+                Settle();
+                if (window.EditorNow is { } shown)
+                    MouseCheck?.Shape(area, shown.Picture, shown.Model.Aspect);
+                Area(area, () => window.FindName("EditorLayer") as FrameworkElement,
+                    () =>
+                    {
+                        if (window.FindName("EditorLayer") is UIElement { IsVisible: false })
+                            Open();
+                        else if (window.EditorNow is { } open)
+                        {
+                            open.CloseQuestions();
+                            // A sheet a tile left open takes room beside the picture (as in use): closed by its own x, as a person
+                            // closes it, so the next control is pressed in the area's own layout.
+                            if (!WalkRevealing && open.FindName("SheetCloseButton") is ButtonBase { IsVisible: true } closeSheet)
+                                (UIElementAutomationPeer.CreatePeerForElement(closeSheet).GetPattern(PatternInterface.Invoke) as IInvokeProvider)?.Invoke();
+                            open.Model.EditorLayout = look; // the look switch pressed: back to this area's look
+                            // Advanced's own page (a clip's Add page): a tile that chose a new text or started a tool is left as a person
+                            // leaves it (pressed away, Done), so the tiles after it are pressed on that page, not skipped as hidden.
+                            if (!WalkRevealing && look == Edit.EditorLook.Advanced)
+                            {
+                                open.Model.EditMode = Edit.EditMode.None;
+                                open.Model.ClearChoice();
+                                open.Model.DropEmptyTexts();
+                            }
+                            // The sheet's column shut before the next look and press (three seconds, as FeelMotion gives a motion: on
+                            // a desktop nobody sees, drawn a few times a second, the look switch's last thousandth took over one).
+                            if (!WaitUntil(() => Spring.MovingNow == 0, 3))
+                                Walked.Add(new WalkLine(area, "(reset)", "editor", "FAIL spring did not rest: " + Spring.MovingWho));
+                        }
+                    });
+                window.CloseEditorNow();
+                Settle();
             }
-            Settle();
-            Area(what, () => window.FindName("EditorLayer") as FrameworkElement,
-                () => { if (window.FindName("EditorLayer") is UIElement { IsVisible: false }) Open(); });
-            window.CloseEditorNow();
-            Settle();
+        if (MouseCheck != null && (MouseOnly is not { } checks || "editor checks".Contains(checks, StringComparison.Ordinal)))
+        {
+            current = "editor checks";
+            Restore();
+            EditorChecks(window, video, Path.Combine(clips, "Valorant", "Valorant 2026-10-20 11-00-00.mp4"));
         }
+        // Only when asked by name: every library tile pressed (minutes of presses).
+        if (MouseCheck != null && MouseOnly is { } tiles && "library tiles".Contains(tiles, StringComparison.Ordinal))
+        {
+            current = "library tiles";
+            Restore();
+            LibraryTileChecks(window, video);
+        }
+        current = "editor studio";
+        Restore();
+        if (mouse == null)
+            StudioScenario(window, video);
         current = "editor scenario";
         Restore();
-        EditorScenario(window, video, clips);
+        if (mouse == null)
+            EditorScenario(window, video, clips);
 
         Restore();
         window.ShowPage("clips");
+        window.Library.Refresh();
         Settle();
-        Area("page clips", () => window.FindName("ClipsHost") as FrameworkElement, () =>
-        {
-            if (window.VideoLayer.IsVisible) window.VideoLayer.Hide();
-            if (window.PictureLayer.IsVisible) window.PictureLayer.Hide();
-            if (window.FindName("EditorLayer") is UIElement { IsVisible: true }) window.CloseEditorNow();
-            panel?.Close();
-        });
+        Area("page clips", () => window.FindName("ClipsHost") as FrameworkElement, CloseOpened);
 
         // Save: the settings written and the engine told (the made-up one).
         current = "save";
@@ -234,6 +350,114 @@ public static partial class SettingsApp
         return WalkErrors.Count == 0 && !Walked.Any(w => w.Result.StartsWith("FAIL", StringComparison.Ordinal)) ? 0 : 1;
     }
 
+    /// <summary>
+    /// A menu left open while the theme changes (a Library card's menu, General's first drop-down): to another colour on the
+    /// same side it stays open and takes the colour; across light and dark (WPF swaps Fluent's styles, which closes a menu or
+    /// a drop-down; a plain pop-up such as the Theme card's picker stays) it is opened again and must show the new side.
+    /// Each state's picture goes in <paramref name="folder"/> when one is given.
+    /// </summary>
+    static void WalkMenuSwitch(MainWindow window, SettingsViewModel vm, string? folder)
+    {
+        var (kairos, first, second) = (vm.IsKairosTheme, vm.ThemeFirst, vm.ThemeSecond);
+        bool light = ThemeColors.Current.IsLight;
+        void Seed()
+        {
+            if (kairos)
+                vm.ResetThemeCommand.Execute(null);
+            else
+                (vm.ThemeFirst, vm.ThemeSecond) = (first, second);
+        }
+        // How light the menu's picture is (0..1, its see-through corners left out), the picture kept.
+        double Lightness(FrameworkElement menu, string name)
+        {
+            var picture = new RenderTargetBitmap((int)Math.Ceiling(menu.ActualWidth), (int)Math.Ceiling(menu.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            picture.Render(menu);
+            var bgra = new byte[picture.PixelWidth * picture.PixelHeight * 4];
+            picture.CopyPixels(bgra, picture.PixelWidth * 4, 0);
+            double sum = 0;
+            int count = 0;
+            for (int i = 0; i < bgra.Length; i += 4)
+                if (bgra[i + 3] > 200)
+                {
+                    sum += (0.0722 * bgra[i] + 0.7152 * bgra[i + 1] + 0.2126 * bgra[i + 2]) / 255;
+                    count++;
+                }
+            if (folder != null)
+            {
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(picture));
+                using var file = File.Create(Path.Combine(folder, $"menu switch {name}.png"));
+                encoder.Save(file);
+            }
+            return count == 0 ? -1 : sum / count;
+        }
+        // menu: the open menu's picture (null when it is not open); open / close: as a person opens and shuts it (open says
+        // anything odd it met).
+        void Check(string what, Func<FrameworkElement?> menu, Func<string> open, Action close)
+        {
+            var seen = new List<string>();
+            bool ok = true;
+            // The theme changed by change, then the menu looked at (opened again when the change shut it), on the side it should be.
+            void Step(string state, Action? change, bool wantLight)
+            {
+                change?.Invoke();
+                Settle();
+                string again = "";
+                if (menu() is not { IsVisible: true })
+                {
+                    string note = open();
+                    Settle();
+                    again = change == null ? "" : $" (shut by the change{note}, opened again)";
+                }
+                if (menu() is not { IsVisible: true, ActualWidth: > 0 } shown)
+                {
+                    seen.Add($"{state}: did not open");
+                    ok = false;
+                    return;
+                }
+                double lightness = Lightness(shown, $"{what} {seen.Count + 1} {state}");
+                bool right = lightness > 0.5 == wantLight && ThemeColors.Current.IsLight == wantLight;
+                ok &= right && (state != "same side" || again == ""); // another colour on its side never shuts it
+                seen.Add(FormattableString.Invariant($"{state} {lightness:F2}{again}{(right ? "" : " WRONG SIDE")}"));
+            }
+            Step(light ? "light" : "dark", null, light);
+            Step("same side", () => (vm.ThemeFirst, vm.ThemeSecond) = (light ? "#F2F3F5" : "#202225", null), light);
+            Step(light ? "dark" : "light", light ? () => vm.ResetThemeCommand.Execute(null) : () => vm.ThemeFirst = "#FFFFFF", !light);
+            Step(light ? "light again" : "dark again", Seed, light);
+            close();
+            Settle();
+            Walked.Add(new WalkLine("menu switch", what, "menu", $"{(ok ? "ok" : "FAIL")}: lightness {string.Join(" -> ", seen)}"));
+        }
+
+        window.ShowPage("clips");
+        Settle();
+        WaitUntil(() => window.Library.Items.Count > 0, 10);
+        if (FindChild<Pages.ClipsPage>(window) is { } clipsPage && window.Library.Items.FirstOrDefault() is { } clip)
+        {
+            var menu = clipsPage.CardMenu(clip, clipsPage, fromKeyboard: true);
+            Check("card menu", () => menu.IsOpen ? menu : null, () =>
+            {
+                menu.IsOpen = true;
+                return "";
+            }, () => menu.IsOpen = false);
+        }
+        else
+            Walked.Add(new WalkLine("menu switch", "card menu", "menu", "FAIL no card"));
+        window.ShowPage("general");
+        Settle();
+        if (Descendants(window.FindName("PageHost") as DependencyObject).OfType<ComboBox>().FirstOrDefault(c => c.IsVisible && c.IsEnabled) is { } combo)
+            Check("drop-down", () => (combo.Template.FindName("PART_Popup", combo) as Popup) is { IsOpen: true } p ? p.Child as FrameworkElement : null, () =>
+            {
+                // Shut by the restyle, the box still says open: a person's first press only sets that straight.
+                string stuck = combo.IsDropDownOpen ? "; the box still said open, so the first press only shut it" : "";
+                combo.IsDropDownOpen = false;
+                combo.IsDropDownOpen = true;
+                return stuck;
+            }, () => combo.IsDropDownOpen = false);
+        else
+            Walked.Add(new WalkLine("menu switch", "drop-down", "menu", "FAIL no drop-down on General"));
+    }
+
     /// <summary>Copies of the test clips (a clip with its camera file, other games, a screenshot) in the data folder.</summary>
     static (string Video, string Picture) WalkClips(string fixtures, string clips)
     {
@@ -252,6 +476,21 @@ public static partial class SettingsApp
         Put("clip-av1-2tracks.mp4", "Roblox", "12-00-00");
         for (int i = 0; i < 4; i++)
             Put("clip-h264.mp4", "Minecraft", $"13-0{i}-00");
+        // KAIROS_FEEL_MANY=n: a Library as full as a player's (n more clips over six games), for measuring its scrolling.
+        if (int.TryParse(Environment.GetEnvironmentVariable("KAIROS_FEEL_MANY"), out int many))
+        {
+            string[] games = ["Apex Legends", "Valorant", "Fortnite", "Phantom Blade Zero", "Minecraft", "Roblox"];
+            string[] kinds = ["clip-h264.mp4", "clip-av1-2tracks.mp4", "clip-h264-5tracks.mp4", "clip-vertical.mp4"];
+            for (int i = 0; i < many; i++)
+            {
+                string game = games[i % games.Length];
+                var when = new DateTime(2026, 9, 1).AddMinutes(i * 37);
+                string target = Path.Combine(clips, game, $"{game} {when:yyyy-MM-dd HH-mm-ss}.mp4");
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(Path.Combine(fixtures, kinds[i % kinds.Length]), target);
+                File.SetLastWriteTime(target, when);
+            }
+        }
         string picture = Path.Combine(clips, "Desktop", "Desktop 2026-10-20 14-00-00.png");
         Directory.CreateDirectory(Path.GetDirectoryName(picture)!);
         using (var bitmap = new System.Drawing.Bitmap(1280, 720))
@@ -271,6 +510,7 @@ public static partial class SettingsApp
     /// </summary>
     static void WalkArea(string area, Func<FrameworkElement?> root, Action? reset, Action<string> setCurrent)
     {
+        WalkReset = reset;
         var seen = new HashSet<DependencyObject>();
         for (int pass = 0; pass < 4; pass++)
         {
@@ -288,6 +528,7 @@ public static partial class SettingsApp
                 Act(control, area, root, seen);
                 reset?.Invoke();
                 Settle();
+                MouseCheck?.Lint(area, root());
             }
         }
     }
@@ -295,7 +536,7 @@ public static partial class SettingsApp
     /// <summary>The controls a user can press under <paramref name="root"/> (not the inner parts of lists, sliders and scroll bars).</summary>
     static IEnumerable<FrameworkElement> Controls(FrameworkElement? root) =>
         Descendants(root).OfType<FrameworkElement>()
-            .Where(c => c is ButtonBase or ComboBox or Slider or HotkeyBox && c.IsVisible && c.IsEnabled)
+            .Where(c => c is ButtonBase or ComboBox or Slider or HotkeyBox && c.IsVisible && c.IsEnabled && !Edit.FitPanel.IsLeftOut(c)) // left out: its stand-in shows
             .Where(c => !Ancestors(c).Skip(1).Any(a => a is ComboBox or ScrollBar or Slider or TextBoxBase or DatePicker))
             .Where(c => c.TemplatedParent is not (ComboBox or ScrollBar or Slider));
 
@@ -365,19 +606,57 @@ public static partial class SettingsApp
         {
             if (before == null)
                 return;
-            foreach (var shown in Controls(root!()).Where(x => !before.Contains(x) && !seen!.Contains(x)).OrderBy(Closes).ToList())
+            WalkRevealing = true;
+            try
             {
-                seen!.Add(shown);
-                if (shown.IsVisible && shown.IsEnabled && PresentationSource.FromVisual(shown) != null)
+                foreach (var shown in Controls(root!()).Where(x => !before.Contains(x) && !seen!.Contains(x)).OrderBy(Closes).ToList())
                 {
-                    Console.WriteLine($"WALK >> {area} / {Label(c)} / {Label(shown)}");
-                    Act(shown, $"{area} / {Label(c)}", null);
+                    seen!.Add(shown);
+                    if (shown.IsVisible && shown.IsEnabled && PresentationSource.FromVisual(shown) != null)
+                    {
+                        Console.WriteLine($"WALK >> {area} / {Label(c)} / {Label(shown)}");
+                        Act(shown, $"{area} / {Label(c)}", null);
+                        if (MouseCheck != null)
+                        {
+                            WalkReset?.Invoke();
+                            Settle();
+                        }
+                    }
                 }
+            }
+            finally
+            {
+                WalkRevealing = false;
             }
         }
         int errors = WalkErrors.Count, held = WalkHeld.Count, commands = WalkCommands.Count, bindings = WalkBindings.Count;
         string kind = c.GetType().Name;
         string result;
+        if (MouseCheck != null) // a part still on its spring (Save clip's pill after a resize; slow here, the desktop draws seldom) is pressed where it rests
+            WaitUntil(() => Spring.MovingNow == 0, 2);
+        string? stopped = MouseCheck?.Stops(c);
+        if (stopped != null)
+            Console.WriteLine($"MOUSE STOPPED {area} / {Label(c)}: {stopped}");
+        bool automated = false; // the mouse's press missed and UI Automation pressed it instead: the line says so
+        bool ByMouse()
+        {
+            if (stopped == null && MouseCheck?.Click(c) == true)
+                return true;
+            automated = MouseCheck != null;
+            return false;
+        }
+        void Stop()
+        {
+            bool editor = area.StartsWith("editor", StringComparison.Ordinal);
+            // The editor's sheet column springs open or shut (~150 ms): looked at, shot and its controls pressed once it rests.
+            if (editor && !WaitUntil(() => Spring.MovingNow == 0, 1))
+                Walked.Add(new WalkLine(area, Label(c), kind, "FAIL spring did not rest: " + Spring.MovingWho));
+            // A choice just made: how the page looks with it, before it is set back.
+            MouseCheck?.Lint($"{area} / {Label(c)}", root?.Invoke());
+            if (editor)
+                MouseCheck?.Shot($"{area} {Label(c)}");
+        }
+        using var busy = new StallProbe();
         try
         {
             var peer = UIElementAutomationPeer.CreatePeerForElement(c);
@@ -385,8 +664,10 @@ public static partial class SettingsApp
             {
                 case RadioButton radio:
                     var group = Descendants(root?.Invoke()).OfType<RadioButton>().Where(r => r.GroupName == radio.GroupName && r.IsChecked == true).ToList();
-                    (peer?.GetPattern(PatternInterface.SelectionItem) as ISelectionItemProvider)?.Select();
+                    if (!ByMouse())
+                        (peer?.GetPattern(PatternInterface.SelectionItem) as ISelectionItemProvider)?.Select();
                     Settle();
+                    Stop();
                     Revealed();
                     foreach (var r in group)
                         if (r != radio)
@@ -396,18 +677,22 @@ public static partial class SettingsApp
                 case ToggleButton toggle:
                     var toggler = peer?.GetPattern(PatternInterface.Toggle) as IToggleProvider;
                     bool? was = toggle.IsChecked;
-                    toggler?.Toggle();
+                    if (!ByMouse())
+                        toggler?.Toggle();
                     Settle();
                     bool changed = toggle.IsChecked != was;
+                    Stop();
                     Revealed();
                     if (toggle.IsChecked != was)
                         toggle.IsChecked = was;
                     result = changed ? "switched and set back" : "pressed (no change)";
                     break;
                 case ButtonBase:
-                    (peer?.GetPattern(PatternInterface.Invoke) as IInvokeProvider)?.Invoke();
+                    if (!ByMouse())
+                        (peer?.GetPattern(PatternInterface.Invoke) as IInvokeProvider)?.Invoke();
                     Settle();
                     WaitUntil(() => false, 0.15);
+                    Stop();
                     result = "pressed";
                     break;
                 case ComboBox combo:
@@ -456,10 +741,14 @@ public static partial class SettingsApp
             result = $"FAIL {e.GetType().Name}: {e.Message}";
         }
         Settle();
-        if (WalkErrors.Count > errors)
+        if (stopped != null)
+            result = $"FAIL the mouse cannot reach it: {stopped}";
+        else if (WalkErrors.Count > errors)
             result = $"FAIL {WalkErrors[^1]}";
         else
         {
+            if (automated)
+                result += " by UI Automation (the mouse's press missed)";
             if (WalkHeld.Count > held)
                 result += $"; held: {string.Join("; ", WalkHeld.Skip(held).Select(h => h[(h.IndexOf(": ", StringComparison.Ordinal) + 2)..]))}";
             if (WalkCommands.Count > commands)
@@ -467,10 +756,10 @@ public static partial class SettingsApp
             if (WalkBindings.Count > bindings)
                 result += $"; {WalkBindings.Count - bindings} binding error(s)";
         }
-        Walked.Add(new WalkLine(area, Label(c), kind, result.TrimEnd(';', ' ').Replace("engine told: ;", "")));
+        Walked.Add(new WalkLine(area, Label(c), kind, result.TrimEnd(';', ' ').Replace("engine told: ;", ""), busy.LongestMs));
     }
 
-    /// <summary>The share panel end to end: a cut at Discord's 10 MB, a post on X and on every site.</summary>
+    /// <summary>The share panel end to end: a cut at Discord's 20 MB, a post on X and on every site.</summary>
     static void ShareScenarios(MainWindow window, string video, string clips, Action<string> setCurrent)
     {
         string shared = ShareFiles.SharedIn(clips);
@@ -485,9 +774,9 @@ public static partial class SettingsApp
         }
 
         // Copy: the whole clip as it is; a cut kept in Shared (copied as it is, from the key frame at or before its start, so
-        // 1-4 s may be 0-4 s); the cut at Discord's 10 MB (one that already fits is the same file).
+        // 1-4 s may be 0-4 s); the cut at Discord's 20 MB (one that already fits is the same file).
         var share = Open();
-        foreach (var (what, mb, cut) in new[] { ("Copy the whole clip", 0, false), ("Copy a cut", 0, true), ("Copy a cut at 10 MB", 10, true) })
+        foreach (var (what, mb, cut) in new[] { ("Copy the whole clip", 0, false), ("Copy a cut", 0, true), ("Copy a cut at 20 MB", 20, true) })
         {
             setCurrent($"share scenarios / {what}");
             int held = WalkHeld.Count;
@@ -528,6 +817,57 @@ public static partial class SettingsApp
         }
     }
 
+    /// <summary>
+    /// Advanced's library and a voice-over, with a stand-in for the microphone (the areas above have no recorder at all: no
+    /// device opens here either, nothing is heard and nothing is written): each tab of the library opened with its pane on
+    /// show, Record's count called off, then the recording state ended by its own Stop.
+    /// </summary>
+    static void StudioScenario(MainWindow window, string video)
+    {
+        void Line(string control, bool ok, string detail) =>
+            Walked.Add(new WalkLine("editor studio", control, "scenario", (ok ? "ok: " : "FAIL ") + detail));
+        var editor = window.OpenEditor(video, false, Edit.EditorMode.Library, new RenderCaptionMaker(true, false), new RenderMic());
+        if (editor == null)
+        {
+            Line("open", false, "the editor did not open");
+            return;
+        }
+        var m = editor.Model;
+        m.EditorLayout = Edit.EditorLook.Advanced;
+        Settle();
+        var tabs = Edit.LibraryTabs.For(m.IsPicture).ToList();
+        foreach (var tab in tabs)
+        {
+            m.LibraryTab = tab;
+            editor.UpdateLayout();
+            // Where the pane has no room beside the rail it flies out over the picture: its tab pressed, as a person opens it.
+            if (editor.Library is { Flies: true, FlyoutOpen: false } flying)
+                flying.Tabs[tabs.IndexOf(tab)].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Settle();
+            var pane = editor.Library?.Pane(tab);
+            Line($"library {tab}", pane is { IsVisible: true, ActualHeight: > 0 }, pane == null ? "no pane" : $"its pane, {pane.ActualWidth:0}x{pane.ActualHeight:0}");
+        }
+        editor.Library?.CloseFlyout();
+        Settle();
+
+        int items = m.Project.Items.Count;
+        m.RecordVoiceCommand.Execute(null);
+        bool counting = m.IsCountingIn;
+        Settle();
+        Line("Record", counting, counting ? "the count before the microphone" : "no count");
+        m.StopRecording();
+        m.ShowRecording(Math.Min(0.4, m.Project.OutputDuration * 0.1), Math.Min(2.0, m.Project.OutputDuration * 0.6));
+        Settle();
+        var stop = editor.FindName("RecordStopButton") as Button;
+        Line("recording", m.IsRecordingVoice && stop is { IsVisible: true }, stop is { IsVisible: true } ? "the chip over the picture with its Stop" : "no Stop on show");
+        if (stop != null)
+            (UIElementAutomationPeer.CreatePeerForElement(stop).GetPattern(PatternInterface.Invoke) as IInvokeProvider)?.Invoke();
+        Settle();
+        Line("Stop", !m.IsRecordingVoice && !m.IsCountingIn && m.Project.Items.Count == items, m.IsRecordingVoice ? "still recording" : "ended; nothing recorded, nothing added");
+        window.CloseEditorNow();
+        Settle();
+    }
+
     /// <summary>The editor end to end: split, half the clip at double speed, a text, a zoom, saved as a new copy that plays.</summary>
     static void EditorScenario(MainWindow window, string video, string clips)
     {
@@ -547,6 +887,7 @@ public static partial class SettingsApp
         Settle();
         Line("Split", m.Project.Kept.Count == 2, $"{m.Project.Kept.Count} parts");
         m.PlayheadOutput = length / 4;
+        m.SelectPart(0); // a cut keeps what was chosen (nothing): the first part pressed, as a person would
         Settle();
         m.PartSpeed = 2;
         Settle();
@@ -596,6 +937,16 @@ public static partial class SettingsApp
             lines.AddRange(group.Select(w => $"  {w.Kind,-12} {w.Control} -> {w.Result}"));
             lines.Add("");
         }
+        // Which press held the window: a sub-area walked inside a press counts in that press too.
+        lines.Add("== slowest presses (window thread busy)");
+        lines.AddRange(Walked.Where(w => w.BusyMs >= 30).OrderByDescending(w => w.BusyMs).Take(25)
+            .Select(w => FormattableString.Invariant($"  {w.BusyMs,5:F0} ms  {w.Area} / {w.Control}")));
+        lines.Add("");
+        if (MouseCheck != null)
+        {
+            lines.Add("== how it looks");
+            lines.AddRange(MouseCheck.Findings.Select(f => "  " + f));
+        }
         lines.Add("== errors");
         lines.AddRange(WalkErrors.Select(e => "  " + e));
         lines.Add("== binding errors");
@@ -630,12 +981,12 @@ public static partial class SettingsApp
         public MediaInfo Probe(string clip) => inner.Probe(clip);
         public SharePicture? ReadPicture(string path) => inner.ReadPicture(path);
         public ShareResult MakeJpeg(string source, string target, long maxBytes) => inner.MakeJpeg(source, target, maxBytes);
-        public void CopyPicture(string path) => held($"copy picture {path}");
+        public bool CopyPicture(string path) => held($"copy picture {path}") || true;
         public ShareResult Transcode(string source, string target, SharePlan plan, long maxBytes, IProgress<double> progress, CancellationToken ct) =>
             inner.Transcode(source, target, plan, maxBytes, progress, ct);
         public ShareResult Cut(string source, string target, double start, double end, IProgress<double> progress, CancellationToken ct) =>
             inner.Cut(source, target, start, end, progress, ct);
-        public void CopyToClipboard(string? file, string? text) => held($"clipboard {file ?? text}");
+        public bool CopyToClipboard(string? file, string? text) => held($"clipboard {file ?? text}") || true;
         public void Launch(string target) => held($"open {target}");
         public Task<PublishOutcome> Publish(SharePlatform platform, string file, string caption, Action<string> status, CancellationToken ct)
         {
@@ -655,6 +1006,13 @@ public static partial class SettingsApp
         public void StopPlaying() => inner.StopPlaying();
         public void SetPlaybackVolume(double volume) => inner.SetPlaybackVolume(volume);
         public void After(TimeSpan delay, Action action) => inner.After(delay, action);
+        // On this PC only: the walk never serves its clip to the home network, nor brings the firewall's question over a game
+        public PhoneServer? StartPhone(IReadOnlyList<PhoneFile> files, string title, string saveWord, string saveAllWord, TimeSpan life) =>
+            PhoneServer.StartOn(System.Net.IPAddress.Loopback, files, title, saveWord, saveAllWord, life);
+        public bool IsLocal(string path) => inner.IsLocal(path);
+        public IReadOnlyList<SharedLink> ReadLinks() => inner.ReadLinks();
+        public void SaveLinks(IReadOnlyList<SharedLink> links) => held("keep a link to copy again");
+        public bool StartsOnKeyFrame(string clip, double start, double fps) => inner.StartsOnKeyFrame(clip, start, fps);
     }
 
     /// <summary>Made-up sign-ins (X connected); signing in or out is written down.</summary>

@@ -9,15 +9,64 @@ public static class UpdateRulesTests
 {
     static readonly DateTime T0 = new(2026, 10, 17, 12, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>An engine whose replay never runs (turned off, or failing) looks too: five minutes after its start, at once in error.</summary>
     [Test]
-    public static void The_first_check_waits_a_minute_after_the_buffer_then_daily()
+    public static void The_first_check_waits_a_minute_after_the_buffer_or_five_after_the_start()
     {
-        Assert.True(!UpdateRules.ShouldCheck(false, T0, null, T0.AddHours(5)), "turned off: never");
-        Assert.True(!UpdateRules.ShouldCheck(true, null, null, T0), "the replay buffer never ran: not yet");
-        Assert.True(!UpdateRules.ShouldCheck(true, T0, null, T0.AddSeconds(59)), "59 s after the buffer: not yet");
-        Assert.True(UpdateRules.ShouldCheck(true, T0, null, T0.AddSeconds(61)), "61 s after: yes");
-        Assert.True(!UpdateRules.ShouldCheck(true, T0, T0.AddMinutes(1), T0.AddHours(23)), "checked 23 h ago: no");
-        Assert.True(UpdateRules.ShouldCheck(true, T0, T0.AddMinutes(1), T0.AddMinutes(1).AddHours(24).AddSeconds(1)), "a day later: yes");
+        Assert.True(!UpdateRules.ShouldCheck(false, T0, T0, true, null, T0.AddHours(5)), "turned off: never");
+        Assert.True(!UpdateRules.ShouldCheck(true, null, T0, false, null, T0.AddSeconds(299)), "no replay: not before five minutes");
+        Assert.True(UpdateRules.ShouldCheck(true, null, T0, false, null, T0.AddSeconds(301)), "no replay: five minutes after the start");
+        Assert.True(!UpdateRules.ShouldCheck(true, T0, T0, false, null, T0.AddSeconds(59)), "59 s after the buffer: not yet");
+        Assert.True(UpdateRules.ShouldCheck(true, T0, T0, false, null, T0.AddSeconds(61)), "61 s after the buffer: yes");
+        Assert.True(UpdateRules.ShouldCheck(true, null, T0, true, null, T0.AddSeconds(1)), "the engine in error: at once");
+        foreach (var (buffer, error, why) in new (DateTime?, bool, string)[] { (T0, false, "buffer"), (null, false, "start"), (null, true, "error") })
+        {
+            Assert.True(!UpdateRules.ShouldCheck(true, buffer, T0, error, T0.AddHours(1), T0.AddHours(23)), $"{why}: looked 22 h ago: no");
+            Assert.True(UpdateRules.ShouldCheck(true, buffer, T0, error, T0.AddHours(1), T0.AddHours(25).AddSeconds(1)), $"{why}: a day later: yes");
+        }
+        Assert.True(UpdateRules.ShouldCheck(true, T0, T0, false, T0.AddDays(30), T0.AddHours(2)), "a last look in the future (a clock set back): looks again");
+    }
+
+    /// <summary>The last look is kept beside the seen versions: Kairos started again (an update, a restart) looks once a day, not at each start.</summary>
+    [Test]
+    public static void The_last_check_is_kept_across_starts()
+    {
+        string seen = SeenFile();
+        Directory.CreateDirectory(Path.GetDirectoryName(seen)!);
+        var service = new UpdateService(new FakeUpdater(() => null), seen, localSource: false);
+        Assert.Equal(null, service.LastCheck, "never looked");
+        service.Check(T0.AddMinutes(3)).GetAwaiter().GetResult();
+        var restarted = new UpdateService(new FakeUpdater(() => null), seen, localSource: false);
+        Assert.Equal(T0.AddMinutes(3), restarted.LastCheck, "a new engine knows when the last one looked");
+        Assert.True(!UpdateRules.ShouldCheck(true, null, T0.AddMinutes(10), true, restarted.LastCheck, T0.AddMinutes(20)), "and does not look again today");
+        File.Delete(Path.ChangeExtension(seen, ".checked"));
+    }
+
+    /// <summary>
+    /// A look that found an update (or failed) is not kept: the update lives only in memory, so a start the next day
+    /// within 24 h would have had no tray item, no card and no reminder until the day after.
+    /// </summary>
+    [Test]
+    public static void A_found_update_is_looked_for_again_at_the_next_start()
+    {
+        string seen = SeenFile();
+        Directory.CreateDirectory(Path.GetDirectoryName(seen)!);
+        string? available = null;
+        new UpdateService(new FakeUpdater(() => available), seen, localSource: false).Check(T0).GetAwaiter().GetResult();
+        available = "1.2.1";
+        var found = new UpdateService(new FakeUpdater(() => available), seen, localSource: false);
+        Assert.Equal(T0, found.LastCheck, "an up-to-date look is kept");
+        found.Check(T0.AddHours(2)).GetAwaiter().GetResult();
+        Assert.Equal(T0.AddHours(2), found.LastCheck, "this session waits a day as before");
+        var restarted = new UpdateService(new FakeUpdater(() => available), seen, localSource: false);
+        Assert.Equal(null, restarted.LastCheck, "nothing kept after the look that found one");
+        Assert.True(UpdateRules.ShouldCheck(true, null, T0.AddHours(18), true, restarted.LastCheck, T0.AddHours(18).AddSeconds(1)), "the next start looks again");
+        restarted.Check(T0.AddHours(18)).GetAwaiter().GetResult();
+        Assert.Equal("1.2.1", restarted.Status?.Version, "and offers it again");
+
+        new UpdateService(new FakeUpdater(() => throw new HttpRequestException("offline")), seen, localSource: false).Check(T0.AddHours(20)).GetAwaiter().GetResult();
+        Assert.Equal(null, new UpdateService(new FakeUpdater(() => null), seen, localSource: false).LastCheck, "a failed look is not kept either");
+        File.Delete(Path.ChangeExtension(seen, ".checked"));
     }
 
     [Test]
@@ -70,6 +119,7 @@ public static class UpdateRulesTests
             Assert.Equal(null, UpdateRules.LocalSource(file), "a folder that is not there: GitHub");
             File.WriteAllText(file, "  " + dir + "  " + Environment.NewLine);
             Assert.Equal(dir, UpdateRules.LocalSource(file), "an existing folder (spaces and line ends trimmed)");
+            Assert.Equal(dir, UpdateRules.LocalFeed(dir), "named in the settings folder: a development build (the tests') takes it");
         }
         finally
         {
@@ -106,7 +156,34 @@ public static class UpdateRulesTests
         }
     }
 
-    static string SeenFile() => Path.Combine(Path.GetTempPath(), "kairos-tests", "seen-" + Guid.NewGuid().ToString("N") + ".txt");
+    /// <summary>
+    /// A new update's card shows once each start until it is answered; closed with X it never shows by itself again, after
+    /// a restart too, and only General's Check now offers it again (owner, 2026-11-26).
+    /// </summary>
+    [Test]
+    public static void An_update_closed_with_x_is_offered_again_only_by_check_now()
+    {
+        string seen = SeenFile();
+        var updater = new FakeUpdater(() => "1.0.1");
+        var service = new UpdateService(updater, seen, localSource: false);
+        service.Check(T0).GetAwaiter().GetResult();
+        service.Reminded();
+        var restarted = new UpdateService(updater, seen, localSource: false);
+        restarted.Check(T0.AddDays(1)).GetAwaiter().GetResult();
+        Assert.True(restarted.RemindDue() && restarted.Status is { Dismissed: false }, "not answered: shown again at the next start");
+
+        restarted.Dismiss();
+        Assert.True(!restarted.RemindDue() && restarted.Status is { Dismissed: true, State: UpdateState.Available }, "closed: still there, not shown");
+        var again = new UpdateService(updater, seen, localSource: false);
+        again.Check(T0.AddDays(2)).GetAwaiter().GetResult();
+        Assert.True(!again.RemindDue() && again.Status is { Dismissed: true }, "closed: not shown after a restart either");
+        again.Check(T0.AddDays(2), asked: true).GetAwaiter().GetResult();
+        Assert.True(again.Status is { Dismissed: false }, "Check now: offered again");
+        File.Delete(seen);
+    }
+
+    static string SeenFile() => Path.Combine(Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kairos-tests")).FullName,
+        "seen-" + Guid.NewGuid().ToString("N") + ".txt");
 
     /// <summary>Offline, GitHub down or rate-limited: nothing is shown, and the next try is a day later.</summary>
     [Test]
@@ -116,7 +193,7 @@ public static class UpdateRulesTests
         service.Check(T0.AddMinutes(2)).GetAwaiter().GetResult();
         Assert.Equal(null, service.Status, "nothing to show");
         Assert.True(service.LastCheck == T0.AddMinutes(2), "the try counts");
-        Assert.True(!UpdateRules.ShouldCheck(true, T0, service.LastCheck, T0.AddHours(3)), "not again for a day");
+        Assert.True(!UpdateRules.ShouldCheck(true, T0, T0, false, service.LastCheck, T0.AddHours(3)), "not again for a day");
     }
 
     [Test]
@@ -128,13 +205,12 @@ public static class UpdateRulesTests
         service.Check(T0).GetAwaiter().GetResult();
         Assert.Equal(UpdateState.Available, service.Status!.State, "available");
         Assert.Equal("https://github.com/BasilForge/Kairos/releases/tag/v1.0.1", service.Status.NotesUrl, "its notes");
-        Assert.True(service.RemindDue(T0), "to tell (the engine waits for no game in front)");
-        Assert.True(service.RemindDue(T0.AddMinutes(5)), "still, until it showed");
-        service.Reminded(T0.AddMinutes(5));
-        Assert.True(!service.RemindDue(T0.AddDays(2)), "told: never again");
-        var restarted = new UpdateService(updater, seen, localSource: false);
-        restarted.Check(T0.AddDays(1)).GetAwaiter().GetResult();
-        Assert.True(!restarted.RemindDue(T0.AddDays(1)), "told once, even after a restart of Kairos");
+        Assert.True(service.RemindDue(), "to show (the engine waits for no game in front)");
+        Assert.True(service.RemindDue(), "still, until it showed");
+        service.Reminded();
+        Assert.True(!service.RemindDue(), "shown: not again while Kairos runs");
+        service.Check(T0.AddDays(1)).GetAwaiter().GetResult();
+        Assert.True(!service.RemindDue(), "nor at the next day's look");
 
         service.Download().GetAwaiter().GetResult();
         Assert.Equal(UpdateState.Failed, service.Status!.State, "a failed download says so");

@@ -35,6 +35,50 @@ public static class LagGuardTests
     }
 
     [Test]
+    public static void A_sleeping_pc_is_not_skipped_frames()
+    {
+        var guard = new LagGuard(0.02, 20);
+        for (int s = 0; s <= 60; s += 5)
+            guard.Add(T0.AddSeconds(s), Skipped(0, (ulong)s * 60));
+        // two hours asleep: the counters jump with almost every frame skipped (a user's Automatic fell to 30 fps this way)
+        Assert.True(guard.Add(T0.AddHours(2), Skipped(432_000, 432_000)) == null && !guard.Behind, "the look after waking");
+        Assert.True(guard.Add(T0.AddHours(2).AddSeconds(5), Skipped(432_000, 432_300)) == null, "the next: only what came since");
+    }
+
+    [Test]
+    public static void One_burst_does_not_step_Automatic_down_and_steady_skipping_does()
+    {
+        var guard = new LagGuard(0.02, 20);
+        ulong bad = 0, all = 0;
+        bool sustained = false;
+        for (int s = 0; s <= 180; s += 5)
+        {
+            guard.Add(T0.AddSeconds(s), Skipped(bad, all));
+            sustained |= guard.BehindFor(T0.AddSeconds(s), TimeSpan.FromMinutes(1));
+            all += 300;
+            bad += s == 60 ? 130UL : 0; // about 2 s lost once
+        }
+        Assert.True(!sustained, "one burst: as it is");
+        var steady = new LagGuard(0.02, 20);
+        (bad, all) = (0, 0);
+        for (int s = 0; s <= 100; s += 5)
+        {
+            steady.Add(T0.AddSeconds(s), Skipped(bad, all));
+            all += 300;
+            bad += 15; // 5 %
+        }
+        Assert.True(steady.BehindFor(T0.AddSeconds(100), TimeSpan.FromMinutes(1)), "5 % all the time: a step");
+    }
+
+    [Test]
+    public static void A_replay_of_nothing_but_repeats_is_built_again_at_once()
+    {
+        Assert.True(LagRelief.RebuildNow(recording: false, saving: false, gameInReplay: true, savedSince: false, nothingToKeep: true), "nothing to keep");
+        Assert.True(!LagRelief.RebuildNow(recording: true, saving: false, gameInReplay: true, savedSince: false, nothingToKeep: true), "never during a recording");
+        Assert.True(!LagRelief.RebuildNow(recording: false, saving: true, gameInReplay: true, savedSince: false, nothingToKeep: true), "nor while a clip is written");
+    }
+
+    [Test]
     public static void A_few_skipped_frames_never_make_it_lighter()
     {
         var guard = new LagGuard();
@@ -128,21 +172,28 @@ public static class LagGuardTests
         Assert.True(share == null && !quiet.Behind, "late pictures from before (the session-long counter) are not this window's");
     }
 
+    /// <summary>The owner's order (2026-11-21): what the encoder asks of the card, 60 fps, then 1080p before 30 fps, quality last.</summary>
     [Test]
-    public static void Lighter_means_the_light_encoder_then_60_fps_and_1080p_then_30_fps_then_the_cpu()
+    public static void Lighter_means_the_encoder_then_60_fps_then_1080p_then_30_fps_then_quality_then_the_cpu()
     {
-        var mine = new VideoSettings { Fps = 120, Resolution = OutputResolution.Native, Codec = VideoCodec.Hevc };
+        var mine = new VideoSettings { Auto = true, Fps = 120, Resolution = OutputResolution.P1440, Quality = QualityPreset.High, Codec = VideoCodec.Hevc };
         Assert.True(ReferenceEquals(mine, LagRelief.Video(mine, 0)), "none: as chosen");
         Assert.True(ReferenceEquals(mine, LagRelief.Video(mine, LagRelief.LightEncoder)), "the light encoder: the same size and rate");
-        var light = LagRelief.Video(mine, LagRelief.Capped);
-        Assert.True(light.Fps == 60 && light.Resolution == OutputResolution.P1080 && light.Codec == VideoCodec.Hevc, "60 fps, 1080p, the same encoder");
+        Assert.True(LagRelief.Video(mine, LagRelief.Fps60) is { Fps: 60, Resolution: OutputResolution.P1440, Quality: QualityPreset.High, Codec: VideoCodec.Hevc },
+            "60 fps, the same size, quality and encoder");
+        Assert.True(LagRelief.Video(mine, LagRelief.P1080) is { Fps: 60, Resolution: OutputResolution.P1080, Quality: QualityPreset.High }, "then 1080p, still 60 fps");
         Assert.True(LagRelief.Video(mine, LagRelief.HalfRate) is { Fps: 30, Resolution: OutputResolution.P1080 }, "then 30 fps");
-        Assert.True(mine.Fps == 120 && mine.Resolution == OutputResolution.Native, "the user's own settings stay as they are");
+        Assert.True(LagRelief.P1080 < LagRelief.HalfRate, "1080p60 comes before 1440p30");
+        Assert.True(LagRelief.Video(mine, LagRelief.LighterQuality) is { Fps: 30, Resolution: OutputResolution.P1080, Quality: QualityPreset.Balanced },
+            "then Automatic's quality one lighter");
+        var chosenByHand = mine with { Auto = false };
+        Assert.Equal(QualityPreset.High, LagRelief.Video(chosenByHand, LagRelief.LighterQuality).Quality, "a quality chosen by hand is kept");
+        Assert.True(mine is { Fps: 120, Resolution: OutputResolution.P1440, Quality: QualityPreset.High }, "the user's own settings stay as they are");
         var small = new VideoSettings { Fps = 30, Resolution = OutputResolution.P720 };
         Assert.True(LagRelief.Video(small, LagRelief.HalfRate) is { Fps: 30, Resolution: OutputResolution.P720 }, "already lighter: kept");
         Assert.Equal(LagRelief.Cpu, LagRelief.Max(cpuThreads: 16, software: false), "a CPU with room: at last the CPU encodes");
-        Assert.Equal(LagRelief.HalfRate, LagRelief.Max(cpuThreads: 8, software: false), "a user's 8 threads: down to 30 fps on the graphics card");
-        Assert.Equal(LagRelief.HalfRate, LagRelief.Max(cpuThreads: 16, software: true), "already on the CPU: 30 fps there");
+        Assert.Equal(LagRelief.LighterQuality, LagRelief.Max(cpuThreads: 8, software: false), "a user's 8 threads: the graphics card's steps only");
+        Assert.Equal(LagRelief.LighterQuality, LagRelief.Max(cpuThreads: 16, software: true), "already on the CPU: its own steps there");
     }
 
     /// <summary>
@@ -154,16 +205,39 @@ public static class LagGuardTests
     public static void A_step_that_would_change_nothing_is_skipped()
     {
         var p1080 = new VideoSettings { Fps = 60, Resolution = OutputResolution.P1080 };
-        int Next(VideoSettings v, int relief, int max, bool nvidia = true) => LagRelief.Next(v, relief, max, nvidia);
-        Assert.Equal(LagRelief.LightEncoder, Next(p1080, 0, LagRelief.HalfRate), "NVIDIA: the light encoder first");
-        Assert.Equal(LagRelief.HalfRate, Next(p1080, LagRelief.LightEncoder, LagRelief.HalfRate), "already 1080p60: then 30 fps");
-        Assert.Equal(LagRelief.HalfRate, Next(p1080, 0, LagRelief.HalfRate, nvidia: false), "AMD and Intel: no light encoder, 30 fps first");
-        Assert.Equal(LagRelief.Cpu, Next(p1080, LagRelief.HalfRate, LagRelief.Cpu), "then the CPU, with room for it");
-        Assert.Equal(LagRelief.HalfRate, Next(p1080, LagRelief.HalfRate, LagRelief.HalfRate), "nothing lighter left");
-        var p1440 = new VideoSettings { Fps = 120, Resolution = OutputResolution.P1440 };
-        Assert.Equal(LagRelief.Capped, Next(p1440, LagRelief.LightEncoder, LagRelief.Cpu), "1440p120: then 60 fps and 1080p");
+        int Next(VideoSettings v, int relief, int max = LagRelief.Cpu, bool card = true, int native = int.MaxValue) =>
+            LagRelief.Next(v, relief, max, card, native);
+        Assert.Equal(LagRelief.LightEncoder, Next(p1080, 0), "a graphics card's encoder (NVIDIA's, AMD's, Intel's): the light encoder first");
+        Assert.Equal(LagRelief.HalfRate, Next(p1080, LagRelief.LightEncoder), "already 1080p60: 60 fps and 1080p change nothing, 30 fps next");
+        Assert.Equal(LagRelief.Cpu, Next(p1080, LagRelief.HalfRate), "a quality chosen by hand: then the CPU, with room for it");
+        Assert.Equal(LagRelief.HalfRate, Next(p1080, 0, card: false), "the CPU's encoder has no light step: 30 fps first");
+        Assert.Equal(LagRelief.HalfRate, Next(p1080, LagRelief.HalfRate, LagRelief.LighterQuality), "nothing lighter left without the CPU");
         var p30 = new VideoSettings { Fps = 30, Resolution = OutputResolution.P720 };
-        Assert.Equal(LagRelief.LightEncoder, Next(p30, LagRelief.LightEncoder, LagRelief.HalfRate), "720p30: nothing lighter after the encoder");
+        Assert.Equal(LagRelief.LightEncoder, Next(p30, LagRelief.LightEncoder, LagRelief.LighterQuality), "720p30: nothing lighter after the encoder");
+        // Native on a 1080p screen is 1080p already (Automatic records Native on a 1440p screen).
+        var native = new VideoSettings { Auto = true, Fps = 60, Resolution = OutputResolution.Native, Quality = QualityPreset.High };
+        Assert.Equal(LagRelief.HalfRate, Next(native, LagRelief.LightEncoder, native: 1080), "a 1080p screen: no 1080p step, 30 fps next");
+        Assert.Equal(LagRelief.P1080, Next(native, LagRelief.LightEncoder, native: 1440), "a 1440p screen: 1080p next, before 30 fps");
+        Assert.Equal(LagRelief.LighterQuality, Next(native, LagRelief.HalfRate, native: 1440), "after 30 fps: Automatic's quality");
+    }
+
+    /// <summary>Automatic's 2 % watch (frames skipped, not falling behind) takes the graphics card's steps, never the CPU's.</summary>
+    [Test]
+    public static void The_two_percent_watch_never_moves_recording_onto_the_cpu()
+    {
+        Assert.Equal(LagRelief.HalfRate, LagRelief.Step(LagRelief.LightEncoder, LagRelief.HalfRate, soft: true), "a step on the card: taken");
+        Assert.Equal(LagRelief.LighterQuality, LagRelief.Step(LagRelief.P1080, LagRelief.LighterQuality, soft: true), "up to Automatic's quality");
+        Assert.Equal(LagRelief.P1080, LagRelief.Step(LagRelief.P1080, LagRelief.Cpu, soft: true), "the CPU next: no step");
+        Assert.Equal(LagRelief.Cpu, LagRelief.Step(LagRelief.P1080, LagRelief.Cpu, soft: false), "falling behind (10 %): the CPU");
+    }
+
+    /// <summary>The verdict on the 2026-11-08 tests: make sure a step helped before going to the next.</summary>
+    [Test]
+    public static void A_step_that_did_not_help_is_the_last_one()
+    {
+        Assert.True(LagRelief.Helped(0.40, 0.29) && LagRelief.Helped(0.5, 0.375), "a quarter less lost or more: helped");
+        Assert.True(!LagRelief.Helped(0.40, 0.31), "less than a quarter: did not");
+        Assert.True(!LagRelief.Helped(0.40, 0.55), "more lost: did not");
     }
 
     /// <summary>
@@ -207,7 +281,7 @@ public static class LagGuardTests
     [Test]
     public static void The_light_encoder_turns_off_nvidias_cuda_passes_only()
     {
-        var plan = new EncoderPlan("obs_nvenc_h264_tex", "CQVBR", 24, 24000, 1, "p5", 2);
+        var plan = new EncoderPlan(24, 24000, 1, "p5", 2);
         var nvenc = new EncoderChoice("obs_nvenc_h264_tex", EncoderVendor.Nvidia, VideoCodec.H264);
         var full = EncoderCatalog.Settings(plan, nvenc);
         var light = EncoderCatalog.Settings(plan, nvenc, light: true);
@@ -217,19 +291,6 @@ public static class LagGuardTests
                     && light["max_bitrate"].Equals(full["max_bitrate"]), "the same CQ, preset, B-frames and cap");
         var amd = new EncoderChoice("h264_texture_amf", EncoderVendor.Amd, VideoCodec.H264);
         Assert.Equal(EncoderCatalog.Settings(plan, amd).Count, EncoderCatalog.Settings(plan, amd, light: true).Count, "other vendors: as they are");
-    }
-
-    [Test]
-    public static void Lighter_recording_is_kept_for_the_pc_and_eased_after_a_quiet_week()
-    {
-        var state = new HardwareState();
-        state.Relieve(T0, 1);
-        Assert.Equal(1, state.Relief, "one step lighter, kept in hardware.json");
-        Assert.True(!state.EaseIfQuiet(T0.AddDays(3)), "a few days: kept");
-        Assert.True(state.EaseIfQuiet(T0.AddDays(8)) && state.Relief == 0, "a week without falling behind: as chosen again");
-        state.Relieve(T0, 2);
-        state.ChoseVideo();
-        Assert.Equal(0, state.Relief, "new video settings from the user: theirs, as chosen");
     }
 
     /// <summary>

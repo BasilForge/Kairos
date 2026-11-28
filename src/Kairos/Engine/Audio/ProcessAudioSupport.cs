@@ -11,4 +11,27 @@ public static class ProcessAudioSupport
 
     /// <summary>This Windows (the tests set it to try an older one).</summary>
     public static bool Available { get; internal set; } = Environment.OSVersion.Version.Build >= FirstBuild;
+
+    /// <summary>
+    /// The first build where Windows gives every process's sound but one process tree (process loopback's exclude mode,
+    /// Microsoft's documented minimum): "All PC sound" is then recorded without Kairos's own sound.
+    /// </summary>
+    public const int ExcludeFirstBuild = 20348;
+
+    /// <summary>This Windows has the exclude mode (the tests set it).</summary>
+    public static bool ExcludeAvailable { get; internal set; } = Environment.OSVersion.Version.Build >= ExcludeFirstBuild;
+
+    /// <summary>Windows did not give the sound without Kairos in this session: the device is recorded from then on.</summary>
+    internal static volatile bool ExcludeFailed;
+
+    /// <summary>
+    /// "All PC sound" on the Default device is recorded as every app's sound but Kairos's (its save sound never reaches
+    /// the clip, so nothing is muted for it), only where that is what the device itself would record: this Windows has
+    /// the exclude mode, it did not fail, and no app plays on another
+    /// playback device (the exclude mode takes every device: a second headset's chat, or a mixer app such as Sonar
+    /// replaying every app, would be recorded, or twice). <paramref name="othersOffDefault"/> asks Windows: asked last.
+    /// </summary>
+    public static bool WithoutKairos(Settings.AudioSettings a, Func<bool> othersOffDefault) =>
+        ExcludeAvailable && !ExcludeFailed && a.Layout == Settings.AudioLayout.Together && a.System && a.SystemDevice is "" or "default"
+        && !othersOffDefault();
 }

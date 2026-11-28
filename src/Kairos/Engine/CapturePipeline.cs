@@ -10,8 +10,9 @@ namespace Kairos.Engine;
 public sealed class CapturePipeline : IDisposable
 {
     const uint ChannelVideo = 0, ChannelDesktop = 1, ChannelMic = 3;
-    /// <summary>The first of the channels for the protected games' own sound (one each, <see cref="AntiCheatGuard.GameSoundWindows"/>).</summary>
-    /// <summary>Extra sound sources from here on: the chosen apps' (Apps) or the protected games' (Games), never both.</summary>
+    /// <summary>The microphone Smart Save hears when the recorded one is its noise-suppressed copy (<see cref="RecordedMic"/>).</summary>
+    const uint ChannelVoice = 2;
+    /// <summary>Extra sound sources from here on: the chosen apps' (Apps).</summary>
     const uint ChannelExtraSound = 4;
     static readonly TimeSpan MinBufferBeforeSave = TimeSpan.FromSeconds(2);
 
@@ -21,7 +22,7 @@ public sealed class CapturePipeline : IDisposable
     readonly List<(IntPtr Meter, ObsVolmeterCallback Callback)> _meters = [];
     readonly LevelMeter _systemLevel = new();
     readonly LevelMeter _micLevel = new();
-    /// <summary>The sources of the system-sound track: the desktop, the chosen app, or the game (and the protected games).</summary>
+    /// <summary>The sources of the system-sound track: the desktop, the chosen app, or the game.</summary>
     readonly List<IntPtr> _systemSources = [];
     /// <summary>The tracks this pipeline records, and which each source feeds (<see cref="TrackPlanner"/>).</summary>
     TrackPlan _plan = null!;
@@ -37,9 +38,9 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>The mode the scene was built in (<see cref="SceneRules.BuildMode"/>).</summary>
     CaptureMode _mode;
     /// <summary>
-    /// One app: its window capture; Games: the game capture. Under either (and Screen's game layer), the screen: One app
-    /// shows it while the window gives no picture; Screen and Games while the game gives none (<see cref="PlaceScreen"/>).
-    /// One app's window itself is not captured while its game gives the picture over it (<see cref="PlaceWindow"/>).
+    /// One app: its window capture; Games and screen: the game capture. Under either, the screen: One app shows it while
+    /// the window gives no picture; Games and screen while the game gives none (<see cref="PlaceScreen"/>). One app's
+    /// window itself is not captured while its game gives the picture over it (<see cref="PlaceWindow"/>).
     /// </summary>
     IntPtr _window, _game, _screenLayer, _windowItem;
     /// <summary>The game capture whose "unhooked" signal brings back, at once, the capture under it.</summary>
@@ -51,24 +52,36 @@ public sealed class CapturePipeline : IDisposable
     /// </summary>
     readonly object _underGate = new();
     WindowPresence _presence = new();
-    /// <summary>Screen and One app: a game capture over the capture, for a game that fills the screen (<see cref="GameOverlay"/>).</summary>
+    /// <summary>One app: a game capture over its window, for the app when it fills the screen (<see cref="GameOverlay"/>).</summary>
     IntPtr _gameLayerSource, _gameLayer;
     readonly GameOverlay _overlay = new();
     /// <summary>The captured screen's device ("\\.\DISPLAY1"), or null when it cannot be told apart (one screen: any).</summary>
     string? _captureDevice;
     /// <summary>The camera over the picture (null: off), and in the 9:16 layout the band the game fills.</summary>
     CameraLayer? _camera;
+    /// <summary>A trophy's card copied into the video, over everything (null: gone with the pipeline); under <see cref="_cardGate"/>.</summary>
+    CardLayer? _card;
+    readonly object _cardGate = new();
     (int X, int Y, int W, int H)? _gameBand;
     /// <summary>One app: the chosen window's exe (read once when built).</summary>
     /// <summary>Window mode: the chosen app recorded now.</summary>
     string _target = "";
-    /// <summary>Games mode: an anti-cheat that forbids hooking games runs, so the screen is recorded (<see cref="AntiCheatGuard"/>).</summary>
-    bool _guardOn;
     IntPtr _scene, _videoEncoder, _replay, _quick, _record;
     ObsSignalCallback? _onReplaySaved, _onQuickSaved, _onRecordStopped;
-    DateTime _bufferStartedUtc;
-    DateTime _saveRequestedUtc;
+    // Environment.TickCount64, never the wall clock: Windows setting its clock back an hour kept every save refused as busy
+    long _bufferStartedMs;
+    long _saveRequestedMs;
+    static TimeSpan Since(long ms) => TimeSpan.FromMilliseconds(Environment.TickCount64 - ms);
     volatile bool _saving;
+    /// <summary>Each pipeline numbers its saves in a block of its own: a save from before a rebuild never shares a number with one after it.</summary>
+    static long _saveBlocks;
+    long _saveNumber = Interlocked.Add(ref _saveBlocks, 1L << 32), _savedNumber;
+
+    /// <summary>The number of the newest save started (one more each).</summary>
+    public long SaveNumber => Interlocked.Read(ref _saveNumber);
+
+    /// <summary>Read in <see cref="ReplaySaved"/>: the <see cref="SaveNumber"/> of the clip it reports.</summary>
+    public long SavedNumber => Interlocked.Read(ref _savedNumber);
     /// <summary>A clip is being written (an update waits for it).</summary>
     public bool Saving => _saving;
     string? _recordPath;
@@ -83,11 +96,13 @@ public sealed class CapturePipeline : IDisposable
     /// <param name="encoders">The encoders that failed this session: left out, or (B-frames) asked less of.</param>
     /// <param name="screenWgc">The screen capture was black with Automatic this run: Windows Graphics Capture from the start
     /// (<see cref="ScreenCheck"/>).</param>
+    /// <param name="dxgiCopied">The screens DXGI copied this session (Windows 10), kept by the engine across rebuilds.</param>
     public CapturePipeline(AppSettings settings, Func<IReadOnlyList<string>, IReadOnlyList<string>>? encoderFilter = null,
-        Voice.VoiceTrigger? voice = null, EncoderFallback? encoders = null, bool screenWgc = false)
+        Voice.VoiceTrigger? voice = null, EncoderFallback? encoders = null, bool screenWgc = false, ISet<string>? dxgiCopied = null)
     {
         _s = settings;
         _screenWgc = screenWgc;
+        _dxgiCopied = dxgiCopied;
         _encoderFilter = encoderFilter;
         _voice = voice;
         _encoders = encoders;
@@ -95,6 +110,10 @@ public sealed class CapturePipeline : IDisposable
 
     readonly EncoderFallback? _encoders;
     bool _screenWgc;
+    /// <summary>DXGI copies the chosen screen (asked at each build, on Windows 10 only).</summary>
+    bool _dxgiCopies;
+    /// <summary>The screens DXGI copied this session (the engine's, kept across rebuilds).</summary>
+    readonly ISet<string>? _dxgiCopied;
     /// <summary>The screen captures in the scene (their method can change while it runs).</summary>
     readonly List<IntPtr> _monitorSources = [];
 
@@ -104,14 +123,12 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>The hardware (the engine reads it once; tests and self-tests leave it to the pipeline).</summary>
     public HardwareProfile? Hardware { get; init; }
 
-    /// <summary>How far Automatic stepped down for skipped frames (0: not at all).</summary>
-    public int AutoStep { get; init; }
-
     /// <summary>How much lighter to record because recording fell behind a game (<see cref="LagRelief"/>; 0: as chosen).</summary>
     public int Relief { get; init; }
 
     /// <summary>
-    /// The REALTIME GPU class from the start, as Sunshine runs; false where NVIDIA's encoder froze at
+    /// The REALTIME GPU class from the start where the card's hardware scheduling is off, as OBS and Sunshine run (HIGH
+    /// with it on: <see cref="GpuPriority.WantedClass"/>); false where NVIDIA's encoder froze at
     /// it (<see cref="App.HardwareState.RealtimeFroze"/>): libobs's own class.
     /// </summary>
     public bool Realtime { get; init; } = true;
@@ -150,18 +167,22 @@ public sealed class CapturePipeline : IDisposable
 
     public string ClipsFolder { get; private set; } = "";
     public bool FolderFellBack { get; private set; }
+    /// <summary>The chosen folder refused Kairos in a place security apps guard (Controlled folder access, an antivirus).</summary>
+    public bool FolderBlocked { get; private set; }
+    /// <summary>No folder takes clips: the chosen one is kept, and said as such.</summary>
+    public bool FolderUnusable { get; private set; }
     public EncoderPlan? Plan { get; private set; }
     public EncoderChoice? Choice { get; private set; }
     public int Fps { get; private set; }
     public (int W, int H) Output { get; private set; }
-    /// <summary>The canvas: the captured monitor's own size, which screenshots keep.</summary>
+    /// <summary>The canvas: the captured monitor's own size (the 9:16 picture's with the camera on top).</summary>
     public (int W, int H) Base { get; private set; }
     /// <summary>Why the replay buffer could not start, until it starts.</summary>
     public string? BufferError { get; private set; }
     /// <summary>Why the last recording could not start, until one starts.</summary>
     public string? RecordError { get; private set; }
     public string? LastError => RecordError ?? BufferError;
-    /// <summary>The mode the scene was built in: One app wants <see cref="WatchWindow"/> each second, Screen <see cref="WatchScreenGame"/>, Games <see cref="WatchGame"/> (and <see cref="SetGuard"/> every 2 s).</summary>
+    /// <summary>The mode the scene was built in: One app wants <see cref="WatchWindow"/> each second, Games and screen <see cref="WatchGame"/>.</summary>
     public CaptureMode BuiltMode => _mode;
     /// <summary>Why the full screen is recorded instead of the chosen capture (a text key), or null.</summary>
     public string? CaptureNotice { get; private set; }
@@ -180,6 +201,24 @@ public sealed class CapturePipeline : IDisposable
     {
         var monitor = VideoMath.PickMonitor(ObsHost.Monitors(), _s.Capture.MonitorId);
         int baseW = monitor?.Width ?? 1920, baseH = monitor?.Height ?? 1080;
+        if (WindowsCaptureFrame.Shown)
+        {
+            // A probe at the lock screen (a rebuild after sleep) fails: a screen DXGI copied this session keeps it, and
+            // libobs's DXGI copy retries by itself once the desktop is back.
+            string id = monitor?.Id ?? "";
+            var probe = ObsHost.ProbeDxgi(Displays.Monitor(Displays.For(monitor?.Id)?.Device));
+            if (probe == DxgiProbe.Copies)
+                _dxgiCopied?.Add(id);
+            // Refused on a screen libobs's card has (the lock screen): kept if it copied before. Out of its reach (the
+            // screen moved, not found): Automatic, whose own test then takes Windows Graphics Capture.
+            _dxgiCopies = probe == DxgiProbe.Copies || probe == DxgiProbe.Refused && _dxgiCopied?.Contains(id) == true;
+            ObsLog.Info($"screen capture: Windows 10: {probe switch
+            {
+                DxgiProbe.Copies => "DXGI copies the screen (no yellow frame)",
+                _ when _dxgiCopies => "DXGI refused now but copied the screen earlier: kept",
+                _ => $"DXGI cannot copy the screen ({probe}): Automatic",
+            }}");
+        }
         Base = (baseW, baseH);
         var ids = ObsHost.EncoderIds();
         var hw = Hardware ?? HardwareProfile.Read(monitor?.Id);
@@ -189,7 +228,7 @@ public sealed class CapturePipeline : IDisposable
             usable = [EncoderCatalog.X264]; // the CPU: no time on the busy graphics card (Automatic's own CPU choice)
         if (_s.Video.Auto)
         {
-            var smart = SmartSetup.Choose(hw, usable, AutoStep);
+            var smart = SmartSetup.Choose(hw, usable);
             Choice = smart.Encoder;
             _video = AutoVideo(smart, _s.Video);
         }
@@ -199,10 +238,15 @@ public sealed class CapturePipeline : IDisposable
             _video = _s.Video;
         }
         NextRelief = LagRelief.Next(_video, Relief, LagRelief.Max(hw.CpuThreads, Choice.Vendor == EncoderVendor.Software && !LagRelief.OnCpu(Relief)),
-            Choice.Vendor == EncoderVendor.Nvidia);
+            Choice.Vendor != EncoderVendor.Software, baseH);
         if (GpuPriority.SetClass(Realtime) is { } priority)
             ObsLog.Info($"gpu priority: {priority}");
-        _video = LagRelief.Video(_video, Relief);
+        _video = LagRelief.Video(_video, Relief, baseH);
+        // Windows HDR on the captured screen: the clip records HDR10 on the card's 10-bit HEVC or AV1, else SDR as before.
+        _captureDevice = hw.CaptureDevice;
+        var tenBit = _encoders?.NoHdr == true ? null : HdrVideo.TenBit(Choice, usable, HdrScreenForTest ?? Displays.Hdr(_captureDevice));
+        Hdr = tenBit != null;
+        Choice = tenBit ?? Choice;
         if (_encoders?.NoBFrames(Choice.Id) == true)
             Choice = Choice with { NoBFrames = true }; // a start with B-frames failed on this encoder
         Output = VideoMath.OutputSize(baseW, baseH, _video.Resolution);
@@ -210,6 +254,10 @@ public sealed class CapturePipeline : IDisposable
         if (Choice.Vendor == EncoderVendor.Software && !_s.Video.Auto)
             (Output, Fps) = EncoderCatalog.LimitForSoftware(Output, Fps);
         _gameBand = null;
+        // The canvas is the output's size: each capture is scaled once onto it (Area when smaller, SmoothScaling), not
+        // drawn at the screen's size and scaled again; a game at the output size is drawn 1:1.
+        (baseW, baseH) = Output;
+        Base = Output;
         if (_s.Camera is { Enabled: true, Layout: CameraLayout.Vertical })
         {
             // 9:16: the picture is made at its own size (no scaling); the camera on top, the game below it.
@@ -218,13 +266,22 @@ public sealed class CapturePipeline : IDisposable
             Base = Output;
             _gameBand = CameraMath.Bands(baseW, baseH).Game;
         }
-        Auto = _s.Video.Auto ? new AutoPick(Choice.Id, Choice.Vendor == EncoderVendor.Software ? hw.Cpu : hw.CaptureGpu ?? "", Output.H, Fps, _video.Quality) : null;
-        _captureDevice = hw.CaptureDevice;
-        if (!ObsHost.ResetVideo(new VideoConfig(baseW, baseH, Output.W, Output.H, Fps)))
+        if (EncoderCatalog.SplitsFrames(Choice, Output.H, Fps, hw.EncodeGpu))
+            Choice = Choice with { SplitEncode = true };
+        Auto = _s.Video.Auto ? new AutoPick(Choice.Id, Choice.Vendor == EncoderVendor.Software ? hw.Cpu : hw.EncodeGpu ?? "", Output.H, Fps, _video.Quality) : null;
+        if (!ObsHost.ResetVideo(new VideoConfig(baseW, baseH, Output.W, Output.H, Fps), Hdr))
             throw new InvalidOperationException("Could not set up video");
+        Obs.obs_enter_graphics();
+        try
+        {
+            SetSdrWhite(_captureDevice, Obs.gs_is_monitor_hdr(Displays.Monitor(_captureDevice)));
+        }
+        finally
+        {
+            Obs.obs_leave_graphics();
+        }
 
-        ClipsFolder = ClipOrganizer.ResolveFolder(_s.Output.Folder, f => ClipOrganizer.Usable(f, App.InstallPaths.Root), out bool fellBack);
-        FolderFellBack = fellBack;
+        ResolveClipsFolder();
 
         _mode = SceneRules.BuildMode(_s.Capture);
         if (_mode == CaptureMode.Window)
@@ -249,9 +306,9 @@ public sealed class CapturePipeline : IDisposable
         {
             try
             {
-                _camera.BuildFile((w, h, fps) => CreateVideoEncoder(CameraPlan(w, h, fps), "Kairos camera video"),
+                _camera.BuildFile((w, h, fps) => CreateVideoEncoder(CameraPlan(w, h, fps), "Kairos camera video", main: false),
                     NewReplayHere("Kairos camera replay", "Kairos camera %CCYY-%MM-%DD %hh-%mm-%ss", _s.Replay.Seconds,
-                        _diskFolder == null ? null : new DiskRing(Path.Combine(_diskFolder, DiskReplayPlace.CameraFile), _cameraRingBytes, _keepSeconds)),
+                        _diskFolder == null ? null : new DiskRing(Path.Combine(_diskFolder, DiskReplayPlace.CameraFile), _cameraRingBytes, _keepSeconds), camera: true),
                     _audioEncoders[0], Fps);
             }
             catch (InvalidOperationException e)
@@ -276,9 +333,9 @@ public sealed class CapturePipeline : IDisposable
         }
 
         ObsLog.Info($"pipeline built: mode={_s.Capture.Mode} {baseW}x{baseH} -> {Output.W}x{Output.H}@{Fps} " +
-                    $"{Choice.Id} cq={Plan!.Cq} max={Plan.MaxBitrateKbps}kbps folder={ClipsFolder}" +
+                    $"{Choice.Id}{(Hdr ? " HDR10" : "")} cq={Plan!.Cq} max={Plan.MaxBitrateKbps}kbps folder={App.LogLines.ClipsFolder(ClipsFolder, FolderFellBack, FolderBlocked)}" +
                     (Relief > 0 ? $" lighter (relief {Relief}): it fell behind a game" : "") +
-                    (ReplayOnDisk ? $" replay on the disk: {_diskFolder} ({(_mainRingBytes + _cameraRingBytes) >> 20} MB)" : ""));
+                    (ReplayOnDisk ? $" replay on the disk: {App.LogLines.Drive(_diskFolder!)} ({(_mainRingBytes + _cameraRingBytes) >> 20} MB)" : ""));
     }
 
     void BuildScene(string monitorId, int baseW, int baseH)
@@ -287,11 +344,11 @@ public sealed class CapturePipeline : IDisposable
         switch (_mode)
         {
             case CaptureMode.Window:
-                // The game layer's source first, as in Screen: libobs ticks it before the window's when its game goes.
+                // The game layer's source first, as in Games and screen: libobs ticks it before the window's when its game goes.
                 var gameOver = CreateGameLayerSource();
                 using (var d = new ObsData()
                            .Set("window", _target).Set("priority", 2L).Set("method", 2L)
-                           .Set("cursor", _s.Capture.CaptureCursor).Set("client_area", true))
+                           .Set("cursor", _s.Capture.CaptureCursor).Set("client_area", true).Set("force_sdr", !Hdr))
                     _windowItem = AddToScene(_window = CreateSource("window_capture", "Window", d), baseW, baseH);
                 AddGameLayer(baseW, baseH, gameOver); // the chosen window from its game, when it is fullscreen or gives no picture
                 WatchUnhook(gameOver);
@@ -307,31 +364,25 @@ public sealed class CapturePipeline : IDisposable
                 }
                 break;
 
-            case CaptureMode.Game:
-                _guardOn = _s.Capture.ScreenForRiotGames && AntiCheatGuard.AnyProtectedRunning();
-                // The game capture is made before the screen under it, as Screen's game layer (the screen starts copying
-                // in the frame its game goes).
-                GameCaptureModeNow = GameCaptureMode(_guardOn);
-                using (var d = new ObsData()
-                           .Set("capture_mode", GameCaptureModeNow).Set("window", "").Set("capture_cursor", _s.Capture.CaptureCursor)
-                           .Set("anti_cheat_hook", true).Set("capture_overlays", false)
-                           .Set("capture_audio", GameSoundOnly))
-                    _game = CreateSource("game_capture", "Game", d);
-                _screenLayer = AddToScene(CreateMonitorSource(monitorId), baseW, baseH);
-                AddToScene(_game, baseW, baseH);
-                if (GameSoundOnly)
-                    AddSystemSound(_game);
-                WatchUnhook(_game);
-                ShowGuard();
-                break;
-
             default:
-                // The game layer's source is made first: libobs ticks sources in the order they were made, so when its
-                // game goes (the "unhooked" signal comes in its tick) the screen's tick that same frame starts copying.
-                var layer = CreateGameLayerSource();
-                _screenLayer = AddToScene(CreateMonitorSource(monitorId), baseW, baseH);
-                AddGameLayer(baseW, baseH, layer);
-                WatchUnhook(layer);
+                // Games and screen. The game capture is made first: libobs ticks sources in the order they were made, so
+                // when its game goes (the "unhooked" signal comes in its tick) the screen's tick that same frame starts
+                // copying. It takes the game in front, on any screen, and keeps it while it runs (WatchGame).
+                _game = CreateGameCapture("Game");
+                _screenLayer = AddToScene(_screenSource = CreateMonitorSource(monitorId), baseW, baseH);
+                _otherItem = AddToScene(_otherSource = CreateMonitorSource(monitorId), baseW, baseH); // its screen set when needed
+                Obs.obs_sceneitem_set_visible(_otherItem, false);
+                _gameItem = AddToScene(_game, baseW, baseH);
+                if (GameSoundOnly)
+                {
+                    // The game's whole process tree from Kairos's own capture (in 7.1, folded as ITU does), not the game
+                    // capture's: that one takes only the game window's process, in stereo as Windows folds it.
+                    _gameSound = ProcessSource(0, "Game audio");
+                    AddSystemSound(_gameSound);
+                    Obs.obs_set_output_source(ChannelDesktop, _gameSound);
+                }
+                WatchUnhook(_game);
+                WatchGame();
                 break;
         }
         if (_s.Camera.Enabled)
@@ -341,7 +392,7 @@ public sealed class CapturePipeline : IDisposable
                 _camera = new CameraLayer(_scene, _s.Camera, baseW, baseH, CameraClip);
                 _camera.FileSaved += path =>
                 {
-                    CameraSaved?.Invoke(path);
+                    CameraSaved?.Invoke(path, _cameraSaves.TryDequeue(out long save) ? save : 0);
                     if (FreshAfterSave)
                         Task.Run(() =>
                         {
@@ -355,19 +406,48 @@ public sealed class CapturePipeline : IDisposable
                 ObsLog.Warn($"camera: {e.Message}"); // recording goes on without it
             }
         }
-        Obs.obs_set_output_source(ChannelVideo, Obs.obs_scene_get_source(_scene));
+        try
+        {
+            lock (_cardGate)
+                _card = new CardLayer(_scene, baseW, baseH); // last: over the picture and the camera
+        }
+        catch (InvalidOperationException e)
+        {
+            ObsLog.Warn($"card: {e.Message}"); // the trophy shows on screen only
+        }
+        // Not on the canvas yet: the scene is attached when something records (UpdateAttached).
+    }
+
+    /// <summary>A card on screen copied into the video (<see cref="CardLayer.Show"/>): on the engine's thread, each frame it shows.</summary>
+    public void ShowCard(System.Drawing.Bitmap picture, System.Drawing.Rectangle onScreen, byte alpha, System.Drawing.Rectangle monitor)
+    {
+        lock (_cardGate)
+            _card?.Show(picture, onScreen, alpha, monitor);
+    }
+
+    /// <summary>The card gone from the video.</summary>
+    public void HideCard()
+    {
+        lock (_cardGate)
+            _card?.Hide();
     }
 
     /// <summary>Self-tests on a PC without a camera: a clip that plays as the camera.</summary>
     public string? CameraClip { get; init; }
 
-    /// <summary>The camera's own clip was written (its raw path; the engine puts it beside the main clip).</summary>
-    public event Action<string>? CameraSaved;
+    /// <summary>
+    /// The camera's own clip was written: its raw path and the <see cref="SaveNumber"/> it goes with (the engine puts it
+    /// beside that save's clip; two saves close together never swap them).
+    /// </summary>
+    public event Action<string, long>? CameraSaved;
+
+    /// <summary>The saves whose camera clip is coming, oldest first: the camera writes them in the order they were asked.</summary>
+    readonly System.Collections.Concurrent.ConcurrentQueue<long> _cameraSaves = new();
 
     /// <summary>The camera's own clip is made with each save.</summary>
     public bool HasCameraFile => _camera?.HasFile == true;
 
-    /// <summary>The camera gives a picture (self-test).</summary>
+    /// <summary>The camera gives a picture (the Status page's mark with <see cref="CameraOn"/>, self-tests).</summary>
     public bool CameraHasPicture => _camera?.HasPicture == true;
 
     /// <summary>The camera is open now (the Status page's mark): while the buffer or a recording runs.</summary>
@@ -375,6 +455,108 @@ public sealed class CapturePipeline : IDisposable
 
     /// <summary>The camera's place, size and shape changed in the settings: set on the running scene (no rebuild).</summary>
     public void ApplyCamera(CameraSettings camera) => _camera?.Place(camera);
+
+    /// <summary>The clips folder: the chosen one, else one that takes clips (<see cref="ClipOrganizer.ResolveFolder"/>), and why.</summary>
+    void ResolveClipsFolder()
+    {
+        var choice = ClipOrganizer.ResolveFolder(_s.Output.Folder, f => (ClipOrganizer.Usable(f, App.InstallPaths.Root, out bool denied), denied));
+        (ClipsFolder, FolderFellBack, FolderUnusable, FolderBlocked) = choice;
+        ObsLog.ClipsFolder = ClipsFolder; // clips' paths in the log name no one
+        if (choice.Blocked)
+            ObsLog.Warn("clips folder: the chosen folder refuses Kairos (a protected folder: Controlled folder access or an antivirus): " +
+                        (choice.NoneUsable ? "no other folder takes clips either" : "saving to the fallback"));
+    }
+
+    /// <summary>
+    /// The clips folder set again without a rebuild (the replay keeps what it holds): it changed in the settings, or a clip
+    /// could not be written in it (looked at again: a security app may guard it now). The replays write their next clips
+    /// there; recordings and screenshots take it as they start. Whether clips go to another folder now.
+    /// </summary>
+    public bool ApplyFolder(string folder)
+    {
+        string was = ClipsFolder;
+        _s.Output.Folder = folder;
+        ResolveClipsFolder();
+        if (ClipsFolder == was)
+            return false;
+        ObsLog.Info("clips folder: changed without a rebuild");
+        _folderUntold = true;
+        if (!_saving)
+            TellFolder(); // else just before the next save: libobs reads the folder while it writes a clip
+        return true;
+    }
+
+    /// <summary>The replays have not been told <see cref="ClipsFolder"/> yet (a clip was being written).</summary>
+    bool _folderUntold;
+
+    /// <summary>The replays (the quick clip's and the camera's too) write their next clips into <see cref="ClipsFolder"/>.</summary>
+    void TellFolder()
+    {
+        _folderUntold = false;
+        foreach (IntPtr output in new[] { _replay, _quick, _camera?.Replay ?? IntPtr.Zero })
+        {
+            if (output == IntPtr.Zero)
+                continue;
+            using var d = new ObsData().Set("directory", ClipsFolder);
+            Obs.obs_output_update(output, d.Handle); // libobs's replay in RAM reads it when it writes a clip
+            DiskReplayOutput.SetDirectory(output, ClipsFolder); // the disk's own: a clip with no path placed (the camera's)
+        }
+    }
+
+    /// <summary>
+    /// The mouse cursor on or off, set on the running captures (no rebuild: a game capture that lets its game go while
+    /// the game is left may not hook it again). libobs's game capture keeps its hook for a cursor change.
+    /// </summary>
+    public void ApplyCursor(bool on)
+    {
+        if (_s.Capture.CaptureCursor == on)
+            return;
+        _s.Capture.CaptureCursor = on;
+        foreach (var (source, key) in new[] { (_game, "capture_cursor"), (_gameLayerSource, "capture_cursor"), (_window, "cursor") }
+                     .Concat(_monitorSources.Select(m => (m, "capture_cursor"))))
+        {
+            if (source == IntPtr.Zero)
+                continue;
+            using var d = new ObsData().Set(key, on);
+            Obs.obs_source_update(source, d.Handle);
+        }
+    }
+
+    const string LookFilter = "Kairos game look";
+    double _look;
+
+    /// <summary>
+    /// Game colours' "same colours in clips": libobs's colour filter with this saturation on the captures (the game's, the
+    /// window's, the screens'; never the camera), while a game's colours are up; 0 takes it off. The screen's own colour
+    /// setting is applied after the picture Kairos copies, so clips would otherwise keep the plain colours.
+    /// </summary>
+    public void ApplyGameLook(double saturation)
+    {
+        if (saturation == _look || saturation > 0 && !ObsHost.LoadFilters())
+            return;
+        _look = saturation;
+        foreach (IntPtr source in new[] { _game, _gameLayerSource, _window }.Concat(_monitorSources))
+        {
+            if (source == IntPtr.Zero)
+                continue;
+            IntPtr filter = Obs.obs_source_get_filter_by_name(source, LookFilter);
+            if (saturation <= 0)
+            {
+                if (filter != IntPtr.Zero)
+                    Obs.obs_source_filter_remove(source, filter);
+            }
+            else
+            {
+                using var d = new ObsData().Set("saturation", saturation);
+                if (filter == IntPtr.Zero)
+                    AddFilter(source, "color_filter_v2", LookFilter, d);
+                else
+                    Obs.obs_source_update(filter, d.Handle);
+            }
+            if (filter != IntPtr.Zero)
+                Obs.obs_source_release(filter);
+        }
+    }
 
     /// <summary>
     /// A game capture with no target yet, over the capture and stretched to the canvas as the screen shows the game; it
@@ -389,97 +571,147 @@ public sealed class CapturePipeline : IDisposable
         Obs.obs_sceneitem_set_visible(_gameLayer, false);
     }
 
-    IntPtr CreateGameLayerSource()
-    {
-        using var d = new ObsData().Set("capture_mode", "window").Set("window", "").Set("priority", 2L)
-            .Set("capture_cursor", _s.Capture.CaptureCursor).Set("anti_cheat_hook", true).Set("capture_overlays", false);
-        return CreateSource("game_capture", "Game over capture", d);
-    }
+    IntPtr CreateGameLayerSource() => CreateGameCapture("Game over capture");
 
-    /// <summary>Riot's games are left to the screen when the user asked so.</summary>
-    bool LeftToScreen(string exe) =>
-        _s.Capture.ScreenForRiotGames && AntiCheatGuard.Games.Contains(exe, StringComparer.OrdinalIgnoreCase);
+    /// <summary>The tries at hooking each game (<see cref="HookAttempts"/>).</summary>
+    readonly HookAttempts _hookTries = new();
+
+    /// <summary>The engine's tries, kept across rebuilds: a rebuild never gives a game three new helpers.</summary>
+    public HookAttempts HookTries { get => _hookTries; init => _hookTries = value; }
+
+    /// <summary>The window the game capture has now: none between two tries.</summary>
+    string _hookHeld = "";
+
+    /// <summary>A hook frees and makes its capture again within 2 s as a rule (311 of 316 in users' logs).</summary>
+    static readonly TimeSpan HookSilentLimit = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// Screen and One app, once a second: the game layer takes the game that fills the captured screen (Screen) or the
-    /// chosen app's window when it is fullscreen or its capture has no picture (One app), and shows its picture.
+    /// Once a second: the game capture has <paramref name="wanted"/> ("" for none) only when it may start a helper for
+    /// it or needs none (<see cref="HookAttempts"/>), <paramref name="maxTries"/> helpers at most (<see cref="GameDetect.HookTries"/>).
     /// </summary>
-    void UpdateGameLayer(string? front)
+    void SteerHook(IntPtr source, string wanted, uint pid, bool mayTry, DateTime now, int maxTries = HookAttempts.MaxTries)
+    {
+        string held = wanted;
+        // The hook freed its capture and made no new one: libobs keeps showing the last picture as if it were the game's (a
+        // user's Overwatch, 374 s). Let go, so the screen comes back; the next look takes the hook again, without a helper.
+        if (wanted.Length > 0 && Obs.obs_source_get_width(source) > 0 && ObsLog.HookSilentSince is { } silent && now - silent >= HookSilentLimit)
+        {
+            ObsLog.HookSilentSince = null;
+            ObsLog.Info("capture: the hook freed its picture and made no new one: let go");
+            held = "";
+        }
+        else if (wanted.Length > 0 && Obs.obs_source_get_width(source) == 0)
+        {
+            bool hookIn = GameHook.In(pid);
+            mayTry &= hookIn || now >= FirstTry(pid, now);
+            bool helper = mayTry && !hookIn && !_hookTries.GaveUpOn(pid) && GameHook.HelperRunning();
+            var step = _hookTries.Update(pid, hookIn, helper, mayTry, now, maxTries);
+            if (step.EndHelper && GameHook.EndHelpers() is var ended and > 0)
+                ObsLog.Info($"capture: {ended} inject helper(s) did not end by themselves: ended them");
+            if (!step.Target)
+                held = "";
+        }
+        if (held == _hookHeld)
+            return;
+        _hookHeld = held;
+        using var d = new ObsData().Set("window", held);
+        Obs.obs_source_update(source, d.Handle);
+    }
+
+    /// <summary>When each game process may get its first helper (<see cref="HookNeighbours"/>), worked out once.</summary>
+    readonly Dictionary<uint, DateTime> _firstTry = [];
+
+    DateTime FirstTry(uint pid, DateTime now)
+    {
+        if (pid == 0)
+            return DateTime.MinValue;
+        if (_firstTry.TryGetValue(pid, out var at))
+            return at;
+        string? wrapper = App.ForegroundApp.ImagePath((int)pid) is { } path ? HookNeighbours.Wrapper(path) : null;
+        var wait = HookNeighbours.FirstTryAfter(HookNeighbours.OtherHooksRunning(), wrapper != null);
+        at = wait > TimeSpan.Zero && App.ProcessList.StartedAt(pid) is { } created ? DateTime.FromFileTimeUtc(created) + wait : DateTime.MinValue;
+        if (at > now)
+            ObsLog.Info($"capture: first hook {wait.TotalSeconds:F0} s after the game started: " +
+                        (wrapper != null ? $"{wrapper} beside it (a ReShade-style wrapper)" : "RTSS or Discord hooks it too"));
+        _firstTry[pid] = at;
+        return at;
+    }
+
+    /// <summary>A game capture of a window named later (none yet: nothing is hooked); the game's sound is <see cref="KeepGameSound"/>'s.</summary>
+    IntPtr CreateGameCapture(string name)
+    {
+        using var d = new ObsData().Set("capture_mode", "window").Set("window", "").Set("priority", 2L)
+            // Overlays too (the owner, 2026-11-28): Steam's achievement pop-up is part of the moment; so are Discord's and RTSS's
+            .Set("capture_cursor", _s.Capture.CaptureCursor).Set("anti_cheat_hook", true).Set("capture_overlays", true);
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        IntPtr source = CreateSource("game_capture", name, d);
+        if (!_gameSourceMade)
+        {
+            // The first in a run waits for OBS's hook helpers to read the graphics offsets (2.4 s in a user's cold start).
+            _gameSourceMade = true;
+            double waited = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (waited > 200)
+                ObsLog.Info($"capture: the first game source waited {waited:F0} ms for OBS's hook helpers");
+        }
+        return source;
+    }
+
+    /// <summary>A game capture was made in this run (the first one's wait is logged).</summary>
+    static bool _gameSourceMade;
+
+    /// <summary>
+    /// One app, once a second: the game layer takes the chosen app's window when it is a sure game, fullscreen or its
+    /// capture has no picture (<see cref="AppTargets.HookWindow"/>), and shows its picture.
+    /// </summary>
+    /// <param name="pid">The process of <paramref name="front"/>, 0 when it is not known (a chosen app that is not in front).</param>
+    /// <param name="tries">The helpers its game gets (<see cref="GameDetect.HookTries"/>).</param>
+    /// <param name="mayTry">A helper may start now: the app is in front (a hook already in is taken whenever).</param>
+    void UpdateGameLayer(string? front, uint pid, int tries = HookAttempts.MaxTries, bool mayTry = true)
     {
         if (_gameLayerSource == IntPtr.Zero)
             return;
         HoldGameLayer(front != null);
-        var (retarget, show) = _overlay.Update(front, Obs.obs_source_get_width(_gameLayerSource) > 0, DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        var (retarget, show) = _overlay.Update(front, Obs.obs_source_get_width(_gameLayerSource) > 0, now);
         if (retarget != null)
         {
-            using (var d = new ObsData().Set("window", retarget))
-                Obs.obs_source_update(_gameLayerSource, d.Handle);
-            if (retarget != _layerLogged)
+            if (retarget != _layerWanted)
                 ObsLog.Info($"capture: game layer on {App.WindowTarget.ExeName(retarget)}"); // a re-hook every 8 s is not logged
-            _layerLogged = retarget;
+            _layerWanted = retarget;
+            _layerPid = pid != 0 ? pid : App.ProcessList.IdOf(App.WindowTarget.ExeName(retarget));
         }
-        bool shown = Obs.obs_sceneitem_visible(_gameLayer);
-        if (_mode != CaptureMode.Screen)
-        {
-            if (show != shown)
-                Obs.obs_sceneitem_set_visible(_gameLayer, show);
-            return;
-        }
-        if (show)
-            lock (_underGate)
-            {
-                _layerGeneration++; // a layer still leaving stays
-                if (!shown)
-                    Obs.obs_sceneitem_set_visible(_gameLayer, true);
-            }
-        PlaceScreen(gamePicture: show);
-        if (!show && shown)
-            _ = HideLayerWhenScreenShows(_layerGeneration);
-    }
-
-    /// <summary>Screen: bumped each time the game layer shows, which a layer waiting to leave checks.</summary>
-    int _layerGeneration;
-
-    /// <summary>
-    /// Screen: the game layer leaves once the screen under it gives a picture again (a frame or two after it is copied
-    /// again; half a second at most), so an alt-tab out of a game never records a black frame between the two. It looks
-    /// on the engine's thread, where the once-a-second look started it.
-    /// </summary>
-    async Task HideLayerWhenScreenShows(int generation)
-    {
-        long until = Environment.TickCount64 + 500;
-        while (true)
-        {
-            lock (_underGate)
-            {
-                if (_screenLayer == IntPtr.Zero || generation != _layerGeneration)
-                    return; // torn down, or the game shows again
-                if (Environment.TickCount64 >= until || _monitorSources.Any(source => Obs.obs_source_get_width(source) > 0))
-                {
-                    Obs.obs_sceneitem_set_visible(_gameLayer, false);
-                    return;
-                }
-            }
-            await Task.Delay(10);
-        }
+        else if (pid != 0 && front == _layerWanted)
+            _layerPid = pid; // the same game started again
+        if (front != null)
+            _layerTries = tries;
+        if (front != null || _hookHeld.Length > 0) // no game in front and none held: nothing to look at
+            SteerHook(_gameLayerSource, _layerWanted, _layerPid, front != null && mayTry, now, _layerTries);
+        if (show != Obs.obs_sceneitem_visible(_gameLayer))
+            Obs.obs_sceneitem_set_visible(_gameLayer, show);
     }
 
     /// <summary>
     /// The screen under the game capture (<see cref="SceneRules.ScreenUnderGame"/>): hidden, libobs stops copying it (its
     /// Desktop Duplication is let go, not only left out of the picture); shown again, it starts copying on its next tick.
+    /// It goes too while another screen records a game (<see cref="OtherScreenRecords"/>).
     /// </summary>
-    /// <param name="onGraphicsThread">Called by libobs's signal: the log line is written off that thread (a frame waits on it).</param>
-    void PlaceScreen(bool gamePicture, bool onGraphicsThread = false)
+    void PlaceScreen(bool gamePicture)
     {
-        bool show = KeepCaptureUnder || SceneRules.ScreenUnderGame(_mode, gamePicture, _s.Capture.GameFallbackToScreen || _guardOn || _unhookableInFront);
+        bool show, other;
         lock (_underGate)
         {
-            if (_screenLayer == IntPtr.Zero || Obs.obs_sceneitem_visible(_screenLayer) == show)
+            if (_screenLayer == IntPtr.Zero)
+                return;
+            other = OtherScreenRecords;
+            show = KeepCaptureUnder || (SceneRules.ScreenUnderGame(gamePicture) && !other);
+            if (Obs.obs_sceneitem_visible(_screenLayer) == show)
                 return;
             Obs.obs_sceneitem_set_visible(_screenLayer, show);
         }
-        Log(show ? "capture: the screen is copied (no picture from a game)" : "capture: the game gives its picture: the screen is not copied",
-            onGraphicsThread);
+        // From libobs's signal too: the log only queues the line (a frame never waits on the disk).
+        ObsLog.Info(show ? "capture: the screen is copied (no picture from a game)"
+                : other ? "capture: another screen records the game: the chosen screen is not copied"
+                : "capture: the game gives its picture: the screen is not copied");
     }
 
     /// <summary>
@@ -488,7 +720,7 @@ public sealed class CapturePipeline : IDisposable
     /// It comes back when the game is left or its hook stops; the layer stays over it until the window gives a picture
     /// again (the layer is targeted while the window gives none), so leaving the game shows no black frame.
     /// </summary>
-    void PlaceWindow(bool gamePicture, bool onGraphicsThread = false)
+    void PlaceWindow(bool gamePicture)
     {
         bool show = KeepCaptureUnder || !gamePicture;
         lock (_underGate)
@@ -497,17 +729,7 @@ public sealed class CapturePipeline : IDisposable
                 return;
             Obs.obs_sceneitem_set_visible(_windowItem, show);
         }
-        Log(show ? "capture: the window is copied (its game is left or gave no picture)" : "capture: the game gives its picture: the window is not copied",
-            onGraphicsThread);
-    }
-
-    /// <summary>A line about the captures under a game; from libobs's signal, written off its graphics thread (a frame waits on it).</summary>
-    static void Log(string line, bool onGraphicsThread)
-    {
-        if (onGraphicsThread)
-            ThreadPool.QueueUserWorkItem(_ => ObsLog.Info(line));
-        else
-            ObsLog.Info(line);
+        ObsLog.Info(show ? "capture: the window is copied (its game is left or gave no picture)" : "capture: the game gives its picture: the window is not copied");
     }
 
     /// <summary>
@@ -521,32 +743,215 @@ public sealed class CapturePipeline : IDisposable
         _hookSource = source;
         _onUnhooked = (_, _) =>
         {
+            _unhooked = true; // libobs's thread: the next look drops the SDR looks (LeftForHdr)
             if (_mode == CaptureMode.Window)
-                PlaceWindow(gamePicture: false, onGraphicsThread: true);
+                PlaceWindow(gamePicture: false);
             else
-                PlaceScreen(gamePicture: false, onGraphicsThread: true);
+                PlaceScreen(gamePicture: false);
         };
         Obs.signal_handler_connect(Obs.obs_source_get_signal_handler(source), "unhooked", _onUnhooked, IntPtr.Zero);
     }
 
     /// <summary>
-    /// Games, once a second: the screen goes off under a hooked game (<see cref="PlaceScreen"/>); a game in front that
-    /// gives no picture is asked whether Kairos can open it (<see cref="CannotEnterGame"/>), and one it cannot open, on
-    /// the captured screen, is recorded from the screen while it is in front, as the user's choice may not show it
-    /// (games only: no hook and no screen was black).
+    /// Games and screen, once a second: the game capture takes the game in front as its window, on any screen, and only a
+    /// game Kairos can open (<see cref="GameDetect"/>); never libobs's "any fullscreen", which hooked a full-screen
+    /// browser and then never tried the game. It stays on the game when the game is left (its hook lets go and comes back
+    /// by itself, as OBS's does) and lets go once the game closes. The screen goes off under a hooked game and is copied
+    /// whenever no game gives a picture (<see cref="PlaceScreen"/>), a game Kairos cannot open
+    /// (<see cref="CannotEnterGame"/>) included.
     /// </summary>
-    public void WatchGame(App.FullscreenApp? front = null)
+    /// <param name="frontExe">The app in front's exe (without ".exe"), full screen or not.</param>
+    /// <param name="windowedGame">The process of a sure game in front in a window; 0 for none.</param>
+    public void WatchGame(App.FullscreenApp? front = null, string? frontExe = null, uint windowedGame = 0)
     {
-        if (_mode != CaptureMode.Game)
+        if (_mode != CaptureMode.Screen)
             return;
-        bool hooked = !_guardOn && GameHooked;
-        _unhookableInFront = !hooked && !_guardOn && front != null && GameOverlay.MayHook(front.Exe) && !Hookable(front) && OnCapturedScreen(front);
-        SetGameCaptureMode(idle: _guardOn || _unhookableInFront); // libobs would try to open it every 2 s for ever
-        PlaceScreen(gamePicture: hooked);
+        if (!_attached)
+            return; // nothing records: no game targeted, no hook tried
+        var now = DateTime.UtcNow;
+        bool hooked = GameHooked;
+        var kind = front == null ? AppKind.NotGame : GameDetect.Kind(front.Exe, front.Path, front.Class);
+        bool game = GameDetect.MayHook(kind);
+        bool hookable = game && Hookable(front!);
+        // A game Kairos cannot open fills the captured screen: the screen records it. A kept game still giving its picture
+        // behind it (borderless) is let go after an overlay's wait, or every clip would hold the game behind.
+        bool unhookableFront = game && !hookable && OnCapturedScreen(front!);
+        // Game sound only: the game in front is followed for its sound whatever becomes of its picture: a sure game, or
+        // one that cannot be hooked (an unknown app that hooks is followed by its hook). One that is no longer in front
+        // is asked about every 5 s only (a snapshot of the processes).
+        bool followed = kind == AppKind.Game || unhookableFront;
+        // A sure game in a window is followed too (it had no sound at all). It takes the sound at once from none or from
+        // another windowed one; from a full-screen game that has closed, at the next 5 s look.
+        // shortcut: taken without asking whether it plays sound (no session list at hand here), so a silent tool from a
+        // game library's folder in front in a window is followed until a game is in front again; ask CoreAudio here
+        // if that is ever reported
+        bool windowedTakes = windowedGame != 0 && windowedGame != _gameSoundFollowed.Pid && (_gameSoundFollowed.Pid == 0 || _gameSoundFollowed.Windowed);
+        if (_gameSound != IntPtr.Zero && (followed || windowedTakes || Environment.TickCount64 >= _followedLookAt))
+        {
+            _followedLookAt = Environment.TickCount64 + 5000;
+            _gameSoundFollowed = GameSound.Follow(_gameSoundFollowed, followed ? front!.Pid : 0, windowedGame, pid => App.ProcessList.NameOf(pid) != null);
+        }
+        _unhookableSince = unhookableFront ? _unhookableSince ?? now : null;
+        // One on another screen: that screen records it once it stays there (OtherScreen), the kept game let go as well.
+        if (_otherScreen.Update(game && !hookable && !unhookableFront ? front!.Monitor : null, now))
+            ShowOtherScreen(front?.Exe);
+        _unhookableInFront = (unhookableFront && (!hooked || now - _unhookableSince >= GameOverlay.Settle)) || _otherScreen.Device != null;
+        // A closed game is looked for no more; and while a game Kairos cannot open fills the captured screen, the kept game
+        // is let go: hooked again in the background, it would hide the screen and record the game behind (targeted again
+        // when it is next in front).
+        if (_unhookableInFront || (!hooked && GameClosed()))
+            TargetGame("", 0);
+        else if (_gameTargets.Update(hookable ? front!.Window : null, hooked, now).Retarget is { } window)
+            TargetGame(window, front!.Pid, GameDetect.HookTries(kind));
+        // The kept game in front: stretched in its screen's shape while it fills it, fitted with bars in a window.
+        if (App.WindowTarget.ExeName(GameTargetNow) is { } kept && (front?.Exe ?? frontExe)?.Equals(kept, StringComparison.OrdinalIgnoreCase) == true
+            && _gamePlace != (front != null, front?.Monitor ?? ""))
+        {
+            _gamePlace = (front != null, front?.Monitor ?? "");
+            PlaceGamePicture(_gameItem, front != null, ScreenShape(front?.Monitor ?? ""));
+        }
+        // The kept game fills its screen in front now: its hook's picture can be told from that screen's (GameWatch).
+        _hookedFront = front != null && App.WindowTarget.ExeName(GameTargetNow) is { } held && front.Exe.Equals(held, StringComparison.OrdinalIgnoreCase)
+            ? front : null;
+        SteerHook(_game, GameTargetNow, (uint)(_gameProcess?.Id ?? 0), mayTry: true, now, _gameTries);
+        KeepGameSound();
+        PlaceScreen(gamePicture: hooked && !_unhookableInFront);
+        LeaveOtherScreen();
+        SmoothScaling(_gameItem, _game, "Game");
+        SmoothScaling(_screenLayer, _screenSource, "Screen");
+        SmoothScaling(_otherItem, _otherSource, "Other screen");
+    }
+
+    /// <summary>A game's screen's size as Windows has it set (the primary screen's when it is not known).</summary>
+    static (int W, int H) ScreenShape(string device)
+    {
+        var (w, h, _) = App.Displays.Mode(device.Length > 0 ? device : null);
+        return (w, h);
+    }
+
+    /// <summary>
+    /// Games and screen: the chosen screen's capture, and under the game another screen's (hidden, so copying nothing)
+    /// for a game Kairos cannot hook in front on another screen (<see cref="OtherScreen"/>).
+    /// </summary>
+    IntPtr _screenSource, _otherSource, _otherItem;
+    readonly OtherScreen _otherScreen = new();
+
+    /// <summary>Another screen records (<see cref="OtherScreen"/>) and gives its picture: the chosen one is let go.</summary>
+    bool OtherScreenRecords => _otherScreen.Device != null && Obs.obs_sceneitem_visible(_otherItem) && Obs.obs_source_get_width(_otherSource) > 0;
+
+    /// <summary>
+    /// <see cref="OtherScreen.Device"/> changed: that screen starts copying over the chosen one, which goes once it gives a
+    /// picture (<see cref="PlaceScreen"/>); back to the chosen screen, <see cref="LeaveOtherScreen"/> does the same the other
+    /// way. Neither switch records a black frame.
+    /// </summary>
+    void ShowOtherScreen(string? exe)
+    {
+        if (_otherScreen.Device is not { } device)
+        {
+            ObsLog.Info("capture: back to the chosen screen");
+            return;
+        }
+        if (App.Displays.All().FirstOrDefault(s => s.Device.Equals(device, StringComparison.OrdinalIgnoreCase))?.MonitorId is not { Length: > 0 } id)
+            return; // not attached now: the chosen screen records, as before
+        using (var d = new ObsData().Set("monitor_id", id))
+            Obs.obs_source_update(_otherSource, d.Handle);
+        lock (_underGate)
+            Obs.obs_sceneitem_set_visible(_otherItem, true);
+        ObsLog.Info($"capture: {exe} cannot be hooked on another screen: that screen is recorded");
+    }
+
+    /// <summary>Back on the chosen screen: the other one goes once the chosen screen (or a hooked game) gives a picture again.</summary>
+    void LeaveOtherScreen()
+    {
+        if (_otherScreen.Device != null || !Obs.obs_sceneitem_visible(_otherItem))
+            return;
+        if (GameHooked || Obs.obs_source_get_width(_screenSource) > 0)
+            lock (_underGate)
+                Obs.obs_sceneitem_set_visible(_otherItem, false);
+    }
+
+    /// <summary>
+    /// Games and screen: the screen whose picture records now ("\\.\DISPLAY2"): a hooked game's when it fills its screen,
+    /// another screen's, else the chosen one; null when not known (One app, a windowed game, a single screen).
+    /// </summary>
+    public string? PictureScreen =>
+        _mode != CaptureMode.Screen ? null
+        : GameHooked && !_unhookableInFront ? _gamePlace is (true, { Length: > 0 } game) ? game : null
+        : OtherScreenRecords ? _otherScreen.Device
+        : _captureDevice;
+
+    /// <summary>Games: which game the capture takes, and when it is hooked again.</summary>
+    GameOverlay _gameTargets = new();
+
+    /// <summary>Games: the window the game capture takes now ("" for none).</summary>
+    internal string GameTargetNow { get; private set; } = "";
+
+    /// <summary>Games: the targeted game's process, to know when it closes.</summary>
+    System.Diagnostics.Process? _gameProcess;
+    /// <summary>Games: when that process started (null: not known). Process holds no handle, so its id may run another program since.</summary>
+    long? _gameStarted;
+
+    /// <summary>Games: the helpers the targeted game gets (<see cref="GameDetect.HookTries"/>).</summary>
+    int _gameTries = HookAttempts.MaxTries;
+
+    void TargetGame(string window, uint pid, int tries = HookAttempts.MaxTries)
+    {
+        if (window.Length == 0 && GameTargetNow.Length == 0)
+            return;
+        _gameTries = tries;
+        string? before = App.WindowTarget.ExeName(GameTargetNow);
+        GameTargetNow = window;
+        if (App.WindowTarget.ExeName(window) is { } exe && exe != before)
+            ObsLog.Info($"capture: game capture on {exe}"); // a re-hook after 8 s is not logged
+        if (window.Length == 0)
+            _gameTargets = new GameOverlay(); // the same game started again is a new target
+        if (_gameProcess?.Id == (int)pid)
+            return;
+        _gameProcess?.Dispose();
+        _gameProcess = null;
+        _gameStarted = null;
+        if (pid != 0)
+            try
+            {
+                _gameProcess = System.Diagnostics.Process.GetProcessById((int)pid);
+                _gameStarted = App.ProcessList.StartedAt(pid);
+            }
+            catch (ArgumentException)
+            {
+                // already gone: the next look lets it go
+            }
+    }
+
+    /// <summary>Targets <paramref name="window"/> of <paramref name="pid"/> and asks whether that game has closed (tests; <paramref name="started"/>: its start as if seen at targeting).</summary>
+    internal bool ClosedForTest(string window, uint pid, long? started = null)
+    {
+        TargetGame(window, pid);
+        if (started != null)
+            _gameStarted = started;
+        return GameClosed();
+    }
+
+    /// <summary>Games: the targeted game has closed (or could not be found when it was targeted).</summary>
+    bool GameClosed()
+    {
+        if (GameTargetNow.Length == 0)
+            return false;
+        try
+        {
+            // HasExited opens the id again: one Windows gave a program started since reads as the game, so its start says
+            return _gameProcess == null || _gameProcess.HasExited
+                   || _gameStarted is { } started && App.ProcessList.StartedAt((uint)_gameProcess.Id) is { } now && now != started;
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false; // cannot be asked: left as it is
+        }
     }
 
     /// <summary>Games: the game in front cannot be opened, so the screen records it (<see cref="WatchGame"/>).</summary>
     bool _unhookableInFront;
+    /// <summary>Games: since when a game Kairos cannot open fills the captured screen (null: none does).</summary>
+    DateTime? _unhookableSince;
 
     /// <summary><paramref name="front"/> fills the screen Kairos captures (the primary one when none is chosen).</summary>
     bool OnCapturedScreen(App.FullscreenApp front) =>
@@ -555,7 +960,7 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>Games: its capture has a game's picture.</summary>
     public bool GameHooked => _game != IntPtr.Zero && Obs.obs_source_get_width(_game) > 0;
 
-    /// <summary>A game capture gives the picture now (Screen's layer shows, or Games has hooked a game).</summary>
+    /// <summary>A game capture gives the picture now (One app's layer shows, or Games and screen has hooked a game).</summary>
     public bool GameGivesPicture => GameLayerShown || GameHooked;
 
     /// <summary>
@@ -564,6 +969,7 @@ public sealed class CapturePipeline : IDisposable
     /// </summary>
     internal void DropGameLayerHookForTest()
     {
+        _hookHeld = "";
         using var d = new ObsData().Set("window", "");
         Obs.obs_source_update(_gameLayerSource, d.Handle);
     }
@@ -572,10 +978,10 @@ public sealed class CapturePipeline : IDisposable
     internal bool NoHookForTest { get; set; }
 
     /// <summary>Self-tests: Games's capture takes this window (a test game parked off-screen is never fullscreen).</summary>
-    internal void TargetGameForTest(string window)
+    internal void TargetGameForTest(string window, uint pid)
     {
-        using var d = new ObsData().Set("capture_mode", "window").Set("window", window);
-        Obs.obs_source_update(_game, d.Handle);
+        TargetGame(window, pid, GameDetect.HookTries(GameDetect.Kind(App.WindowTarget.ExeName(window) ?? "", null)));
+        SteerHook(_game, window, pid, mayTry: true, DateTime.UtcNow, _gameTries);
     }
 
     /// <summary>Self-tests (--compare-copy): the capture under the game (the screen, One app's window) stays on, as before 1.1.1.</summary>
@@ -587,7 +993,10 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>One app: the chosen window is captured now (self-tests).</summary>
     public bool WindowCopied => _window != IntPtr.Zero && Obs.obs_source_showing(_window);
 
-    string? _layerLogged;
+    /// <summary>The window the game layer is after, its process and the helpers it gets (<see cref="SteerHook"/>).</summary>
+    string _layerWanted = "";
+    uint _layerPid;
+    int _layerTries = HookAttempts.MaxTries;
     bool _layerHeld;
 
     /// <summary>
@@ -611,15 +1020,6 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>The game layer shows now.</summary>
     public bool GameLayerShown => _gameLayer != IntPtr.Zero && Obs.obs_sceneitem_visible(_gameLayer);
 
-    /// <summary>Screen, once a second: a game that fills the captured screen is captured from the game (no black).</summary>
-    public void WatchScreenGame(App.FullscreenApp? front)
-    {
-        if (_mode != CaptureMode.Screen)
-            return;
-        bool here = front != null && OnCapturedScreen(front) && !LeftToScreen(front.Exe) && GameOverlay.MayHook(front.Exe) && Hookable(front);
-        UpdateGameLayer(here ? front!.Window : null);
-    }
-
     /// <summary>The front game last asked about, and whether libobs can open it (<see cref="Hookable"/>).</summary>
     (uint Pid, bool Ok) _hookable;
     readonly HashSet<string> _toldNotHookable = new(StringComparer.OrdinalIgnoreCase);
@@ -630,49 +1030,219 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>
     /// A game run as administrator (or guarded by its anti-cheat) cannot be hooked by Kairos: libobs tried every 2 s for
     /// ever (a user's log: 6,000 "could not open process" lines for Genshin Impact, Star Rail, Wuthering Waves and
-    /// Endfield). It is left to the screen capture, which records it as before; asked once a process, said once a game.
+    /// Endfield), and neither can one that took none of the tries (<see cref="HookAttempts"/>). It is left to the screen
+    /// capture, which records it as before; asked once a process, said once a game.
     /// </summary>
     bool Hookable(App.FullscreenApp front)
     {
+        // Windows reuses process ids: what was learnt about another game says nothing about this one.
+        // shortcut: the same game started again on its old id keeps its tries; rare enough to leave.
+        // The black hooks are kept across rebuilds, as the tries are: the tries' own list tells an id reused since.
+        if (_hookTries.Seen(front.Pid, front.Exe))
+            BlackHooks.Remove(front.Pid);
+        if (_exeOfPid.TryGetValue(front.Pid, out string? was) && !was.Equals(front.Exe, StringComparison.OrdinalIgnoreCase))
+        {
+            _hdrLooks.Remove(front.Pid);
+            BlackHooks.Remove(front.Pid);
+        }
+        _exeOfPid[front.Pid] = front.Exe;
         if (_hookable.Pid != front.Pid)
             _hookable = (front.Pid, !NoHookForTest && App.ProcessList.CanBeHooked(front.Pid));
-        if (!_hookable.Ok && _toldNotHookable.Add(front.Exe))
+        bool black = BlackHooks.Contains(front.Pid); // said when it was let go (LeaveHookBlack)
+        bool hookable = _hookable.Ok && !_hookTries.GaveUpOn(front.Pid) && !LeftForHdr(front) && !black;
+        // Early: its first helper brought no hook and Windows says it holds the screen in exclusive full screen, where the
+        // screen copy recording it meanwhile can be black: its picture is looked at now, not after the last try (~50 s).
+        bool early = hookable && _hookTries.Failed(front.Pid, DateTime.UtcNow) && !GameHook.In(front.Pid) && App.SaveToast.FullScreenGame;
+        if ((!hookable || early) && !black && _toldNotHookable.Add(front.Exe))
         {
-            ObsLog.Info($"capture: {front.Exe} cannot be hooked (run as administrator, or guarded by its anti-cheat): the screen records it");
+            if (early)
+                ObsLog.Info($"capture: {front.Exe} took no hook yet and holds the screen in exclusive full screen: its picture is looked at");
+            else if (_hookable.Ok && !_hookTries.GaveUpOn(front.Pid))
+                ObsLog.Info($"capture: {front.Exe} under Windows HDR gives a 10-bit picture: the screen records it");
+            else
+                ObsLog.Info($"capture: {front.Exe} cannot be hooked (run as administrator, or guarded by its anti-cheat): the screen records it");
             CannotEnterGame?.Invoke(front.Exe, App.WindowTarget.Title(front.Window) ?? "");
         }
-        return _hookable.Ok;
+        return hookable;
+    }
+
+    readonly Dictionary<uint, string> _exeOfPid = [];
+
+    /// <summary>The game processes whose hook gave a black picture while their screen showed one (<see cref="GameWatch"/>): the screen records them.</summary>
+    public HashSet<uint> BlackHooks { get; init; } = [];
+
+    /// <summary>The hooked game while it fills a screen in front (once a second); null otherwise.</summary>
+    App.FullscreenApp? _hookedFront;
+
+    /// <summary>The game whose hook gives the recorded picture now, full screen and in front (what <see cref="GameWatch"/> looks at); null for none.</summary>
+    public (uint Pid, string Exe)? HookedGame =>
+        PictureSettled && _hookedFront is { } front && (_mode == CaptureMode.Screen ? GameHooked && !_unhookableInFront : GameLayerShown)
+            ? (front.Pid, front.Exe) : null;
+
+    /// <summary>The game capture that gives that picture.</summary>
+    public IntPtr HookedSource => _mode == CaptureMode.Screen ? _game : _gameLayerSource;
+
+    /// <summary>The copy of the screen that game fills: the recorded screen's; none for a game on another screen (nothing to compare with).</summary>
+    public IntPtr ScreenUnderGame => _hookedFront is { } front && OnCapturedScreen(front) ? _monitorSources.FirstOrDefault() : IntPtr.Zero;
+
+    /// <summary>Its hook is left for this pipeline: the screen records the game from the next look (<see cref="Hookable"/>).</summary>
+    public void LeaveHookBlack(uint pid) => BlackHooks.Add(pid);
+
+    /// <summary>What a look at a hooked game process found (<see cref="LeftForHdr"/>).</summary>
+    readonly Dictionary<uint, bool> _hdrLooks = [];
+    volatile bool _unhooked;
+
+    /// <summary>Games whose screen copy recorded black: their washed-out hook is better (<see cref="HookHdrGameAfterAll"/>).</summary>
+    readonly HashSet<string> _hdrHookAnyway = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Self-tests: the game's screen counts as in Windows HDR, or not.</summary>
+    internal bool? HdrForTest { get; set; }
+
+    /// <summary>The clip records HDR10 (P010, Rec. 2100 PQ, 10-bit HEVC or AV1): the captured screen is in Windows HDR.</summary>
+    public bool Hdr { get; private set; }
+
+    /// <summary>Self-tests: the captured screen counts as in Windows HDR (an HDR clip on any screen), or not.</summary>
+    internal static bool? HdrScreenForTest { get; set; }
+
+    /// <summary>
+    /// A game's 10-bit picture under Windows HDR is left to the screen. The hook hands over the raw buffer and never says
+    /// how to read it: in-game HDR makes it PQ, which libobs would record grey (two users' clips), while many SDR games use
+    /// the same 10-bit format (Unreal's default), which reading it as PQ would ruin. The screen copy is Windows's own
+    /// conversion to SDR, right in both cases. Looked at once for each hooked process.
+    /// </summary>
+    bool LeftForHdr(App.FullscreenApp front)
+    {
+        if (_unhooked)
+        {
+            // A hook let go (a game turning HDR on makes its picture anew): an SDR look may be out of date, so the next
+            // hook is looked at again. One left for HDR stays left (its hook is not taken, so it never comes back).
+            _unhooked = false;
+            foreach (uint pid in _hdrLooks.Where(p => !p.Value).Select(p => p.Key).ToList())
+                _hdrLooks.Remove(pid);
+        }
+        if (!_hdrLooks.TryGetValue(front.Pid, out bool left))
+        {
+            // Games and screen records such a game from its own screen (OtherScreen); One app's layer only on the chosen one.
+            IntPtr source = _mode == CaptureMode.Screen ? _game : _gameLayerSource;
+            if (source == IntPtr.Zero || (_mode != CaptureMode.Screen && !OnCapturedScreen(front)) || Obs.obs_source_get_width(source) == 0
+                || !front.Exe.Equals(App.WindowTarget.ExeName(_hookHeld), StringComparison.OrdinalIgnoreCase))
+                return false;
+            left = TenBitUnderHdr(source, front);
+            _hdrLooks[front.Pid] = left;
+        }
+        return left && !_hdrHookAnyway.Contains(front.Exe);
+    }
+
+    bool TenBitUnderHdr(IntPtr source, App.FullscreenApp front)
+    {
+        Obs.obs_enter_graphics();
+        try
+        {
+            bool hdr = HdrForTest ?? Obs.gs_is_monitor_hdr(App.Displays.Monitor(front.Monitor));
+            // With these two asked for, only a 10-bit texture read as sRGB answers the first (game-capture.c).
+            bool tenBit = Obs.obs_source_get_color_space(source, 2, [ObsConst.ColorSpaceSrgb16F, ObsConst.ColorSpace709Scrgb]) == ObsConst.ColorSpaceSrgb16F;
+            // SDR asked for first: only an HDR picture (16-bit scRGB, PQ) still answers scRGB, mapped with the SDR white.
+            bool scRgb = !tenBit && Obs.obs_source_get_color_space(source, 2, [ObsConst.ColorSpaceSrgb, ObsConst.ColorSpace709Scrgb]) == ObsConst.ColorSpace709Scrgb;
+            ObsLog.Info($"capture: {front.Exe} hooked: Windows HDR {(hdr ? "on" : "off")}, {(tenBit ? "10-bit" : scRgb ? "scRGB" : "SDR")}");
+            if (hdr)
+                SetSdrWhite(front.Monitor, true); // once a hooked game: a slider moved since the build is taken
+            return hdr && tenBit;
+        }
+        finally
+        {
+            Obs.obs_leave_graphics();
+        }
+    }
+
+    /// <summary>The SDR white libobs maps a game's HDR picture with now (<see cref="SetSdrWhite"/>): the video reset's own.</summary>
+    float _sdrWhite = ObsHost.SdrWhite;
+
+    /// <summary>
+    /// The white libobs turns a game's HDR picture (scRGB) into the clip's SDR with: under Windows HDR, Windows's own SDR
+    /// white on that screen (what the screen copy of a 10-bit game already uses), else OBS's 300 nits. Before, a darker
+    /// SDR slider in Windows left HDR games' clips darker than what the player saw. Called inside graphics.
+    /// </summary>
+    void SetSdrWhite(string? device, bool hdr)
+    {
+        float white = hdr ? App.Displays.SdrWhiteNits(device) ?? ObsHost.SdrWhite : ObsHost.SdrWhite;
+        if (white == _sdrWhite)
+            return;
+        _sdrWhite = white;
+        Obs.obs_set_video_levels(white, ObsHost.HdrPeak);
+        ObsLog.Info($"hdr: SDR white {white:F0} nits" + (hdr ? " (Windows's on this screen)" : ""));
+    }
+
+    /// <summary>
+    /// <paramref name="exe"/>'s screen copy records black (exclusive full screen): back to its hook. False when it was not
+    /// left for HDR.
+    /// </summary>
+    public bool HookHdrGameAfterAll(string exe)
+    {
+        if (!_exeOfPid.Any(p => p.Value.Equals(exe, StringComparison.OrdinalIgnoreCase) && _hdrLooks.GetValueOrDefault(p.Key)) || !_hdrHookAnyway.Add(exe))
+            return false;
+        ObsLog.Warn($"capture: {exe}: the screen copy is black: back to its hook");
+        return true;
     }
 
     IntPtr CreateMonitorSource(string monitorId)
     {
-        // Kairos records SDR (NV12, Rec. 709): with Force SDR Windows hands an HDR screen over already in SDR, where the
-        // HDR copy recorded black on some HDR monitors (a 4K HDR screen, DXGI, 2026-10-18).
+        // An SDR clip (NV12, Rec. 709): with Force SDR Windows hands an HDR screen over already in SDR, where the HDR copy
+        // recorded black on some HDR monitors (a 4K HDR screen, DXGI, 2026-10-18, before the canvas had its SDR white). An
+        // HDR clip takes the screen's own HDR picture.
         using var d = new ObsData().Set("monitor_id", monitorId).Set("method", ScreenMethod).Set("capture_cursor", _s.Capture.CaptureCursor)
-            .Set("force_sdr", true);
+            .Set("force_sdr", !Hdr);
         IntPtr source = CreateSource("monitor_capture", "Screen", d);
         _monitorSources.Add(source);
         return source;
     }
 
-    /// <summary>libobs's screen capture method: 0 Automatic (DXGI on the screen's own GPU), 2 Windows Graphics Capture.</summary>
-    long ScreenMethod => _screenWgc ? 2L : 0L;
+    /// <summary>libobs's screen capture method (<see cref="WindowsCaptureFrame.ScreenMethod"/>).</summary>
+    long ScreenMethod => WindowsCaptureFrame.ScreenMethod(_screenWgc, WindowsCaptureFrame.Shown, _dxgiCopies);
 
-    /// <summary>The scene's picture is the screen's (Full screen, or Games with no game hooked): what the black check reads.</summary>
-    public bool ShowsScreen => BuiltMode is CaptureMode.Screen or CaptureMode.Game;
+    /// <summary>
+    /// The scene's picture may be the screen's (Games and screen; One app while the screen stands in for its app): what
+    /// the black check reads, once no game gives the picture.
+    /// </summary>
+    public bool ShowsScreen => SceneRules.ScreenIsPicture(BuiltMode, _presence.ShowScreen, gamePicture: false);
+
+    /// <summary>
+    /// What a screenshot takes (<see cref="SceneRules.ShotPick"/>): the capture that gives the picture, alone at its own
+    /// size; and whether it may be made to show for the shot (a screen or a window capture, never a game's).
+    /// </summary>
+    public (IntPtr Source, bool MayWarm) ShotSource()
+    {
+        IntPtr game = _game != IntPtr.Zero ? _game : _gameLayerSource;
+        bool gamePicture = _game != IntPtr.Zero ? GameHooked : GameLayerShown && Obs.obs_source_get_width(_gameLayerSource) > 0;
+        return SceneRules.ShotPick(game != IntPtr.Zero && Obs.obs_source_showing(game), gamePicture, _window != IntPtr.Zero, _presence.ShowScreen) switch
+        {
+            ShotFrom.Game => (game, false),
+            ShotFrom.Window => (_window, true),
+            _ => (ShownScreen, true),
+        };
+    }
+
+    /// <summary>The screen the scene shows (the chosen one unless another shows), else the chosen one; none without a screen.</summary>
+    public IntPtr ShownScreen
+    {
+        get => _monitorSources.FirstOrDefault(Obs.obs_source_showing, _monitorSources.FirstOrDefault());
+    }
+
+    /// <summary>The screen is copied with Windows Graphics Capture now (<see cref="UseWgcForScreen"/>), else Automatic.</summary>
+    public bool ScreenWgc => _screenWgc;
 
     /// <summary>Switches the screen captures to Windows Graphics Capture (or back), with no rebuild: the replay carries on.</summary>
     public void UseWgcForScreen(bool on)
     {
         _screenWgc = on;
+        long method = ScreenMethod;
         foreach (IntPtr source in _monitorSources)
-            using (var d = new ObsData().Set("method", ScreenMethod))
+            using (var d = new ObsData().Set("method", method))
                 Obs.obs_source_update(source, d.Handle);
-        ObsLog.Info($"screen capture: method {(on ? "Windows Graphics Capture" : "Automatic")}");
+        ObsLog.Info($"screen capture: method {method switch { 2 => "Windows Graphics Capture", 1 => "DXGI", _ => "Automatic" }}");
     }
 
-    /// <summary>All PC sound together with "game sound only": the game capture's own sound is the system track.</summary>
-    bool GameSoundOnly => _s.Audio.Layout == AudioLayout.Together && _s.Audio.SourceAudioOnly;
+    /// <summary>All PC sound together with "game sound only": the game's own sound (<see cref="KeepGameSound"/>) is the system track.</summary>
+    bool GameSoundOnly => SceneRules.GameSoundOnly(_s);
 
     /// <summary>The track names written into the saved files (<see cref="Mp4TrackNames"/>).</summary>
     public IReadOnlyList<string> TrackNames => _plan.Names;
@@ -687,7 +1257,7 @@ public sealed class CapturePipeline : IDisposable
         {
             IntPtr source = row.Kind switch
             {
-                AudioSourceKind.Microphone => InputSource(_s.Audio.MicDevice, "Microphone"),
+                AudioSourceKind.Microphone => InputSource(MicId, "Microphone"),
                 AudioSourceKind.Input => InputSource(row.Target, TrackPlanner.Name(row)),
                 AudioSourceKind.Output => DeviceSource("wasapi_output_capture", row.Target, TrackPlanner.Name(row)), // as Windows sends it, before a mixer's faders
                 AudioSourceKind.OtherSounds => IntPtr.Zero,
@@ -695,12 +1265,18 @@ public sealed class CapturePipeline : IDisposable
             };
             if (source == IntPtr.Zero)
                 continue;
-            Route(source, row);
-            _rowSources[row.Id] = source;
+            IntPtr recorded = row.Kind == AudioSourceKind.Microphone ? RecordedMic(source, "Microphone") : source;
+            Route(recorded, row);
+            _rowSources[row.Id] = recorded;
             if (row.Kind == AudioSourceKind.Microphone)
             {
+                if (recorded != source)
+                {
+                    Obs.obs_source_set_audio_mixers(source, 0); // Smart Save's alone
+                    OnFreeChannel(source);
+                }
                 _micSource = source;
-                AttachVoice(source);
+                AttachVoice(source, recorded: true);
             }
         }
     }
@@ -713,19 +1289,27 @@ public sealed class CapturePipeline : IDisposable
         return CreateSource(kind, name, d);
     }
 
-    IntPtr ProcessSource(uint pid, string name)
+    IntPtr ProcessSource(uint pid, string name, bool exclude = false)
     {
-        using var d = new ObsData().Set("pid", (long)pid);
+        using var d = new ObsData().Set("pid", (long)pid).Set("exclude", exclude);
         return CreateSource(ProcessAudioSource.Id, name, d);
     }
 
     /// <summary>A row's source into its tracks at the row's volume and mute as they are now, on a free output channel.</summary>
     void Route(IntPtr source, AudioSource row)
     {
-        Obs.obs_source_set_audio_mixers(source, _plan.MixersFor(row.Id));
+        Obs.obs_source_set_audio_mixers(source, MixersOf(row));
+        if (row.Kind != AudioSourceKind.Microphone)
+            Limit(source);
         var (volume, muted) = _live.For(row.Id);
-        Obs.obs_source_set_volume(source, (float)volume);
+        SetVolume(source, volume);
         Obs.obs_source_set_muted(source, muted);
+        OnFreeChannel(source);
+    }
+
+    /// <summary>Separate sources: <paramref name="source"/> on the first output channel no source has.</summary>
+    void OnFreeChannel(IntPtr source)
+    {
         for (uint channel = 1; channel < 64; channel++)
             if (!_channels.ContainsValue(channel))
             {
@@ -741,10 +1325,21 @@ public sealed class CapturePipeline : IDisposable
     /// moves to its new process; Other sounds gains and loses processes. No rebuild: the replay carries on.
     /// </summary>
     /// <param name="heardOn">The named rows heard on a device row instead (<see cref="EngineStatus.AudioRowsHeardOn"/>).</param>
-    public void UpdateAudioTargets(IReadOnlyDictionary<string, uint[]> assignment, IReadOnlyDictionary<string, string>? heardOn = null)
+    /// <param name="offDefault">The rows whose app plays on another device than Windows' default one (<see cref="RowFallback.OffDefault"/>).</param>
+    public void UpdateAudioTargets(IReadOnlyDictionary<string, uint[]> assignment, IReadOnlyDictionary<string, string>? heardOn = null,
+        IReadOnlySet<string>? offDefault = null)
     {
         if (_s.Audio.Layout != AudioLayout.Separate)
             return;
+        if (offDefault != null)
+            _rowsOffDefault = offDefault;
+        KeepRowFallback();
+        foreach (var row in _s.Audio.Sources)
+        {
+            string? was = _heardOn?.GetValueOrDefault(row.Id), now = heardOn?.GetValueOrDefault(row.Id);
+            if (was != now)
+                ObsLog.Info(now != null ? $"audio: {row.Id} is heard on the device row {now}" : $"audio: {row.Id} is heard from its own row again");
+        }
         _heardOn = heardOn;
         foreach (var row in _s.Audio.Sources)
         {
@@ -754,23 +1349,21 @@ public sealed class CapturePipeline : IDisposable
             uint pid = assignment.TryGetValue(row.Id, out uint[]? pids) && pids.Length > 0 ? pids[0] : 0;
             _rowPids[row.Id] = pid;
             // Every tick, the same pid included: a capture that failed to start (a game still loading) tries again.
-            using var d = new ObsData().Set("pid", (long)pid);
-            Obs.obs_source_update(source, d.Handle);
+            Retarget(source, pid);
         }
 
         var other = _s.Audio.Sources.FirstOrDefault(r => r.Kind == AudioSourceKind.OtherSounds);
         var wanted = other != null && assignment.TryGetValue(other.Id, out uint[]? others) ? others.ToHashSet() : [];
         foreach (uint gone in _otherSources.Keys.Where(pid => !wanted.Contains(pid)).ToList())
         {
-            IntPtr source = _otherSources[gone];
+            DropSource(_otherSources[gone]);
             _otherSources.Remove(gone);
-            UnmeterSource(source);
-            if (_channels.Remove(source, out uint channel))
-                Obs.obs_set_output_source(channel, IntPtr.Zero);
-            _sources.Remove(source);
-            Obs.obs_source_remove(source);
-            Obs.obs_source_release(source);
         }
+        // Asked every tick, as the named rows are: a capture that stopped (the playback device changed, the audio service
+        // started again) is tried again. A process stays here while it runs (AudioPartition.AssignKeeping), so its
+        // capture is never made anew for its next sound: nothing else would start it again (review 2026-11-25).
+        foreach (var (pid, source) in _otherSources)
+            Retarget(source, pid);
         if (other == null)
             return;
         foreach (uint pid in wanted.Where(pid => !_otherSources.ContainsKey(pid)))
@@ -792,6 +1385,9 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>The rows this engine captures that hear nothing now (<see cref="EngineStatus.QuietAudioRows"/>).</summary>
     public IReadOnlyList<string> QuietRows => SeparateRows(capturing: false);
 
+    /// <summary>The app rows whose process sound cannot be captured (<see cref="EngineStatus.FailedAudioRows"/>): only they have process sources.</summary>
+    public IReadOnlyList<string> FailedRows => [.. _rowSources.Where(r => ProcessAudioSource.Failing(r.Value)).Select(r => r.Key)];
+
     IReadOnlyDictionary<string, string>? _heardOn;
 
     List<string> SeparateRows(bool capturing) => _s.Audio.Layout != AudioLayout.Separate ? []
@@ -806,7 +1402,7 @@ public sealed class CapturePipeline : IDisposable
     {
         var a = _s.Audio;
         bool appOnly = a.SourceAudioOnly && _mode == CaptureMode.Window;
-        bool gameOnly = a.SourceAudioOnly && _mode == CaptureMode.Game;
+        bool gameOnly = GameSoundOnly;
 
         if (appOnly)
         {
@@ -821,21 +1417,30 @@ public sealed class CapturePipeline : IDisposable
         }
         else if (a.System && !gameOnly)
         {
-            using var d = new ObsData().Set("device_id", a.SystemDevice);
-            IntPtr desktop = CreateSource("wasapi_output_capture", "Desktop audio", d);
+            _desktopWithoutKairos = ProcessAudioSupport.WithoutKairos(a, CoreAudio.OthersPlayOffDefault);
+            IntPtr desktop = _desktopWithoutKairos ? ProcessSource((uint)Environment.ProcessId, "Desktop audio", exclude: true) : DesktopSource();
             AddSystemSound(desktop);
             Obs.obs_set_output_source(ChannelDesktop, desktop);
+            _desktop = desktop;
+            if (_desktopWithoutKairos)
+                ObsLog.Info("system sound: every app but Kairos (nothing muted for the save sound)");
         }
 
         // Smart Save needs the microphone even when it is not recorded; then it joins no audio track.
         if (a.Mic || (_voice != null && _s.Voice.Enabled))
         {
-            IntPtr mic = InputSource(a.MicDevice, "Microphone");
+            IntPtr mic = InputSource(MicId, "Microphone");
             _micSource = mic;
-            Obs.obs_source_set_audio_mixers(mic, _plan.MixersFor("mic"));
-            AttachMeter(mic, _micLevel);
-            Obs.obs_set_output_source(ChannelMic, mic);
-            AttachVoice(mic);
+            IntPtr recorded = a.Mic ? RecordedMic(mic, "Microphone") : mic;
+            if (recorded != mic)
+            {
+                Obs.obs_source_set_audio_mixers(mic, 0); // Smart Save's alone
+                Obs.obs_set_output_source(ChannelVoice, mic);
+            }
+            Obs.obs_source_set_audio_mixers(recorded, _plan.MixersFor("mic"));
+            SetVolume(recorded, _live.MicVolume);
+            Obs.obs_set_output_source(ChannelMic, recorded);
+            AttachVoice(mic, recorded: a.Mic);
         }
     }
 
@@ -854,40 +1459,111 @@ public sealed class CapturePipeline : IDisposable
             foreach (var row in live.Rows ?? [])
                 foreach (IntPtr source in SourcesOf(row.Id))
                 {
-                    Obs.obs_source_set_volume(source, (float)LiveAudio.Limit(row.Volume));
+                    SetVolume(source, row.Volume);
                     Obs.obs_source_set_muted(source, row.Muted);
                 }
+            KeepRowFallback(relevel: true); // a row muted or turned: what stands in for failing rows follows
             return;
         }
         foreach (IntPtr source in _systemSources)
-            Obs.obs_source_set_volume(source, (float)LiveAudio.Limit(live.SystemVolume));
+            SetVolume(source, live.SystemVolume);
         if (_micSource != IntPtr.Zero)
-            Obs.obs_source_set_volume(_micSource, (float)LiveAudio.Limit(live.MicVolume));
+            SetVolume(_cleanMic != IntPtr.Zero ? _cleanMic : _micSource, live.MicVolume);
     }
 
     /// <summary>Separate sources: a row's sources now (Other sounds: one per process).</summary>
-    IEnumerable<IntPtr> SourcesOf(string rowId) =>
-        _s.Audio.Sources.FirstOrDefault(r => r.Id == rowId)?.Kind == AudioSourceKind.OtherSounds ? _otherSources.Values
-        : _rowSources.TryGetValue(rowId, out IntPtr one) ? [one] : [];
+    IEnumerable<IntPtr> SourcesOf(string rowId)
+    {
+        return _s.Audio.Sources.FirstOrDefault(r => r.Id == rowId)?.Kind == AudioSourceKind.OtherSounds ? _otherSources.Values
+            : _rowSources.TryGetValue(rowId, out IntPtr one) ? [one] : [];
+    }
 
-    void AttachVoice(IntPtr mic)
+    /// <param name="recorded">The microphone is in the recording: its first seconds of voice tell whether it is on one input only.</param>
+    void AttachVoice(IntPtr mic, bool recorded)
     {
         if (_voice == null)
             return;
         var voice = _voice;
+        _micProbe = recorded ? new MicChannels() : null;
+        float[] scaled = new float[1024];
         // Muted from the recording (the Microphone row's switch) is not muted for Smart Save: it still listens.
         _micTap = (_, _, audioData, _) =>
         {
-            if (voice.Listening)
-                unsafe
+            unsafe
+            {
+                var data = (ObsAudioData*)audioData;
+                int n = (int)data->Frames;
+                var left = new ReadOnlySpan<float>((void*)data->Data0, n);
+                var right = data->Data1 == IntPtr.Zero ? left : new ReadOnlySpan<float>((void*)data->Data1, n);
+                if (_micProbe is { } probe && _micVerdict == MicChannels.Verdict.Undecided)
                 {
-                    var data = (ObsAudioData*)audioData;
-                    voice.Feed(new ReadOnlySpan<float>((void*)data->Data0, (int)data->Frames));
+                    var verdict = probe.Add(left, right);
+                    if (probe == _micProbe) // not a device switched meanwhile (UseMicDevice)
+                        _micVerdict = verdict;
                 }
+                if (!voice.Listening)
+                    return;
+                if (scaled.Length < n)
+                    scaled = new float[n];
+                voice.Feed(MicChannels.Voice(left, right, scaled, _monoForced ? 2f : 1f), data->Timestamp); // the replay's clock: the phrase is cut from the clip
+            }
         };
         Obs.obs_source_add_audio_capture_callback(mic, _micTap, IntPtr.Zero);
         voice.SetMicConnected(true);
     }
+
+    /// <summary>The recorded microphone's probe (<see cref="MicChannels.Add"/>) until it decides; null when not recorded.</summary>
+    volatile MicChannels? _micProbe;
+    volatile MicChannels.Verdict _micVerdict;
+    /// <summary>The microphone is recorded in mono: a one-input voice is half as loud in each channel, so Smart Save hears it twice as loud.</summary>
+    volatile bool _monoForced;
+
+    /// <summary>
+    /// On the engine's 5 s tick: a recorded microphone heard on one input only (a stereo interface with the microphone on
+    /// one input) is recorded in mono from then on, in both ears, as OBS's own Mono does.
+    /// </summary>
+    public void KeepAudio()
+    {
+        KeepDesktop();
+        if (_micVerdict != MicChannels.Verdict.OneSided || _monoForced || _micSource == IntPtr.Zero)
+            return;
+        foreach (IntPtr mic in Mics)
+            Obs.obs_source_set_flags(mic, Obs.obs_source_get_flags(mic) | Obs.SourceFlagForceMono);
+        _monoForced = true;
+        ObsLog.Info("microphone: sound on one input only: recorded in mono");
+    }
+
+    string? _micDevice;
+
+    /// <summary>The device the microphone opens (<see cref="MicChoice.Opened"/>); null: the one chosen.</summary>
+    public string? MicDevice { get => _micDevice; init => _micDevice = value; }
+
+    string MicId => _micDevice ?? _s.Audio.MicDevice;
+
+    /// <summary>
+    /// Opens another device in the microphone source (Default's choice changed: a Bluetooth headset came or went). No
+    /// rebuild: the replay carries on. The new device is listened to afresh for one input.
+    /// </summary>
+    public void UseMicDevice(string id)
+    {
+        if (_micSource == IntPtr.Zero || id == MicId)
+            return;
+        _micDevice = id;
+        foreach (IntPtr mic in Mics)
+        {
+            using (var d = new ObsData().Set("device_id", string.IsNullOrEmpty(id) ? "default" : id))
+                Obs.obs_source_update(mic, d.Handle);
+            if (_monoForced)
+                Obs.obs_source_set_flags(mic, Obs.obs_source_get_flags(mic) & ~Obs.SourceFlagForceMono);
+        }
+        _monoForced = false;
+        if (_micProbe != null)
+            _micProbe = new MicChannels();
+        _micVerdict = MicChannels.Verdict.Undecided;
+    }
+
+    /// <summary>Whether the pipeline opened a microphone (recorded, or heard by Smart Save only).</summary>
+    public bool HasMic => _micSource != IntPtr.Zero;
 
     /// <summary>Feeds the loudest channel of each libobs meter update into <paramref name="level"/>.</summary>
     void AttachMeter(IntPtr source, LevelMeter level)
@@ -921,31 +1597,14 @@ public sealed class CapturePipeline : IDisposable
         return Math.Max(p[0], p[1]);
     }
 
-    /// <summary>
-    /// "Game sound only": the guard keeps the hook, and so its sound, out of the protected games, so their own sound (the
-    /// app's sound, no hook) joins the track instead. Made the first time the guard turns on, kept until the next build.
-    /// </summary>
-    void AddProtectedGameSound()
-    {
-        if (!GameSoundOnly || _gameSoundAdded)
-            return;
-        _gameSoundAdded = true;
-        for (int i = 0; i < AntiCheatGuard.GameSoundWindows.Length; i++)
-        {
-            IntPtr sound = CreateAppAudio(AntiCheatGuard.GameSoundWindows[i], "Protected game audio");
-            AddSystemSound(sound);
-            Obs.obs_source_set_volume(sound, (float)LiveAudio.Limit(_live.SystemVolume));
-            Obs.obs_set_output_source(ChannelExtraSound + (uint)i, sound);
-        }
-    }
-
-    bool _gameSoundAdded;
-
-    /// <summary>A source of the system-sound track: its mixers, the system meter, and the volume and save-sound mute.</summary>
+    /// <summary>A source of the system-sound track: its mixers, limiter and volume, the system meter, and the save-sound mute.</summary>
     void AddSystemSound(IntPtr source)
     {
         Obs.obs_source_set_audio_mixers(source, _plan.MixersFor("system"));
-        AttachMeter(source, _systemLevel);
+        Limit(source);
+        SetVolume(source, _live.SystemVolume);
+        if (_meters.Count > 0)
+            AttachMeter(source, _systemLevel); // only while the meters run (TakeLevels starts them)
         _systemSources.Add(source);
     }
 
@@ -956,15 +1615,61 @@ public sealed class CapturePipeline : IDisposable
         return CreateSource("wasapi_process_output_capture", name, d);
     }
 
+    /// <summary>The filters <see cref="Limit"/> puts on a recorded source.</summary>
+    const string GainFilter = "Kairos gain", LimiterFilter = "Kairos limiter";
+
+    /// <summary>
+    /// libobs clips its mix at full scale with nothing in between (a 7.1 game folded to stereo reached +9.9 dB, and volumes
+    /// go to 200 %): OBS's own limiter at -1 dBFS on the source, after a gain filter that carries the part of its volume
+    /// above full (<see cref="SetVolume"/>). Never on the microphone: Smart Save hears it after its filters.
+    /// </summary>
+    internal static void Limit(IntPtr source)
+    {
+        if (!ObsHost.LoadFilters())
+            return;
+        using (var gain = new ObsData().Set("db", 0.0))
+            AddFilter(source, "gain_filter", GainFilter, gain);
+        using (var limiter = new ObsData().Set("threshold", -1.0).Set("release_time", 60L))
+            AddFilter(source, "limiter_filter", LimiterFilter, limiter); // libobs runs a source's filters from the first added
+    }
+
+    static void AddFilter(IntPtr source, string id, string name, ObsData settings)
+    {
+        IntPtr filter = Obs.obs_source_create_private(id, name, settings.Handle);
+        if (filter == IntPtr.Zero)
+            return;
+        Obs.obs_source_filter_add(source, filter);
+        Obs.obs_source_release(filter); // the source holds its own reference: its filters go with it
+    }
+
+    /// <summary>
+    /// A source's volume (0..2): on a limited source the part above full goes to its gain filter (<see cref="LiveAudio.Split"/>),
+    /// before the limiter; a source without one (the microphone) takes it whole, as before.
+    /// </summary>
+    internal static void SetVolume(IntPtr source, double volume)
+    {
+        IntPtr gain = Obs.obs_source_get_filter_by_name(source, GainFilter);
+        if (gain == IntPtr.Zero)
+        {
+            Obs.obs_source_set_volume(source, (float)LiveAudio.Limit(volume));
+            return;
+        }
+        var (v, db) = LiveAudio.Split(volume);
+        Obs.obs_source_set_volume(source, v);
+        using (var d = new ObsData().Set("db", db))
+            Obs.obs_source_update(gain, d.Handle);
+        Obs.obs_source_release(gain);
+    }
+
     /// <summary>MP4 codec tag "hvc1" (big-endian, as obs-ffmpeg-mux expects) so Apple players accept HEVC clips.</summary>
     const long Hvc1Tag = 0x68766331;
 
     /// <summary>A video encoder of the chosen kind for <paramref name="plan"/> (its picture is set by the caller).</summary>
-    IntPtr CreateVideoEncoder(EncoderPlan plan, string name)
+    IntPtr CreateVideoEncoder(EncoderPlan plan, string name, bool main = true, bool tenBit = false)
     {
-        var choice = Choice!;
+        var choice = main ? Choice! : Choice! with { SplitEncode = false }; // the camera's own file is never 4K
         using var d = new ObsData();
-        foreach (var (key, value) in EncoderCatalog.Settings(plan, choice, light: Relief >= LagRelief.LightEncoder))
+        foreach (var (key, value) in EncoderCatalog.Settings(plan, choice, light: Relief >= LagRelief.LightEncoder, tenBit))
         {
             switch (value)
             {
@@ -986,7 +1691,7 @@ public sealed class CapturePipeline : IDisposable
         var choice = Choice!;
         Plan = EncoderPresets.Plan(choice.Codec, _video.Quality, Output.W, Output.H, Fps,
             _video.CustomCq, _video.CustomMbps, choice.Vendor != EncoderVendor.Software, _video.Preset);
-        _videoEncoder = CreateVideoEncoder(Plan, "Kairos video");
+        _videoEncoder = CreateVideoEncoder(Plan, "Kairos video", tenBit: Hdr);
         Obs.obs_encoder_set_video(_videoEncoder, Obs.obs_get_video());
 
         foreach (var track in _plan.Tracks)
@@ -1030,11 +1735,14 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>A clip on the disk could not be written (said at once, not after the write limit).</summary>
     public event Action? SaveFailed;
 
+    /// <summary>A save found nothing to write yet (the replay just started, or no picture has come).</summary>
+    public event Action? SaveEmpty;
+
     string? _diskFolder;
     long _mainRingBytes, _cameraRingBytes;
     double _keepSeconds;
     Action? _onDiskFailed;
-    ObsSignalCallback? _onSaveFailed;
+    ObsSignalCallback? _onSaveFailed, _onSaveEmpty, _onCameraSaveFailed;
 
     /// <summary>
     /// The replay on the disk: its folder and ring sizes, when asked for and a fixed drive has room for them and 1 GB more
@@ -1056,10 +1764,12 @@ public sealed class CapturePipeline : IDisposable
         int seconds = (int)Math.Ceiling(_keepSeconds);
         int soundKbps = _s.Audio.BitrateKbps * Math.Max(1, _audioEncoders.Count);
         _mainRingBytes = DiskReplayPlace.RingBytes(Plan!.MaxBitrateKbps + soundKbps, seconds);
-        _cameraRingBytes = cameraFile ? DiskReplayPlace.RingBytes(CameraPlan().MaxBitrateKbps + _s.Audio.BitrateKbps, seconds) : 0;
-        string folder = DiskReplayPlace.FolderFor(_s.Replay.DiskDrive, ClipsFolder);
+        _cameraRingBytes = cameraFile && _camera!.FileShape(Fps) is var (cw, ch, cfps)
+            ? DiskReplayPlace.RingBytes(CameraPlan(cw, ch, cfps).MaxBitrateKbps + _s.Audio.BitrateKbps, seconds) : 0;
+        string folder = DiskReplayPlace.Folder(_s.Replay.DiskDrive, ClipsFolder);
         try
         {
+            DiskReplayPlace.RemoveShared(folder); // 1.1's rings, open to every account: their room counts for this one
             var drive = new DriveInfo(Path.GetPathRoot(folder)!);
             long reused = DiskReplayPlace.Files.Select(f => Path.Combine(folder, f)).Where(File.Exists).Sum(f => new FileInfo(f).Length);
             long needed = DiskReplayPlace.NeededBytes(_mainRingBytes + _cameraRingBytes);
@@ -1084,8 +1794,8 @@ public sealed class CapturePipeline : IDisposable
     }
 
     /// <summary>The camera file's encoder plan (its own size and rate, High).</summary>
-    EncoderPlan CameraPlan(int w = CameraLayer.FileWidth, int h = CameraLayer.FileHeight, int fps = 0) =>
-        EncoderPresets.Plan(Choice!.Codec, QualityPreset.High, w, h, fps > 0 ? fps : Fps / (int)CameraMath.FileFpsDivisor(Fps),
+    EncoderPlan CameraPlan(int w, int h, int fps) =>
+        EncoderPresets.Plan(Choice!.Codec, QualityPreset.High, w, h, fps,
             _video.CustomCq, _video.CustomMbps, Choice.Vendor != EncoderVendor.Software, _video.Preset);
 
     /// <summary>This run keeps the replay in RAM whatever the settings say (a ring failed while recording).</summary>
@@ -1095,13 +1805,14 @@ public sealed class CapturePipeline : IDisposable
     /// A replay output in the clips folder: on the disk when <paramref name="disk"/> is given and its ring could be made
     /// (or the ring it shares exists), else in RAM. The main replay in RAM takes the camera's and the quick clip's along.
     /// </summary>
-    IntPtr NewReplayHere(string name, string format, int seconds, DiskRing? disk, bool main = false)
+    /// <param name="camera">The camera's own replay: nothing in it yet says nothing about the clip being saved.</param>
+    IntPtr NewReplayHere(string name, string format, int seconds, DiskRing? disk, bool main = false, bool camera = false)
     {
         if (disk != null)
         {
             using var d = new ObsData().Set("directory", ClipsFolder).Set("format", format).Set("seconds", (long)seconds)
                 .Set("ring_path", disk.Path ?? "").Set("ring_bytes", disk.Bytes).Set("keep_seconds", (long)Math.Ceiling(disk.KeepSeconds))
-                .Set("share", disk.Share ?? "");
+                .Set("share", disk.Share ?? "").Set("recoverable", main ? 1L : 0L).Set("tracks", main ? string.Join('\n', TrackNames) : "");
             IntPtr output = Obs.obs_output_create(DiskReplayOutput.Id, name, d.Handle, IntPtr.Zero);
             if (output != IntPtr.Zero && DiskReplayOutput.HasRing(disk.Share ?? name))
             {
@@ -1110,7 +1821,21 @@ public sealed class CapturePipeline : IDisposable
                     _saving = false;
                     SaveFailed?.Invoke();
                 };
-                Obs.signal_handler_connect(Obs.obs_output_get_signal_handler(output), "save_failed", _onSaveFailed, IntPtr.Zero);
+                // The camera's own clip failing is no failure of the clip being saved: it said "Clip not saved" over a clip
+                // written a moment later, and let a second press start while the first was still being written (review
+                // 2026-11-14). Its failure is only written down.
+                _onCameraSaveFailed ??= (_, _) =>
+                {
+                    _cameraSaves.TryDequeue(out _); // no camera clip comes for that save: its number goes, never onto the next clip's
+                    ObsLog.Warn("camera clip: not saved (its replay)");
+                };
+                Obs.signal_handler_connect(Obs.obs_output_get_signal_handler(output), "save_failed", camera ? _onCameraSaveFailed : _onSaveFailed, IntPtr.Zero);
+                _onSaveEmpty ??= (_, _) =>
+                {
+                    _saving = false;
+                    SaveEmpty?.Invoke();
+                };
+                Obs.signal_handler_connect(Obs.obs_output_get_signal_handler(output), "save_empty", camera ? _onCameraSaveFailed : _onSaveEmpty, IntPtr.Zero);
                 return output;
             }
             // libobs makes the output even when its create failed: let it go.
@@ -1126,9 +1851,15 @@ public sealed class CapturePipeline : IDisposable
         return NewReplay(name, ClipsFolder, format, seconds, ReplayMb(seconds));
     }
 
-    /// <summary>The memory a replay of <paramref name="seconds"/> may hold at the main encoder's top bitrate.</summary>
-    int ReplayMb(int seconds) =>
-        BufferBudget.CapMb(EncoderPresets.EstimateBufferMb(Plan!.MaxBitrateKbps, seconds), BufferBudget.PhysicalMemoryBytes);
+    /// <summary>The memory a replay of <paramref name="seconds"/> may hold at the main encoder's top bitrate, and the RAM free now allows.</summary>
+    int ReplayMb(int seconds)
+    {
+        int estimate = EncoderPresets.EstimateBufferMb(Plan!.MaxBitrateKbps, seconds);
+        int mb = BufferBudget.CapMb(estimate, BufferBudget.PhysicalMemoryBytes, BufferBudget.FreeMemoryBytes);
+        if (mb < BufferBudget.CapMb(estimate, BufferBudget.PhysicalMemoryBytes))
+            ObsLog.Info($"replay in RAM: {mb} MB at most, half the memory free now"); // the log only: never said to the user
+        return mb;
+    }
 
     /// <summary>A replay buffer writing "<paramref name="format"/>.mp4" files into <paramref name="folder"/> (its encoders set by the caller).</summary>
     internal static IntPtr NewReplay(string name, string folder, string format, int seconds, int maxMb)
@@ -1161,6 +1892,7 @@ public sealed class CapturePipeline : IDisposable
     internal static bool CallSave(IntPtr output)
     {
         var cd = new CallData();
+        using var step = ObsLog.Step("clip: asking the replay to save");
         bool ok = Obs.proc_handler_call(Obs.obs_output_get_proc_handler(output), "save", ref cd);
         Obs.FreeCallData(ref cd);
         return ok;
@@ -1173,9 +1905,11 @@ public sealed class CapturePipeline : IDisposable
             Obs.obs_output_set_audio_encoder(output, _audioEncoders[i], (nuint)i);
     }
 
+    readonly SourceNames _sourceNames = new();
+
     IntPtr CreateSource(string id, string name, ObsData settings)
     {
-        IntPtr source = Obs.obs_source_create(id, name, settings.Handle, IntPtr.Zero);
+        IntPtr source = Obs.obs_source_create(id, _sourceNames.Next(name), settings.Handle, IntPtr.Zero);
         if (source == IntPtr.Zero)
             throw new InvalidOperationException($"Could not create source {id}");
         _sources.Add(source);
@@ -1202,6 +1936,45 @@ public sealed class CapturePipeline : IDisposable
         return item;
     }
 
+    /// <summary>
+    /// A game's picture on the canvas: a full-screen one stretched in its screen's shape (<paramref name="screen"/>: as
+    /// that screen shows it), a windowed one fitted with bars. The 9:16 band keeps its cover.
+    /// </summary>
+    void PlaceGamePicture(IntPtr item, bool fullscreen, (int W, int H) screen)
+    {
+        if (item == IntPtr.Zero || _gameBand != null)
+            return;
+        var (x, y, w, h) = fullscreen ? VideoMath.FitBox(Base.W, Base.H, screen.W, screen.H) : (0f, 0f, Base.W, Base.H);
+        Obs.obs_sceneitem_set_bounds_type(item, fullscreen ? ObsConst.BoundsStretch : ObsConst.BoundsScaleInner);
+        var bounds = new Vec2(w, h);
+        var pos = new Vec2(x, y);
+        Obs.obs_sceneitem_set_bounds(item, ref bounds);
+        Obs.obs_sceneitem_set_pos(item, ref pos);
+    }
+
+    /// <summary>
+    /// Once a second: a capture drawn larger than its picture (a smaller game or window) is scaled Bicubic, else with no
+    /// filter (<see cref="VideoMath.ScaleFilter"/>). libobs is told only of a change; a capture with no picture keeps its own.
+    /// </summary>
+    void SmoothScaling(IntPtr item, IntPtr source, string name)
+    {
+        if (item == IntPtr.Zero || source == IntPtr.Zero)
+            return;
+        int w = (int)Obs.obs_source_get_width(source), h = (int)Obs.obs_source_get_height(source);
+        if (w == 0)
+            return;
+        Obs.obs_sceneitem_get_bounds(item, out var bounds);
+        int filter = VideoMath.ScaleFilter(w, h, bounds.X, bounds.Y, Obs.obs_sceneitem_get_bounds_type(item));
+        if (filter == Obs.obs_sceneitem_get_scale_filter(item))
+            return;
+        Obs.obs_sceneitem_set_scale_filter(item, filter);
+        ObsLog.Info($"scale: {name} {w}x{h} -> {bounds.X:F0}x{bounds.Y:F0} {filter switch { ObsConst.ScaleBicubic => "bicubic", ObsConst.ScaleArea => "area", _ => "off" }}");
+    }
+
+    /// <summary>Games and screen: the game capture's scene item, and how it is placed now (<see cref="PlaceGamePicture"/>).</summary>
+    IntPtr _gameItem;
+    (bool Fullscreen, string Monitor)? _gamePlace;
+
     /// <summary>The chosen app's window recorded now ("title:class:exe"), null in the other modes.</summary>
     public string? CapturedWindow => _mode == CaptureMode.Window ? _target : null;
 
@@ -1217,6 +1990,8 @@ public sealed class CapturePipeline : IDisposable
     {
         if (_mode != CaptureMode.Window)
             return;
+        if (!_attached)
+            return; // nothing records: the window is not looked at (it gives no picture then), no hook tried
         var isOpen = Open(App.WindowTarget.OpenApps(_s.Capture.Apps)); // one look at the processes and windows a tick
         if (AppTargets.Pick(_s.Capture.Apps, frontExe, isOpen, _target) is { } next && next != _target)
         {
@@ -1230,10 +2005,23 @@ public sealed class CapturePipeline : IDisposable
         string? exe = App.WindowTarget.ExeName(_target);
         bool fullscreen = front != null && exe != null && front.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase);
         // As in Screen mode, never a hook into a browser, a player or the shell (window capture shows them), nor into a
-        // game that cannot be opened (the window capture records it).
-        UpdateGameLayer(open && (fullscreen || !windowPicture) && exe != null && !LeftToScreen(exe) && GameOverlay.MayHook(exe)
-                        && (!fullscreen || Hookable(front!)) ? _target : null);
-        PlaceWindow(gamePicture: fullscreen && GameLayerShown);
+        // game that cannot be opened (the window capture records it). A sure game is hooked windowed too: its hook copies
+        // at most twice the recording's rate, the window capture every screen refresh.
+        var app = fullscreen ? front : ChosenApp(open, exe);
+        var kind = app == null ? AppKind.NotGame : GameDetect.Kind(app.Exe, app.Path, app.Class);
+        bool layer = app != null && AppTargets.HookWindow(kind, open, fullscreen, windowPicture) && Hookable(app);
+        _hookedFront = layer && fullscreen ? app : null; // in a window its picture cannot be told from the whole screen's
+        if (layer && _layerPlace != (fullscreen, app!.Monitor))
+        {
+            _layerPlace = (fullscreen, app.Monitor);
+            PlaceGamePicture(_gameLayer, fullscreen, ScreenShape(app.Monitor));
+        }
+        UpdateGameLayer(layer ? _target : null, app?.Pid ?? 0, GameDetect.HookTries(kind),
+            mayTry: exe != null && exe.Equals(frontExe, StringComparison.OrdinalIgnoreCase));
+        PlaceWindow(gamePicture: AppTargets.HookGivesPicture(kind, fullscreen) && GameLayerShown);
+        SmoothScaling(_gameLayer, _gameLayerSource, "Game layer");
+        SmoothScaling(_windowItem, _window, "Window");
+        SmoothScaling(_screenLayer, Obs.obs_sceneitem_get_source(_screenLayer), "Screen");
         bool hasPicture = windowPicture || (open && GameLayerShown);
         if (!_presence.Update(hasPicture))
             return;
@@ -1242,48 +2030,81 @@ public sealed class CapturePipeline : IDisposable
         ObsLog.Info(_presence.ShowScreen ? "capture: the chosen window gives no picture, recording the screen" : "capture: the chosen window is back");
     }
 
+    /// <summary>One app: how the game layer is placed now (<see cref="PlaceGamePicture"/>), set again only when it changes.</summary>
+    (bool Fullscreen, string Monitor)? _layerPlace;
+
+    /// <summary>One app: the chosen app's process, program file and screen (the captured one), looked up once while it stays open.</summary>
+    (string? Exe, uint Pid, string? Path, string Monitor) _chosen;
+
     /// <summary>
-    /// Games, every 2 s: whether an anti-cheat that forbids hooking games runs. Only the capture mode changes: no rebuild,
-    /// so the replay and a recording carry on.
+    /// One app: the chosen app when it is open and not in front full screen, with its process and program file (to tell
+    /// a sure game, <see cref="GameDetect"/>); null when it is closed or known by its name as no game.
     /// </summary>
-    public void SetGuard(bool on)
+    App.FullscreenApp? ChosenApp(bool open, string? exe)
     {
-        on &= _s.Capture.ScreenForRiotGames; // Riot's games are hooked like any game unless the user asked otherwise
-        if (_mode != CaptureMode.Game || on == _guardOn)
-            return;
-        _guardOn = on;
-        SetGameCaptureMode(idle: on || _unhookableInFront);
-        ShowGuard();
-        if (!on)
-            ObsLog.Info("anti-cheat guard off: games are captured again");
+        if (!open || exe == null || GameDetect.Kind(exe, null) is AppKind.NotGame or AppKind.Overlay)
+        {
+            _chosen = default;
+            return null;
+        }
+        if (_chosen.Pid == 0 || !exe.Equals(_chosen.Exe, StringComparison.OrdinalIgnoreCase))
+        {
+            uint pid = App.ProcessList.IdOf(exe);
+            _chosen = (exe, pid, pid != 0 ? App.ForegroundApp.ImagePath((int)pid) : null, _captureDevice ?? App.Displays.For(null)?.Device ?? "");
+        }
+        return _chosen.Pid == 0 ? null : new App.FullscreenApp(_target, _chosen.Pid, exe, _chosen.Monitor, _chosen.Path);
     }
 
-    /// <summary>The screen under the game shows to fall back to it, or while the guard is on, which the Status page says.</summary>
-    void ShowGuard()
+    /// <summary>What the outputs are asked to do (the scene follows the asks, not libobs's state, which lags a start and a stop).</summary>
+    bool _bufferWanted, _recordWanted, _attached;
+
+    /// <summary>
+    /// The scene is on the canvas (<see cref="SceneRules.Attached"/>): only while something records. Off it, libobs lets
+    /// every capture go (the screen's copy, the window's, the game's hook) and draws nothing of it.
+    /// </summary>
+    public bool PictureAttached => _attached;
+
+    /// <summary>When the scene last went on or off the canvas (<see cref="Environment.TickCount64"/>).</summary>
+    long _attachedTick;
+
+    /// <summary>The scene has been on the canvas long enough for a black check's look to count (<see cref="SceneRules.LookCounts"/>).</summary>
+    public bool PictureSettled => SceneRules.LookCounts(_attached, TimeSpan.FromMilliseconds(Environment.TickCount64 - _attachedTick));
+
+    /// <summary>
+    /// Puts the scene on the canvas or takes it off, as the outputs' asks say: attached before an output starts or
+    /// resumes, with a pre-roll so its first picture is no black frame; let go after they stop.
+    /// </summary>
+    void UpdateAttached()
     {
-        if (_guardOn)
-            AddProtectedGameSound();
-        WatchGame();
-        CaptureNotice = _guardOn ? "status.antiCheat" : null;
-        if (_guardOn)
-            ObsLog.Info("anti-cheat guard on: recording the screen, no game hook");
+        bool attach = SceneRules.Attached(_bufferWanted, _recordWanted);
+        if (attach == _attached || _scene == IntPtr.Zero)
+            return;
+        _attached = attach;
+        _attachedTick = Environment.TickCount64;
+        Obs.obs_set_output_source(ChannelVideo, attach ? Obs.obs_scene_get_source(_scene) : IntPtr.Zero);
+        if (attach)
+            PreRoll();
+        else if (_gameLayerSource != IntPtr.Zero)
+            HoldGameLayer(false); // held showing it would keep its game hooked
+        ObsLog.Info(attach ? "capture: recording again" : "capture: nothing records: the captures are let go");
     }
 
-    /// <summary>The game capture's mode: any full-screen game, or (guarded) a window that is never named, so nothing is hooked.</summary>
-    static string GameCaptureMode(bool idle) => idle ? "window" : "any_fullscreen";
-
-    /// <summary>Games: the game capture's mode now ("window" with no window when it tries no hook).</summary>
-    internal string GameCaptureModeNow { get; private set; } = "";
-
-    /// <summary>Games: the game capture looks for a fullscreen game to hook, or (<paramref name="idle"/>) tries none.</summary>
-    void SetGameCaptureMode(bool idle)
+    /// <summary>
+    /// Up to 300 ms for a screen or window capture the scene shows to give its first picture again (DXGI and Windows
+    /// Graphics Capture start on their next frame): its size, then <see cref="SceneRules.PreRollFrames"/> frames drawn (the
+    /// size comes first: drawn in that frame, the canvas is black). None shown, nothing to wait for. A game's hook comes
+    /// later, as at any start.
+    /// </summary>
+    void PreRoll()
     {
-        string mode = GameCaptureMode(idle);
-        if (mode == GameCaptureModeNow)
-            return;
-        GameCaptureModeNow = mode;
-        using var d = new ObsData().Set("capture_mode", mode).Set("window", "");
-        Obs.obs_source_update(_game, d.Handle);
+        IntPtr[] shown = [.. _monitorSources.Append(_window).Where(s => s != IntPtr.Zero && Obs.obs_source_showing(s))];
+        uint? sized = null; // libobs's frame count when a capture had its size
+        for (long until = Environment.TickCount64 + 300; shown.Length > 0 && Environment.TickCount64 < until; Thread.Sleep(10))
+        {
+            sized ??= shown.Any(s => Obs.obs_source_get_width(s) > 0) ? Obs.obs_get_total_frames() : null;
+            if (sized is { } at && Obs.obs_get_total_frames() - at >= SceneRules.PreRollFrames)
+                return;
+        }
     }
 
     /// <summary>Starts or stops the replay buffer(s). Returns whether the buffer is active afterwards.</summary>
@@ -1297,23 +2118,33 @@ public sealed class CapturePipeline : IDisposable
     {
         if (!on)
             BufferError = null; // off, paused or waiting for a game (also after a failed start): not an error any more
+        _bufferWanted = on;
         if (on == BufferActive)
+        {
+            UpdateAttached(); // a replay libobs stopped by itself lets the scene go too
             return on;
+        }
         if (!on)
         {
+            using var stopping = ObsLog.Step("replay: stopping");
             Obs.obs_output_stop(_replay);
             if (_quick != IntPtr.Zero)
                 Obs.obs_output_stop(_quick);
             _camera?.SetBufferActive(false);
             _camera?.SetActive(Recording); // the buffer is still stopping: BufferActive may say true a moment longer
+            UpdateAttached();
             return false;
         }
 
+        UpdateAttached(); // before the start: its first picture is no black frame
+        using var starting = ObsLog.Step("replay: starting");
         if (FailsForTest() || !Obs.obs_output_start(_replay))
         {
             BufferError = FailsForTest() ? "Simulated encoder failure (self-test)"
                 : Obs.Utf8(Obs.obs_output_get_last_error(_replay)) ?? "The replay buffer could not start";
             ObsLog.Error($"replay start failed: {BufferError}");
+            _bufferWanted = false;
+            UpdateAttached();
             return false;
         }
         if (_quick != IntPtr.Zero && !Obs.obs_output_start(_quick))
@@ -1322,7 +2153,8 @@ public sealed class CapturePipeline : IDisposable
         _camera?.SetActive(true);
         CpuPriority.RaiseVideoThreadsSoon();
         BufferError = null;
-        _bufferStartedUtc = DateTime.UtcNow;
+        _bufferStartedMs = Environment.TickCount64;
+        _ringBytesAtStart = RingBytes();
         return true;
     }
 
@@ -1332,32 +2164,110 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>What a buffer holds now, about (its bitrate times the seconds filled): how long writing it may take.</summary>
     public long BufferBytes => Plan == null || !BufferActive ? 0
         : (long)EncoderPresets.EstimateBufferMb(Plan.MaxBitrateKbps,
-            (int)Math.Min(_s.Replay.Seconds, (DateTime.UtcNow - _bufferStartedUtc).TotalSeconds)) * 1024 * 1024;
+            (int)Math.Min(_s.Replay.Seconds, Since(_bufferStartedMs).TotalSeconds)) * 1024 * 1024;
+
+    /// <summary>The obs-ffmpeg-mux processes Kairos runs now (a recording's).</summary>
+    static HashSet<uint> Muxers()
+    {
+        uint self = (uint)Environment.ProcessId;
+        var found = new HashSet<uint>();
+        App.ProcessList.Any((pid, parent, name) =>
+        {
+            if (parent == self && name.Equals("obs-ffmpeg-mux", StringComparison.OrdinalIgnoreCase))
+                found.Add(pid);
+            return false;
+        });
+        return found;
+    }
 
     /// <summary>
-    /// Requests a save and says what happened: started, off, just starting, or one is already being written. On the
+    /// A clip in RAM is written by libobs's own obs-ffmpeg-mux process, started a moment after the save: it runs below
+    /// normal, as the disk's save does (it copies encoded data: nothing in the clip changes). Looked for 3 s at most.
+    /// </summary>
+    static void MuxerBelowNormal(HashSet<uint> before) => _ = Task.Run(async () =>
+    {
+        for (int i = 0; i < 30; i++)
+        {
+            await Task.Delay(100);
+            var fresh = Muxers();
+            fresh.ExceptWith(before);
+            foreach (uint pid in fresh)
+            {
+                try
+                {
+                    using var muxer = System.Diagnostics.Process.GetProcessById((int)pid);
+                    muxer.PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal;
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // done already
+                }
+            }
+            if (fresh.Count > 0)
+            {
+                ObsLog.Info("save: its muxer runs below normal");
+                return;
+            }
+        }
+    });
+
+    /// <summary>
+    /// The disk ring's bytes written since it was made (0 in RAM), and their count when the buffer last started: the ring
+    /// outlives a stop and start, so only the difference is the buffer's own rate.
+    /// </summary>
+    long RingBytes() => ReplayOnDisk ? DiskReplayOutput.BytesWritten("Kairos replay") : 0;
+    long _ringBytesAtStart;
+
+    /// <summary>About how big the clip a save writes now is (<see cref="SaveWatch.ClipBytes"/>).</summary>
+    /// <param name="seconds">A save of another length (on the disk only its last seconds are written); 0: the replay's own.</param>
+    long ClipBytes(bool quick, int seconds = 0)
+    {
+        double age = Since(_bufferStartedMs).TotalSeconds;
+        return SaveWatch.ClipBytes(RingBytes() - _ringBytesAtStart, age,
+            Math.Min(quick ? _s.Replay.QuickSeconds : seconds > 0 && ReplayOnDisk ? seconds : _s.Replay.Seconds, age), Plan?.MaxBitrateKbps ?? 0);
+    }
+
+    /// <summary>
+    /// Requests a save and says what happened: started, off, just starting, no room for it, or one is already being written. On the
     /// disk the clip is written straight to <paramref name="target"/> (its app's folder and name) when given.
     /// </summary>
-    public SaveWatch.Request RequestSave(bool quick, string? target = null)
+    /// <param name="seconds">A save of another length: on the disk only its last seconds are written (in RAM the whole
+    /// replay comes, cut afterwards); no camera file, like the quick clip. 0: the replay's own length.</param>
+    public SaveWatch.Request RequestSave(bool quick, string? target = null, int seconds = 0)
     {
         IntPtr output = quick ? _quick : _replay;
         if (output == IntPtr.Zero || !Obs.obs_output_active(output))
             return SaveWatch.Request.Off;
-        DateTime now = DateTime.UtcNow;
-        if (now - _bufferStartedUtc < MinBufferBeforeSave)
+        if (Since(_bufferStartedMs) < MinBufferBeforeSave)
             return SaveWatch.Request.Starting;
-        if (_saving && now - _saveRequestedUtc < SaveWatch.WriteLimit(BufferBytes))
+        // The engine's own wait (SaveWatch): a press past it on the disk was refused by the writer, and its failure took
+        // the clip still being written for this one (an update then went over it).
+        if (_saving && Since(_saveRequestedMs) < (ReplayOnDisk ? SaveWatch.DiskWriteLimit(BufferBytes) : SaveWatch.WriteLimit(BufferBytes)))
             return SaveWatch.Request.Busy;
+        long clip = ClipBytes(quick, seconds), free = SaveWatch.FreeBytes(target ?? ClipsFolder);
+        if (!SaveWatch.Fits(free, clip))
+        {
+            ObsLog.Warn($"save refused: the clip (about {clip >> 20} MB) does not fit in the {free >> 20} MB left on its disk");
+            return SaveWatch.Request.NoRoom;
+        }
 
         _saving = true;
-        _saveRequestedUtc = now;
+        Interlocked.Increment(ref _saveNumber);
+        _saveRequestedMs = Environment.TickCount64;
+        if (_folderUntold)
+            TellFolder();
         if (target != null)
-            DiskReplayOutput.PlaceNext(output, target);
+            DiskReplayOutput.PlaceNext(output, target, seconds);
+        var muxers = ReplayOnDisk ? null : Muxers();
         bool ok = CallSave(output);
+        if (ok && muxers != null)
+            MuxerBelowNormal(muxers);
         if (!ok)
             _saving = false;
-        else if (!quick)
-            _camera?.Save(); // the camera's own clip, the same moment
+        // The camera's own clip, the same moment; not while its last is still written on disk (that save would be refused
+        // and its failure would take the number of the one being written)
+        else if (!quick && seconds == 0 && (!ReplayOnDisk || _cameraSaves.IsEmpty) && _camera?.Save() == true)
+            _cameraSaves.Enqueue(SaveNumber);
         return ok ? SaveWatch.Request.Started : SaveWatch.Request.Off;
     }
 
@@ -1376,20 +2286,12 @@ public sealed class CapturePipeline : IDisposable
         lock (_outputsGate)
         {
             IntPtr[] running = [.. new[] { _replay, _quick }.Where(o => o != IntPtr.Zero && Obs.obs_output_active(o))];
-            foreach (IntPtr output in running)
-                Obs.obs_output_force_stop(output);
-            foreach (IntPtr output in running)
-            {
-                WaitInactive(output, 1000);
-                if (!Obs.obs_output_start(output))
-                    ObsLog.Warn($"replay could not start again: {Obs.Utf8(Obs.obs_output_get_last_error(output))}");
-            }
-            if (running.Length > 0)
-            {
-                _bufferStartedUtc = DateTime.UtcNow;
-                ObsLog.Info("replay: started fresh after the save");
-                CpuPriority.RaiseVideoThreadsSoon();
-            }
+            if (running.Length == 0)
+                return;
+            Restart(running, "replay");
+            _bufferStartedMs = Environment.TickCount64;
+            _ringBytesAtStart = RingBytes();
+            ObsLog.Info("replay: started fresh after the save");
         }
     }
 
@@ -1399,13 +2301,17 @@ public sealed class CapturePipeline : IDisposable
     bool FailsForTest() => FailingEncoders.Count > 0 && Choice is { } c
         && (FailingEncoders.Contains(c.Id) || (!c.NoBFrames && Plan?.BFrames > 0 && FailingEncoders.Contains(c.Id + ":bframes")));
 
-    /// <summary>A replay buffer emptied: stopped at once (what it held is dropped) and started again.</summary>
-    internal static void Restart(IntPtr output, string what)
+    /// <summary>Replay buffers emptied together: all stopped at once (what they held is dropped), then each started again.</summary>
+    internal static void Restart(IntPtr[] outputs, string what)
     {
-        Obs.obs_output_force_stop(output);
-        WaitInactive(output, 1000);
-        if (!Obs.obs_output_start(output))
-            ObsLog.Warn($"{what} could not start again: {Obs.Utf8(Obs.obs_output_get_last_error(output))}");
+        foreach (IntPtr output in outputs)
+            Obs.obs_output_force_stop(output);
+        foreach (IntPtr output in outputs)
+        {
+            WaitInactive(output, 1000);
+            if (!Obs.obs_output_start(output))
+                ObsLog.Warn($"{what} could not start again: {Obs.Utf8(Obs.obs_output_get_last_error(output))}");
+        }
         CpuPriority.RaiseVideoThreadsSoon();
     }
 
@@ -1419,6 +2325,7 @@ public sealed class CapturePipeline : IDisposable
     void OnSaved(IntPtr output, bool quick)
     {
         string? path = LastReplayPath(output);
+        Interlocked.Exchange(ref _savedNumber, SaveNumber); // before a next save can start
         _saving = false;
         if (path != null)
             ReplaySaved?.Invoke(path, quick, TrackNames);
@@ -1432,12 +2339,21 @@ public sealed class CapturePipeline : IDisposable
     /// </summary>
     public bool ToggleRecording(string? target = null)
     {
+        lock (_outputsGate)
+            return ToggleRecordingLocked(target);
+    }
+
+    bool ToggleRecordingLocked(string? target)
+    {
         if (Recording)
         {
             _recordClock.Pause(DateTime.UtcNow); // its length is what was recorded, not the time the file takes to close
-            Obs.obs_output_stop(_record);
+            using (ObsLog.Step("recording: stopping"))
+                Obs.obs_output_stop(_record);
             _camera?.StopRecord();
             _camera?.SetActive(BufferActive);
+            _recordWanted = false;
+            UpdateAttached();
             return false;
         }
 
@@ -1452,7 +2368,12 @@ public sealed class CapturePipeline : IDisposable
         _onRecordStopped = (_, _) => RecordingStopped?.Invoke(path, _recordClock.Seconds(DateTime.UtcNow), names);
         Obs.signal_handler_connect(Obs.obs_output_get_signal_handler(_record), "stop", _onRecordStopped, IntPtr.Zero);
 
-        if (Obs.obs_output_start(_record))
+        _recordWanted = true;
+        UpdateAttached(); // before the start: its first picture is no black frame
+        bool started;
+        using (ObsLog.Step("recording: starting"))
+            started = Obs.obs_output_start(_record);
+        if (started)
         {
             RecordError = null;
             _recordClock.Start(DateTime.UtcNow);
@@ -1465,6 +2386,8 @@ public sealed class CapturePipeline : IDisposable
         // For the log only: the user is shown a hint in their language (EngineApp.RecordFailedToast).
         RecordError = Obs.Utf8(Obs.obs_output_get_last_error(_record)) ?? "Recording could not start";
         ObsLog.Error($"record start failed: {RecordError}");
+        _recordWanted = false;
+        UpdateAttached();
         return false;
     }
 
@@ -1492,29 +2415,49 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>Mutes system/app/game audio capture, so Kairos's own save sound is not recorded into the next clips.</summary>
     public void SetSystemMuted(bool muted)
     {
+        _kairosMuted = muted;
         foreach (IntPtr source in _systemSources)
             Obs.obs_source_set_muted(source, muted);
+        // The default device in a failing row's place hears the sound too (review 2026-11-14: it went into the next clip).
+        if (_rowFallback != IntPtr.Zero)
+            Obs.obs_source_set_muted(_rowFallback, muted);
     }
 
     /// <summary>
     /// Each source's loudest peak (dBFS) since the previous call, for the Audio page's meters: "system" and "mic" in the
-    /// together layout, each row's id with separate sources. Separate sources measure only while someone reads: the
-    /// meters start on the first read and stop when nobody has read for a while (<see cref="ReleaseIdleMeters"/>).
+    /// together layout, each row's id with separate sources. Both measure only while someone reads: the meters start on
+    /// the first read and stop when nobody has read for a while (<see cref="ReleaseIdleMeters"/>).
     /// </summary>
     public IReadOnlyList<(string Id, double Db)> TakeLevels()
     {
-        if (_s.Audio.Layout != AudioLayout.Separate)
-            return [("system", _systemLevel.Take()), ("mic", _micLevel.Take())];
         _levelsReadUtc = DateTime.UtcNow;
+        if (_s.Audio.Layout != AudioLayout.Separate)
+        {
+            if (_meters.Count == 0)
+                StartTogetherMeters();
+            return [("system", _systemLevel.Take()), ("mic", _micLevel.Take())];
+        }
         if (_rowLevels.Count == 0)
             StartRowMeters();
         return _rowLevels.Select(r => (r.Key, r.Value.Take())).ToList();
+    }
+
+    /// <summary>All PC sound together: the system sound's sources on its meter, the microphone on its own.</summary>
+    void StartTogetherMeters()
+    {
+        foreach (IntPtr source in _systemSources)
+            AttachMeter(source, _systemLevel);
+        if (_micSource != IntPtr.Zero)
+            AttachMeter(_cleanMic != IntPtr.Zero ? _cleanMic : _micSource, _micLevel); // the recorded mic, after its noise filter and at its volume
     }
 
     /// <summary>Separate sources: each row's meter, while the Audio page reads them (none otherwise).</summary>
     readonly Dictionary<string, LevelMeter> _rowLevels = [];
     readonly Dictionary<IntPtr, (IntPtr Meter, ObsVolmeterCallback Callback)> _sourceMeters = [];
     DateTime _levelsReadUtc;
+
+    /// <summary>The libobs meters running now (the self-test checks none runs before the first read).</summary>
+    internal int MetersRunning => _meters.Count + _sourceMeters.Count;
 
     void StartRowMeters()
     {
@@ -1523,6 +2466,8 @@ public sealed class CapturePipeline : IDisposable
         foreach (var row in _s.Audio.Sources)
             foreach (IntPtr source in SourcesOf(row.Id))
                 MeterSource(source, row.Id);
+        if (_rowFallback != IntPtr.Zero && _fallbackPlan.Covered.Count > 0)
+            MeterSource(_rowFallback, _fallbackPlan.Covered[0]); // started before the Audio page opened: KeepRowFallback meters it only on a change
     }
 
     void MeterSource(IntPtr source, string rowId)
@@ -1537,21 +2482,24 @@ public sealed class CapturePipeline : IDisposable
             FreeMeter(meter);
     }
 
-    /// <summary>The engine's 5-second tick: separate sources stop measuring once the Audio page stopped reading.</summary>
+    /// <summary>The engine's 5-second tick: the sources stop measuring once the Audio page stopped reading.</summary>
     public void ReleaseIdleMeters()
     {
-        if (_rowLevels.Count == 0 || DateTime.UtcNow - _levelsReadUtc < TimeSpan.FromSeconds(5))
+        if (_rowLevels.Count == 0 && _meters.Count == 0 || DateTime.UtcNow - _levelsReadUtc < TimeSpan.FromSeconds(5))
             return;
         foreach (IntPtr source in _sourceMeters.Keys.ToList())
             UnmeterSource(source);
         _rowLevels.Clear();
+        _meters.ForEach(FreeMeter);
+        _meters.Clear();
+        ObsLog.Info("audio: meters off");
     }
 
     public EngineStatus GetStatus()
     {
         IntPtr video = Obs.obs_get_video();
         int target = _s.Replay.Seconds;
-        int filled = BufferActive ? (int)Math.Min(target, (DateTime.UtcNow - _bufferStartedUtc).TotalSeconds) : 0;
+        int filled = BufferActive ? (int)Math.Min(target, Since(_bufferStartedMs).TotalSeconds) : 0;
         return new EngineStatus(
             BufferActive, Recording, Obs.obs_get_active_fps(), Obs.obs_get_lagged_frames(),
             video == IntPtr.Zero ? 0 : Obs.video_output_get_skipped_frames(video),
@@ -1565,13 +2513,17 @@ public sealed class CapturePipeline : IDisposable
             Recording ? (long)Obs.obs_output_get_total_bytes(_record) : 0,
             CaptureNotice,
             QuietRows,
-            Choice != null && Choice.Codec != _video.Codec && _encoders?.Excluded.Count > 0 ? EncoderCatalog.CodecName(_video.Codec) : null,
+            Choice != null && Choice.Codec != _video.Codec && !Hdr && _encoders?.Excluded.Count > 0 ? EncoderCatalog.CodecName(_video.Codec) : null,
             _s.Audio.Layout == AudioLayout.Together && _s.Audio.System ? ObsLog.AudioDevices.SystemDevice : null,
             Auto,
-            CameraOn: CameraOn,
+            CameraOn: CameraOn && CameraHasPicture,
             DiskFellBack: DiskFellBack,
             RenderedFrames: Obs.obs_get_total_frames(),
-            AudioRowsHeardOn: _heardOn);
+            AudioRowsHeardOn: _heardOn,
+            FailedAudioRows: FailedRows,
+            FolderBlocked: FolderBlocked,
+            FolderUnusable: FolderUnusable,
+            CameraBusy: _camera?.NoPicture(DateTime.UtcNow) == true);
     }
 
     /// <summary>libobs's frame counters now (what the lag guard and Automatic watch).</summary>
@@ -1585,15 +2537,30 @@ public sealed class CapturePipeline : IDisposable
 
     void ReleaseRecordOutput() => ReleaseRecord(ref _record, _onRecordStopped);
 
+    /// <summary>Callbacks of outputs that never stopped: libobs may still call them.</summary>
+    static readonly List<ObsSignalCallback> KeptStopped = [];
+
     /// <summary>Stops a recording output (waiting up to 5 s for its file to close) and lets it go.</summary>
     internal static void ReleaseRecord(ref IntPtr output, ObsSignalCallback? stopped)
     {
         if (output == IntPtr.Zero)
             return;
+        using var step = ObsLog.Step("recording: stopping and letting its output go");
         if (Obs.obs_output_active(output))
         {
             Obs.obs_output_stop(output);
             WaitInactive(output, 5000);
+            if (Obs.obs_output_active(output) && GraphicsDevice.Lost())
+            {
+                // Never finishing (no packet comes on a lost device): obs_output_release would wait for it with no limit, on
+                // the window thread. Left as it is, its callback with it: Kairos starts again. On a working device a slow stop
+                // (a recording behind real time) is waited for: its file closes.
+                ObsLog.Warn("recording: its output did not stop: left as it is");
+                if (stopped != null)
+                    KeptStopped.Add(stopped);
+                output = IntPtr.Zero;
+                return;
+            }
         }
         if (stopped != null)
             Obs.signal_handler_disconnect(Obs.obs_output_get_signal_handler(output), "stop", stopped, IntPtr.Zero);
@@ -1605,6 +2572,7 @@ public sealed class CapturePipeline : IDisposable
     {
         if (output == IntPtr.Zero)
             return;
+        using var step = ObsLog.Step("replay: stopping and letting an output go");
         if (Obs.obs_output_active(output))
             Obs.obs_output_force_stop(output);
         if (callback != null)
@@ -1617,10 +2585,13 @@ public sealed class CapturePipeline : IDisposable
     {
         lock (_outputsGate)
             TeardownLocked();
+        _gameProcess?.Dispose();
+        _gameProcess = null;
     }
 
     void TeardownLocked()
     {
+        using var step = ObsLog.Step("rebuild: taking the pipeline down");
         if (_onUnhooked != null)
         {
             // Returns once a signal under way has ended: none comes after the sources go.
@@ -1634,30 +2605,50 @@ public sealed class CapturePipeline : IDisposable
         ReleaseRecordOutput();
         _camera?.Dispose(); // its outputs use the main sound encoder: they go first
         _camera = null;
+        lock (_cardGate)
+        {
+            _card?.Dispose();
+            _card = null;
+        }
         ReleaseReplay(ref _quick, _onQuickSaved);
         ReleaseReplay(ref _replay, _onReplaySaved);
         if (_onDiskFailed != null)
             DiskReplayOutput.Failed -= _onDiskFailed;
 
-        if (_videoEncoder != IntPtr.Zero)
-            Obs.obs_encoder_release(_videoEncoder);
-        _videoEncoder = IntPtr.Zero;
-        foreach (IntPtr enc in _audioEncoders)
-            Obs.obs_encoder_release(enc);
-        _audioEncoders.Clear();
+        using (ObsLog.Step("rebuild: letting the encoders go"))
+        {
+            if (_videoEncoder != IntPtr.Zero)
+                Obs.obs_encoder_release(_videoEncoder);
+            _videoEncoder = IntPtr.Zero;
+            foreach (IntPtr enc in _audioEncoders)
+                Obs.obs_encoder_release(enc);
+            _audioEncoders.Clear();
+        }
 
         if (_micSource != IntPtr.Zero && _micTap != null)
             Obs.obs_source_remove_audio_capture_callback(_micSource, _micTap, IntPtr.Zero);
         _micSource = IntPtr.Zero;
+        _micProbe = null;
+        _micVerdict = MicChannels.Verdict.Undecided;
+        _monoForced = false;
         _voice?.SetMicConnected(false);
 
         foreach (var meter in _meters)
             FreeMeter(meter);
         _meters.Clear();
 
-        for (uint channel = ChannelVideo; channel < 64; channel++)
-            Obs.obs_set_output_source(channel, IntPtr.Zero);
+        using (ObsLog.Step("rebuild: letting the sources go"))
+            for (uint channel = ChannelVideo; channel < 64; channel++)
+                Obs.obs_set_output_source(channel, IntPtr.Zero);
         _systemSources.Clear();
+        _desktop = IntPtr.Zero;
+        _desktopWithoutKairos = false;
+        _gameSound = _gameFallback = _rowFallback = IntPtr.Zero;
+        _gameSoundFor = _gameSoundRoot = 0;
+        _gameSoundFollowed = default;
+        _fallbackPlan = FallbackPlan.None;
+        _offDefault = null;
+        _cleanMic = IntPtr.Zero;
         foreach (IntPtr source in _sourceMeters.Keys.ToList())
             UnmeterSource(source);
         _rowLevels.Clear();
@@ -1671,6 +2662,7 @@ public sealed class CapturePipeline : IDisposable
             Obs.obs_source_release(source);
         }
         _sources.Clear();
+        _monitorSources.Clear(); // released with the rest: a late UseWgcForScreen or ApplyCursor touches none
         if (_scene != IntPtr.Zero)
         {
             // libobs 32 registers scenes on the main canvas; only obs_source_remove takes it off the canvas.
@@ -1679,9 +2671,253 @@ public sealed class CapturePipeline : IDisposable
             Obs.obs_scene_release(_scene);
         }
         _scene = IntPtr.Zero;
+        _attached = false;
         _saving = false;
         ObsHost.DrainDestroyQueue();
     }
 
     public void Dispose() => Teardown();
+
+    /// <summary>Game sound only: the game's own sound (<see cref="KeepGameSound"/>), and the process it is the tree of.</summary>
+    IntPtr _gameSound;
+    uint _gameSoundFor, _gameSoundRoot, _gameOwnRoot;
+    /// <summary>
+    /// The game last in front while it runs, and whether it was taken in a window (<see cref="GameSound.Follow"/>): heard
+    /// even when its picture cannot be hooked.
+    /// </summary>
+    (uint Pid, bool Windowed) _gameSoundFollowed;
+    long _followedLookAt;
+    Task<(uint Own, uint Root)>? _launcherLook;
+    long _launcherLookAt;
+
+    /// <summary>
+    /// Game sound only, once a second: the game's sound from its whole process tree (<see cref="AudioPartition.GameRoot"/>,
+    /// looked up once a game): the hooked game's, else the game in front's (<see cref="GameSound"/>); nothing while there
+    /// is neither. Asked every second: a capture that failed is tried again.
+    /// </summary>
+    void KeepGameSound()
+    {
+        if (_gameSound == IntPtr.Zero)
+            return;
+        uint game = GameSound.Pid(GameTargetNow.Length > 0 && _gameProcess is { } p ? (uint)p.Id : 0, _gameSoundFollowed.Pid);
+        if (game != _gameSoundFor)
+        {
+            _gameSoundFor = game;
+            var processes = game == 0 ? [] : App.ProcessList.All();
+            _gameSoundRoot = _gameOwnRoot = game == 0 ? 0 : AudioPartition.GameRoot(processes, game, App.ProcessList.StartedAt, pid => App.ForegroundApp.ImagePath((int)pid));
+            if (_gameSoundRoot != game && processes.FirstOrDefault(q => q.Pid == _gameSoundRoot).Name is { } top)
+                ObsLog.Info($"audio: game sound from its process tree under {top}");
+            _launcherLookAt = 0;
+        }
+        // Its launcher's own sound with it (AudioPartition.WithLauncher), looked at off this thread every 10 s: a voice
+        // chat joined later starts playing then.
+        if (_launcherLook is { IsCompleted: true } look)
+        {
+            _launcherLook = null;
+            if (look.IsCompletedSuccessfully && look.Result.Own == _gameOwnRoot && look.Result.Root != _gameSoundRoot)
+            {
+                _gameSoundRoot = look.Result.Root;
+                if (_gameSoundRoot != _gameOwnRoot)
+                    ObsLog.Info($"audio: game sound with its launcher {App.ProcessList.NameOf(_gameSoundRoot)} (it plays sound itself)");
+            }
+        }
+        else if (_launcherLook == null && _gameOwnRoot != 0 && Environment.TickCount64 >= _launcherLookAt)
+        {
+            _launcherLookAt = Environment.TickCount64 + 10_000;
+            uint own = _gameOwnRoot;
+            _launcherLook = Task.Run(() => (own, AudioPartition.WithLauncher(App.ProcessList.All(), own, CoreAudio.ProcessesWithSound(),
+                App.ProcessList.SelfName, App.ProcessList.StartedAt)));
+        }
+        Retarget(_gameSound, _gameSoundRoot);
+        // Its sound cannot be captured: all the PC's sound meanwhile, silently, while the game's is tried again.
+        bool failing = ProcessAudioSource.Failing(_gameSound);
+        if (failing && _gameFallback == IntPtr.Zero)
+        {
+            _gameFallback = DeviceSource("wasapi_output_capture", "", "All PC sound");
+            AddSystemSound(_gameFallback);
+            Obs.obs_set_output_source(ChannelExtraSound, _gameFallback);
+            ObsLog.Info("audio: the game's sound cannot be captured: all the PC's sound meanwhile");
+        }
+        else if (!failing && _gameFallback != IntPtr.Zero)
+        {
+            DropSource(_gameFallback, ChannelExtraSound);
+            _gameFallback = IntPtr.Zero;
+            ObsLog.Info("audio: the game's own sound again");
+        }
+    }
+
+    /// <summary>All the PC's sound while the game's cannot be captured (<see cref="KeepGameSound"/>).</summary>
+    IntPtr _gameFallback;
+
+    /// <summary>
+    /// Separate sources: all the PC's sound (the default device's) while app rows' own sound cannot be captured
+    /// (<see cref="FailedRows"/>): in their tracks, and in the mix in place of the app rows it holds (none twice), by
+    /// <see cref="RowFallback"/>'s rules (never while a row is muted: it would be recorded). Their own captures are tried
+    /// again meanwhile; once they all run, each row is its own again.
+    /// </summary>
+    IntPtr _rowFallback;
+    /// <summary>Kairos's save or screenshot sound is playing (<see cref="SetSystemMuted"/>).</summary>
+    bool _kairosMuted;
+    FallbackPlan _fallbackPlan = FallbackPlan.None;
+    /// <summary>The rows whose app plays on another device than the default one (the watcher's look, every 2 s).</summary>
+    IReadOnlySet<string> _rowsOffDefault = new HashSet<string>();
+
+    /// <summary>A row's libobs mixers now: a row whose sound is in <see cref="_rowFallback"/> leaves the mix while that runs.</summary>
+    uint MixersOf(AudioSource row) =>
+        _plan.MixersFor(row.Id) & (_rowFallback != IntPtr.Zero && _fallbackPlan.LeaveMix.Contains(row.Id) ? ~1u : ~0u);
+
+    /// <summary>Separate sources, every 2 s and when a row is muted or turned: <see cref="_rowFallback"/> comes and goes with the failing rows.</summary>
+    /// <param name="relevel">A row's volume may have changed: the stand-in's follows.</param>
+    void KeepRowFallback(bool relevel = false)
+    {
+        var failing = FailedRows;
+        var plan = RowFallback.Plan([.. _s.Audio.Sources.Where(r => !r.Kind.IsDevice())
+            .Select(r => new FallbackRow(r.Id, failing.Contains(r.Id), _live.For(r.Id).Muted, _rowsOffDefault.Contains(r.Id)))]);
+        bool same = plan.Same(_fallbackPlan);
+        if (same && !(relevel && _rowFallback != IntPtr.Zero))
+            return;
+        if (!same)
+        {
+            _fallbackPlan = plan;
+            if (_rowFallback != IntPtr.Zero)
+                UnmeterSource(_rowFallback);
+            if (_rowFallback != IntPtr.Zero && !plan.Use)
+            {
+                DropSource(_rowFallback);
+                _rowFallback = IntPtr.Zero;
+                if (plan.Covered.Count == 0)
+                    ObsLog.Info("audio: each row's own sound again");
+            }
+            else if (_rowFallback == IntPtr.Zero && plan.Use)
+            {
+                _rowFallback = DeviceSource("wasapi_output_capture", "", "All PC sound");
+                Limit(_rowFallback);
+                OnFreeChannel(_rowFallback);
+                ObsLog.Info($"audio: {string.Join(", ", plan.Covered)} cannot be captured: all the PC's sound in their place meanwhile");
+            }
+            if (!plan.Use && plan.Covered.Count > 0)
+                ObsLog.Info($"audio: {string.Join(", ", plan.Covered)} cannot be captured, and all the PC's sound would hold a muted row: nothing in their place");
+            foreach (var r in _s.Audio.Sources.Where(r => !r.Kind.IsDevice()))
+                foreach (IntPtr source in SourcesOf(r.Id))
+                    Obs.obs_source_set_audio_mixers(source, MixersOf(r));
+        }
+        if (_rowFallback == IntPtr.Zero)
+            return;
+        uint tracks = 1u;
+        foreach (string id in plan.Covered)
+            tracks |= _plan.MixersFor(id);
+        Obs.obs_source_set_audio_mixers(_rowFallback, tracks);
+        // In one row's place: at that row's volume. In several rows' place: as recorded. Never muted by a row: a covered
+        // row is not muted, and none is while this runs.
+        SetVolume(_rowFallback, plan.Covered.Count == 1 ? _live.For(plan.Covered[0]).Volume : 1);
+        Obs.obs_source_set_muted(_rowFallback, _kairosMuted);
+        MeterSource(_rowFallback, plan.Covered[0]); // only while the meters run
+    }
+
+    /// <summary>The recorded microphone when it is a noise-suppressed copy of <see cref="_micSource"/> (Smart Save hears that one).</summary>
+    IntPtr _cleanMic;
+
+    /// <summary>The microphone's sources: the one opened, and its noise-suppressed copy when there is one.</summary>
+    IEnumerable<IntPtr> Mics => new[] { _micSource, _cleanMic }.Where(m => m != IntPtr.Zero);
+
+    /// <summary>The recorded microphone is a noise-suppressed copy (for the self-test).</summary>
+    internal bool NoiseSuppressedCopy => _cleanMic != IntPtr.Zero;
+
+    const string NoiseFilter = "Kairos noise suppression";
+
+    /// <summary>
+    /// The microphone as it is recorded: with "Noise suppression" on, through libobs's own filter with RNNoise (on the
+    /// CPU; this libobs build has no NVIDIA filter). Smart Save hears a source after its
+    /// filters, so while it listens the recorded microphone is a second capture of the same device and Smart Save keeps
+    /// the one it always had, untouched.
+    /// </summary>
+    IntPtr RecordedMic(IntPtr mic, string name)
+    {
+        if (!_s.Audio.NoiseSuppression || !ObsHost.LoadFilters())
+            return mic;
+        IntPtr recorded = _voice == null ? mic : InputSource(MicId, name + " (noise suppressed)");
+        using (var d = new ObsData().Set("method", "rnnoise"))
+            AddFilter(recorded, "noise_suppress_filter", NoiseFilter, d);
+        if (recorded != mic)
+            _cleanMic = recorded;
+        return recorded;
+    }
+
+    /// <summary>Takes a sound source out of the recording at once: its output channel, its meters (they start again on the next read), libobs's.</summary>
+    void DropSource(IntPtr source, uint channel = 0)
+    {
+        UnmeterSource(source);
+        if (_systemSources.Remove(source))
+        {
+            _meters.ForEach(FreeMeter);
+            _meters.Clear();
+        }
+        if (_channels.Remove(source, out uint routed))
+            channel = routed;
+        if (channel != 0)
+            Obs.obs_set_output_source(channel, IntPtr.Zero);
+        _sources.Remove(source);
+        Obs.obs_source_remove(source);
+        Obs.obs_source_release(source);
+    }
+
+    /// <summary>
+    /// The system sound's capture hears Kairos's own save sound, so it is muted while that plays: only a playback
+    /// device's own capture does (All PC sound, or the game's fallback). An app's or the game's own sound, and every
+    /// app's sound but Kairos's, never hear it.
+    /// </summary>
+    public bool HearsKairos => _desktop != IntPtr.Zero && !_desktopWithoutKairos || _gameFallback != IntPtr.Zero || _rowFallback != IntPtr.Zero;
+
+    /// <summary>All PC sound together: its source on <see cref="ChannelDesktop"/>, and whether it is every app's sound but Kairos's.</summary>
+    IntPtr _desktop;
+    bool _desktopWithoutKairos;
+
+    /// <summary>The playback device's own capture (the chosen device, or Windows's default).</summary>
+    IntPtr DesktopSource() => DeviceSource("wasapi_output_capture", _s.Audio.SystemDevice, "Desktop audio");
+
+    /// <summary>
+    /// The 5 s tick, while All PC sound is every app's but Kairos's: back to the device's own capture, in place, when
+    /// Windows does not give that sound (for the rest of this session) or an app now plays on another device (the
+    /// capture would take it, or a mixer app's copy twice); else the capture is asked again (a failed one is retried).
+    /// </summary>
+    void KeepDesktop()
+    {
+        if (!_desktopWithoutKairos)
+            return;
+        if (ProcessAudioSource.Failing(_desktop))
+        {
+            ProcessAudioSupport.ExcludeFailed = true;
+            DesktopFromDevice("Windows did not give the sound without Kairos");
+        }
+        else if (_offDefault is { IsCompletedSuccessfully: true, Result: true })
+            DesktopFromDevice("an app plays on another device");
+        else
+            Retarget(_desktop, (uint)Environment.ProcessId, exclude: true);
+        // The look at every device's sessions runs off the engine's thread (a sleeping Bluetooth device can be slow to answer).
+        if (_desktopWithoutKairos && _offDefault is null or { IsCompleted: true })
+            _offDefault = Task.Run(CoreAudio.OthersPlayOffDefault);
+    }
+
+    /// <summary>The last look at whether an app plays on another device (<see cref="KeepDesktop"/>).</summary>
+    Task<bool>? _offDefault;
+
+    /// <summary>Points a process sound source at <paramref name="pid"/> (asked again: a capture that failed is retried).</summary>
+    static void Retarget(IntPtr source, uint pid, bool exclude = false)
+    {
+        using var d = new ObsData().Set("pid", (long)pid).Set("exclude", exclude);
+        Obs.obs_source_update(source, d.Handle);
+    }
+
+    /// <summary>Swaps the system sound to the playback device's own capture, with no rebuild: the replay carries on.</summary>
+    void DesktopFromDevice(string why)
+    {
+        IntPtr old = _desktop;
+        IntPtr desktop = DesktopSource();
+        DropSource(old); // its channel is the new one's next
+        AddSystemSound(desktop);
+        Obs.obs_set_output_source(ChannelDesktop, desktop);
+        _desktop = desktop;
+        _desktopWithoutKairos = false;
+        ObsLog.Info($"system sound: from the playback device again ({why})");
+    }
 }

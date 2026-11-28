@@ -75,7 +75,7 @@ public static class Av1ExtensionNoteTests
     }
 
     [Test]
-    public static void Each_format_says_its_size_and_only_what_this_pc_still_needs()
+    public static void Each_format_says_only_its_size_and_one_the_card_lacks_is_greyed()
     {
         Text.Language = "en";
         var s = new AppSettings();
@@ -84,22 +84,13 @@ public static class Av1ExtensionNoteTests
         vm.SeedSettings(s);
         try
         {
-            // A GTX 1660 Ti on a Windows without the HEVC extension.
+            // A GTX 1660 Ti on a Windows without the HEVC extension: no notes (owner, 2026-11-26: read as "not supported").
             SettingsViewModel.Plays = c => c == VideoCodec.H264;
             vm.Seed(null, new Kairos.App.CapsDto([], [], [], [], ["obs_nvenc_hevc_tex", "obs_nvenc_h264_tex", "obs_x264"], "32.2.2"));
-            Assert.Equal(Text.Get("quality.unsupported"), vm.Av1Tip, "no AV1 on the card: says so");
-            Assert.Equal(Text.Get("quality.codecHevcNeedsExtension"), vm.HevcTip, "HEVC: its size, and the extension Windows lacks");
+            Assert.Equal(Text.Get("quality.codecAv1Tip"), vm.Av1Tip, "no AV1 on the card: its size, the card greyed");
+            Assert.True(!vm.Av1Available && vm.HevcAvailable, "greyed: AV1 only");
+            Assert.Equal(Text.Get("quality.codecHevcTip"), vm.HevcTip, "HEVC: its size, nothing of an extension");
             Assert.Equal(Text.Get("quality.codecH264Tip"), vm.H264Tip, "H.264: plays everywhere");
-
-            // An RTX 4070 on a Windows with both extensions: only the sizes.
-            SettingsViewModel.Plays = _ => true;
-            vm.Seed(null, new Kairos.App.CapsDto([], [], [], [], ["obs_nvenc_av1_tex", "obs_nvenc_hevc_tex", "obs_nvenc_h264_tex", "obs_x264"], "32.2.2"));
-            Assert.Equal(Text.Get("quality.codecAv1Tip"), vm.Av1Tip, "AV1 plays: its size only");
-            Assert.Equal(Text.Get("quality.codecHevcTip"), vm.HevcTip, "HEVC plays: its size only");
-
-            SettingsViewModel.Plays = c => c != VideoCodec.Av1;
-            vm.Seed(null, new Kairos.App.CapsDto([], [], [], [], ["obs_nvenc_av1_tex", "obs_nvenc_hevc_tex", "obs_nvenc_h264_tex", "obs_x264"], "32.2.2"));
-            Assert.Equal(Text.Get("quality.codecAv1NeedsExtension"), vm.Av1Tip, "AV1 without its extension: the free extension");
         }
         finally
         {

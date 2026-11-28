@@ -7,9 +7,17 @@ namespace Kairos.Ui;
 /// <summary>The share panel over the settings window. Logic lives in <see cref="ShareViewModel"/>.</summary>
 public partial class ShareOverlay : UserControl
 {
+    /// <summary>The picture on the card while the panel plays; null on a card that cannot (the processor's way).</summary>
+    internal GpuVideo? OpenCard(double aspect) => CardPreview.Parent is FrameworkElement area ? GpuVideo.Create(CardPreview, area, aspect) : null;
+
     public ShareOverlay()
     {
         InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            if (DataContext is ShareViewModel { Host: WpfShareHost host })
+                host.CardFor = OpenCard;
+        };
         // Copy dragged out: the copy made to fit the size, or the clip (into Discord, a chat, a folder).
         FileDrag.Attach(CopyTile, () => Vm?.DragFile, () => Vm?.PrepareDrag());
         IsVisibleChanged += (_, e) =>
@@ -25,12 +33,10 @@ public partial class ShareOverlay : UserControl
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
+        // Esc closes the panel; a post goes on behind it (only the footer's Cancel stops one).
         if (e.Key == Key.Escape && Vm is { } vm)
         {
-            if (vm.IsWorking)
-                vm.CancelCommand.Execute(null);
-            else
-                vm.CloseCommand.Execute(null);
+            vm.CloseCommand.Execute(null);
             e.Handled = true;
         }
         // Space plays and pauses the cut, except while typing or on a button (where Space presses it).

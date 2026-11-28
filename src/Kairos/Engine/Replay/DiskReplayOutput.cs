@@ -11,8 +11,9 @@ namespace Kairos.Engine.Replay;
 /// signal "saved", so starting, stopping, saving and starting fresh go through the same calls; and "save_failed" when a
 /// clip could not be written (replay_buffer stays silent then). Settings: "directory" and "format" (the clip's folder and
 /// name, as replay_buffer), "seconds", "ring_path", "ring_bytes" and "keep_seconds" (its ring file and the longest clip
-/// asked of it); or "share": the name of the output whose ring it takes its clips from (the quick clip: no writes of its
-/// own). Registered once, after libobs starts.
+/// asked of it), "recoverable" and "tracks" (the main replay: kept for a recovery after a crash, its track names); or
+/// "share": the name of the output whose ring it takes its clips from (the quick clip: no writes of its own). Registered
+/// once, after libobs starts.
 /// </summary>
 public static unsafe class DiskReplayOutput
 {
@@ -31,12 +32,27 @@ public static unsafe class DiskReplayOutput
     /// name, as NVIDIA writes into the game's folder): no move afterwards for an antivirus or a thumbnail to get in the
     /// way of. False when <paramref name="output"/> is not one of these (a replay in RAM).
     /// </summary>
-    public static bool PlaceNext(IntPtr output, string path)
+    /// <param name="seconds">The next clip holds only its last this many seconds (a save of another length); 0: its own.</param>
+    public static bool PlaceNext(IntPtr output, string path, double seconds = 0)
     {
         if (!Outputs.TryGetValue(output, out var state))
             return false;
         state.NextPath = path;
+        Interlocked.Exchange(ref state.NextSeconds, seconds);
         return true;
+    }
+
+    /// <summary>How long the next clip of an output with <paramref name="seconds"/> is when <paramref name="asked"/> (0: its own).</summary>
+    internal static double ClipSeconds(double seconds, double asked) => asked > 0 ? Math.Min(asked, seconds) : seconds;
+
+    /// <summary>
+    /// The clips folder changed without a rebuild: a clip of <paramref name="output"/> with no path placed (the camera's)
+    /// goes into <paramref name="folder"/> from now on. Nothing for a replay in RAM.
+    /// </summary>
+    public static void SetDirectory(IntPtr output, string folder)
+    {
+        if (Outputs.TryGetValue(output, out var state))
+            state.Directory = folder;
     }
 
     /// <summary>A ring could not be written: the pipeline goes back to RAM.</summary>
@@ -109,10 +125,13 @@ public static unsafe class DiskReplayOutput
         public ReplayRing? Ring;
         public string? Share;
         public string Directory = "", Format = "";
-        public double Seconds;
+        public double Seconds, NextSeconds;
         public string? LastPath, NextPath;
         public int Saving;
         public Task? SaveTask;
+        /// <summary>Held while a signal is sent; <see cref="Gone"/>: libobs freed the output, a save still running signals nothing.</summary>
+        public readonly object Gate = new();
+        public bool Gone;
 
         public State? RingOwner => Share == null ? this : Rings.GetValueOrDefault(Share);
     }
@@ -134,8 +153,12 @@ public static unsafe class DiskReplayOutput
             };
             if (state.Share == null)
             {
+                bool recoverable = Obs.obs_data_get_int(settings, "recoverable") != 0;
                 state.Ring = new ReplayRing(Obs.Utf8(Obs.obs_data_get_string(settings, "ring_path"))!, Obs.obs_data_get_int(settings, "ring_bytes"),
-                    Obs.obs_data_get_int(settings, "keep_seconds"));
+                    Obs.obs_data_get_int(settings, "keep_seconds"), recoverable: recoverable);
+                if (recoverable) // what a recovery after a crash names and writes the clip with ("tracks": one name a line)
+                    state.Ring.Describe(state.Seconds, (Obs.Utf8(Obs.obs_data_get_string(settings, "tracks")) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries),
+                        () => Streams(state));
                 state.Ring.Failed += e =>
                 {
                     ObsLog.Error($"replay on the disk: writing failed: {e.Message}");
@@ -148,6 +171,7 @@ public static unsafe class DiskReplayOutput
             IntPtr signals = Obs.obs_output_get_signal_handler(output);
             Obs.signal_handler_add(signals, "void saved()");
             Obs.signal_handler_add(signals, "void save_failed()");
+            Obs.signal_handler_add(signals, "void save_empty()");
             IntPtr procs = Obs.obs_output_get_proc_handler(output);
             Obs.proc_handler_add(procs, "void save()", &Save, handle);
             Obs.proc_handler_add(procs, "void get_last_replay(out string path)", &GetLastReplay, handle);
@@ -169,12 +193,17 @@ public static unsafe class DiskReplayOutput
             var state = (State)handle.Target!;
             // A clip being written finishes first (replay_buffer waits for its writer too): it uses the encoders.
             if (state.SaveTask is { IsCompleted: false } saving && !saving.Wait(TimeSpan.FromSeconds(60)))
-                ObsLog.Warn("replay on the disk: a clip was still being written as its replay went");
+                ObsLog.Warn("replay on the disk: a clip was still being written as its replay went: its ring is closed once it ends");
+            lock (state.Gate)
+                state.Gone = true; // its "saved" would go to an output libobs frees next
             Outputs.TryRemove(state.Output, out _);
-            if (state.Ring != null)
+            if (state.Ring is { } ring)
             {
                 Rings.TryRemove(new KeyValuePair<string, State>(state.Name, state));
-                state.Ring.Dispose();
+                if (state.SaveTask is { IsCompleted: false } still)
+                    still.ContinueWith(_ => ring.Dispose(), TaskScheduler.Default); // its file is still being read
+                else
+                    ring.Dispose();
             }
             handle.Free();
         }
@@ -243,21 +272,32 @@ public static unsafe class DiskReplayOutput
         {
             var state = (State)GCHandle.FromIntPtr(data).Target!;
             if (Interlocked.Exchange(ref state.Saving, 1) == 1)
+            {
+                // One clip at a time: this one is not written (the pipeline had said "started"). Its name and length go,
+                // or the next save took them; the pipeline hears it after this call returns, as from a failed write.
+                state.NextPath = null;
+                Interlocked.Exchange(ref state.NextSeconds, 0);
+                ObsLog.Warn("replay on the disk: a save came while the last clip was still being written: not saved");
+                Task.Run(() => Signal(state, "save_failed"));
                 return;
+            }
             state.SaveTask = Task.Run(() =>
             {
                 try
                 {
+                    // Below the game for the CPU and the disk (Windows's background mode): it copies encoded data, so
+                    // only how long the write takes changes, never the clip.
+                    CpuPriority.Background(true);
                     SaveNow(state);
                 }
                 catch (Exception e)
                 {
                     ObsLog.Error($"replay on the disk: the clip could not be written: {e.Message}");
-                    Signal(state, "save_failed"); // the pipeline says so now, not after the write limit
+                    Done(state, "save_failed"); // the pipeline says so now, not after the write limit
                 }
                 finally
                 {
-                    Volatile.Write(ref state.Saving, 0);
+                    CpuPriority.Background(false);
                 }
             });
         }
@@ -269,16 +309,27 @@ public static unsafe class DiskReplayOutput
 
     static void Signal(State state, string signal)
     {
-        var cd = new CallData();
-        Obs.signal_handler_signal(Obs.obs_output_get_signal_handler(state.Output), signal, ref cd);
-        Obs.FreeCallData(ref cd);
+        lock (state.Gate)
+        {
+            if (state.Gone)
+                return;
+            var cd = new CallData();
+            Obs.signal_handler_signal(Obs.obs_output_get_signal_handler(state.Output), signal, ref cd);
+            Obs.FreeCallData(ref cd);
+        }
     }
 
     /// <summary>The last seconds into an MP4 named as replay_buffer names it, then "saved" (as replay_buffer signals it).</summary>
     static void SaveNow(State state)
     {
         var owner = state.RingOwner ?? throw new IOException("its replay is gone");
-        var slice = owner.Ring!.Take(state.Seconds) ?? throw new IOException("nothing to save yet");
+        var slice = owner.Ring!.Take(ClipSeconds(state.Seconds, Interlocked.Exchange(ref state.NextSeconds, 0)));
+        if (slice == null)
+        {
+            ObsLog.Info("replay on the disk: nothing to save yet");
+            Done(state, "save_empty");
+            return;
+        }
         ObsLog.Info(App.LogLines.RingClip(slice.Pictures, slice.PictureShare, slice.PictureBehind));
         string? path = Interlocked.Exchange(ref state.NextPath, null);
         if (path == null)
@@ -289,8 +340,21 @@ public static unsafe class DiskReplayOutput
         }
         System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var (video, audio) = Streams(owner);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         state.LastPath = RingMuxer.Write(path, video, audio, slice);
-        Signal(state, "saved");
+        // A slow drive or a game holding every core shows here (the save runs at the game's level).
+        ObsLog.Info($"replay on the disk: clip written in {clock.ElapsedMilliseconds} ms ({new FileInfo(state.LastPath).Length >> 20} MB)");
+        Done(state, "saved");
+    }
+
+    /// <summary>
+    /// The write is over: the next save may start, then the pipeline hears how it went. In that order: a save pressed the
+    /// moment "saved" is heard was refused as one still being written (and clearing after would free the next one's).
+    /// </summary>
+    static void Done(State state, string signal)
+    {
+        Volatile.Write(ref state.Saving, 0);
+        Signal(state, signal);
     }
 
     /// <summary>The ring owner's encoders as the MP4 needs them (their header bytes exist once they started).</summary>
@@ -298,7 +362,7 @@ public static unsafe class DiskReplayOutput
     {
         IntPtr v = Obs.obs_output_get_video_encoder(owner.Output);
         var video = new StreamInfo(Obs.Utf8(Obs.obs_encoder_get_codec(v))!, (int)Obs.obs_encoder_get_width(v), (int)Obs.obs_encoder_get_height(v),
-            0, 0, Extra(v));
+            0, 0, Extra(v), Hdr: Obs.video_output_get_format(Obs.obs_encoder_video(v)) == ObsConst.VideoFormatP010); // the camera's view stays SDR
         var audio = new List<StreamInfo>();
         for (nuint i = 0; i < 6; i++)
         {

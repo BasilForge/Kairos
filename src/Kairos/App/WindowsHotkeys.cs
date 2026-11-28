@@ -31,7 +31,7 @@ sealed class WindowsHotkeys : NativeWindow, IDisposable
         var refused = new List<string>();
         foreach (var (id, hotkey) in keys)
         {
-            if (HotkeyParser.IsMouse(hotkey.Key))
+            if (!Registers(hotkey))
                 continue;
             if (RegisterHotKey(Handle, _ids.Count + 1, Modifiers(hotkey), (uint)hotkey.Key))
                 _ids.Add(id);
@@ -40,6 +40,12 @@ sealed class WindowsHotkeys : NativeWindow, IDisposable
         }
         return refused;
     }
+
+    /// <summary>
+    /// Whether Windows gets the hotkey too. A Windows hotkey takes the press from the app in front, so a key games use (F2,
+    /// a letter) stays the game's and only the looks hear it; the mouse's buttons are the looks' alone.
+    /// </summary>
+    internal static bool Registers(Hotkey hotkey) => !HotkeyParser.IsMouse(hotkey.Key) && !HotkeyParser.UsedInGames(hotkey);
 
     /// <summary>Lets every key go (a hotkey box takes them while the user types one).</summary>
     public void Release()

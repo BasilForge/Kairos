@@ -36,13 +36,96 @@ public static class RecordingTests
     {
         var fresh = new AppSettings();
         fresh.Normalize();
-        Assert.Equal("Alt+Shift+F7", fresh.Hotkeys.PauseRecord, "default, next to Alt+F7");
+        Assert.Equal("Alt+Shift+F7", fresh.Hotkeys.EffectivePause(), "default, next to Alt+F7");
+        Assert.Equal(null, fresh.Hotkeys.PauseRecord, "and only derived: nothing written for it");
+        Assert.True(fresh.Hotkeys.ByAction().Contains(("pauseRecord", "Alt+Shift+F7")), "the engine watches the key in use");
         var mine = SettingsStore.Deserialize("""{"hotkeys":{"save":"Ctrl+F8","toggleBuffer":"Ctrl+Shift+F8","record":"Ctrl+F7"}}""");
-        Assert.Equal("Ctrl+Shift+F7", mine.Hotkeys.PauseRecord, "settings from before: next to the user's Ctrl+F7");
+        Assert.Equal("Ctrl+Shift+F7", mine.Hotkeys.EffectivePause(), "settings from before: next to the user's Ctrl+F7");
+        Assert.Equal(null, mine.Hotkeys.PauseRecord, "still derived");
         var cleared = SettingsStore.Deserialize("""{"hotkeys":{"record":"Ctrl+F7","pauseRecord":""}}""");
-        Assert.Equal("", cleared.Hotkeys.PauseRecord, "cleared by the user: stays cleared");
+        Assert.Equal("", cleared.Hotkeys.EffectivePause(), "cleared by the user: stays cleared");
         Assert.Equal("", HotkeyParser.WithShift("Ctrl+Shift+F7"), "already with Shift: no default");
         Assert.Equal("", HotkeyParser.WithShift(""), "no recording hotkey: none");
+    }
+
+    /// <summary>A derived pause key follows the recording key (1.1 froze the first one into the file), saved and read back too.</summary>
+    [Test]
+    public static void A_derived_pause_key_follows_a_new_record_key()
+    {
+        var s = new AppSettings();
+        s.Normalize();
+        s.Hotkeys.Record = "Alt+F6";
+        s.Normalize();
+        Assert.Equal("Alt+Shift+F6", s.Hotkeys.EffectivePause(), "next to the new recording key");
+        var back = SettingsStore.Copy(s);
+        Assert.Equal(null, back.Hotkeys.PauseRecord, "saved and read back: still derived");
+        back.Hotkeys.Record = "Ctrl+F7";
+        Assert.Equal("Ctrl+Shift+F7", back.Hotkeys.EffectivePause(), "and following the next one");
+    }
+
+    static AppSettings LoadFile(string json)
+    {
+        string path = Path.Combine(Path.GetTempPath(), "kairos-tests", Guid.NewGuid().ToString("N"), "settings.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, json);
+        try
+        {
+            return SettingsStore.Load(path);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// A real settings file (2026-11): recording Alt+F7 but pause Alt+Shift+F9, left by 1.0's Alt+F9 (OBS's F9 keys). A
+    /// version 2 file's pause key that is only the derived one is let go once: Alt+Shift+F7 from then on.
+    /// </summary>
+    [Test]
+    public static void The_1_0_pause_key_left_by_an_old_record_key_is_let_go()
+    {
+        var left = LoadFile("""{"version":2,"hotkeys":{"save":"Alt+F8","record":"Alt+F7","pauseRecord":"Alt+Shift+F9"}}""");
+        Assert.Equal(null, left.Hotkeys.PauseRecord, "1.0's derived key let go");
+        Assert.Equal("Alt+Shift+F7", left.Hotkeys.EffectivePause(), "next to the recording key now");
+        Assert.Equal(AppSettings.CurrentVersion, left.Version, "marked done");
+        var derived = LoadFile("""{"version":2,"hotkeys":{"record":"Ctrl+F7","pauseRecord":"Ctrl+Shift+F7"}}""");
+        Assert.Equal(null, derived.Hotkeys.PauseRecord, "1.1's derived key written in: derived again");
+        var still10 = LoadFile("""{"version":2,"hotkeys":{"record":"Alt+F9","pauseRecord":"Alt+Shift+F9"}}""");
+        Assert.Equal("Alt+Shift+F9", still10.Hotkeys.EffectivePause(), "the user's own Alt+F9 recording key keeps its neighbour");
+        var old = LoadFile("""{"hotkeys":{"record":"Alt+F7","pauseRecord":"Alt+Shift+F9"}}""");
+        Assert.Equal("Alt+Shift+F7", old.Hotkeys.EffectivePause(), "a file with no version (1.0.1) too");
+        Assert.Equal("Alt+Shift+F7", LoadFile("""{"version":2,"hotkeys":null}""").Hotkeys.EffectivePause(), "a file with no hotkeys at all loads");
+    }
+
+    [Test]
+    public static void A_chosen_pause_key_stays()
+    {
+        Assert.Equal("Ctrl+P", LoadFile("""{"version":2,"hotkeys":{"record":"Alt+F7","pauseRecord":"Ctrl+P"}}""").Hotkeys.PauseRecord, "chosen before 1.2");
+        Assert.Equal("", LoadFile("""{"version":2,"hotkeys":{"record":"","pauseRecord":""}}""").Hotkeys.PauseRecord, "cleared, with no recording key");
+        Assert.Equal("Alt+Shift+F9", LoadFile("""{"version":3,"hotkeys":{"record":"Alt+F7","pauseRecord":"Alt+Shift+F9"}}""").Hotkeys.PauseRecord,
+            "chosen after the update: the user's own");
+    }
+
+    /// <summary>The window: the box shows the key in use; picking the recording's keys plus Shift keeps it following them.</summary>
+    [Test]
+    public static void Picking_the_default_pause_key_keeps_it_derived()
+    {
+        var s = new AppSettings();
+        s.Normalize();
+        var vm = new SettingsViewModel { SettingsPath = Path.Combine(Path.GetTempPath(), "kairos-pause-" + Guid.NewGuid().ToString("N") + ".json"), Send = (_, _) => null };
+        vm.SeedSettings(s);
+        Assert.Equal("Alt+Shift+F7", vm.HkPauseRecord, "shown: the key in use");
+        vm.HkPauseRecord = "Ctrl+P";
+        Assert.Equal("Ctrl+P", vm.HkPauseRecord, "chosen");
+        vm.HkPauseRecord = "Alt+Shift+F7";
+        vm.HkRecord = "Alt+F6";
+        Assert.Equal("Alt+Shift+F6", vm.HkPauseRecord, "the derived key picked again: it follows the recording key");
+        vm.HkPauseRecord = "";
+        vm.HkRecord = "Alt+F5";
+        Assert.Equal("", vm.HkPauseRecord, "Backspace: none, whatever the recording key");
+        vm.ResetHotkeys();
+        Assert.Equal("Alt+Shift+F7", vm.HkPauseRecord, "Restore default keys: derived again");
     }
 
     [Test]
@@ -75,10 +158,21 @@ public static class RecordingTests
     {
         Text.Language = "en";
         var engine = Status().Engine!;
-        Assert.Equal(Text.Get("status.antiCheat"), StatusLogic.CaptureWarning(engine with { CaptureNotice = "status.antiCheat" }), "the guard's line");
-        Assert.True(StatusLogic.CaptureWarning(engine with { CaptureNotice = "status.antiCheat" }) != "status.antiCheat", "a text, not its key");
+        Assert.Equal(Text.Get("status.captureGone"), StatusLogic.CaptureWarning(engine with { CaptureNotice = "status.captureGone" }), "the notice's line");
+        Assert.True(StatusLogic.CaptureWarning(engine with { CaptureNotice = "status.captureGone" }) != "status.captureGone", "a text, not its key");
         Assert.Equal("", StatusLogic.CaptureWarning(engine), "nothing to say");
         Assert.Equal("", StatusLogic.CaptureWarning(null), "no engine");
+    }
+
+    [Test]
+    public static void A_busy_camera_is_said_on_the_status_page()
+    {
+        Text.Language = "en";
+        var engine = Status().Engine!;
+        Assert.Equal(Text.Get("status.cameraBusy"), StatusLogic.CaptureWarning(engine with { CameraBusy = true }), "what the user can do");
+        Assert.Equal(Text.Get("status.captureGone"), StatusLogic.CaptureWarning(engine with { CameraBusy = true, CaptureNotice = "status.captureGone" }),
+            "the picture's own notice comes first");
+        Assert.Equal("", StatusLogic.CaptureWarning(engine), "a camera with a picture: nothing");
     }
 
     [Test]
@@ -122,13 +216,11 @@ public static class RecordingTests
     public static void Recording_is_start_and_stop_and_the_background_one_is_instant_replay()
     {
         Text.Language = "en";
-        Assert.Equal(("Start recording", "Stop", "Pause", "Resume"),
-            (Text.Get("status.record"), Text.Get("status.stopRecord"), Text.Get("status.pauseRecord"), Text.Get("status.resumeRecord")), "recording card");
+        Assert.Equal(("Start recording", "Stop"), (Text.Get("status.record"), Text.Get("status.stopRecord")), "recording card");
         Assert.Equal(("Instant replay is on", "Instant replay is off"), (Text.Get("status.active"), Text.Get("status.off")), "instant replay card");
         Assert.Equal(("Start / stop recording", "Pause / resume instant replay"), (Text.Get("hotkeys.record"), Text.Get("hotkeys.toggle")), "hotkeys");
         Text.Language = "ar";
-        Assert.Equal(("بدء التسجيل", "إيقاف", "إيقاف مؤقت", "استئناف"),
-            (Text.Get("status.record"), Text.Get("status.stopRecord"), Text.Get("status.pauseRecord"), Text.Get("status.resumeRecord")), "بطاقة التسجيل");
+        Assert.Equal(("بدء التسجيل", "إيقاف"), (Text.Get("status.record"), Text.Get("status.stopRecord")), "بطاقة التسجيل");
         Assert.Equal(("الإعادة الفورية تعمل", "الإعادة الفورية"), (Text.Get("status.active"), Text.Get("capture.replay")), "الإعادة الفورية");
         foreach (string key in Text.AllKeys())
             Assert.True(!Text.Get(key).Contains("full recording", StringComparison.OrdinalIgnoreCase) && !Text.Get(key).Contains("تسجيل كامل")
@@ -162,7 +254,7 @@ public static class RecordingTests
         var engine = Status().Engine!;
         var fell = engine with { Encoder = "obs_x264", EncoderFallback = "HEVC" };
         Assert.Equal("Recording with H.264 (CPU), because HEVC doesn't work on this PC", StatusLogic.CaptureWarning(fell), "the fallback line");
-        Assert.Equal(Text.Get("status.antiCheat"), StatusLogic.CaptureWarning(fell with { CaptureNotice = "status.antiCheat" }), "a capture notice comes first");
+        Assert.Equal(Text.Get("status.captureGone"), StatusLogic.CaptureWarning(fell with { CaptureNotice = "status.captureGone" }), "a capture notice comes first");
     }
 
     /// <summary>A system-sound device Windows refuses (a Bluetooth headset in hands-free mode) is said, not retried in silence.</summary>
@@ -183,5 +275,75 @@ public static class RecordingTests
         var engine = Status().Engine! with { AudioDeviceTrouble = "26 (soundcore Q20i)" };
         Assert.Equal("Kairos can't hear the sound from 26 (soundcore Q20i). In Audio, pick it by name, or set the headset to Stereo",
             StatusLogic.CaptureWarning(engine), "the line");
+    }
+
+    // Full recordings, written in fragments, end as normal MP4s, index first (q15).
+
+    /// <summary>A recording as the muxer writes it: fragments, every sound track with its name.</summary>
+    static string Fragmented()
+    {
+        TestFfmpeg.Load();
+        string dir = Path.Combine(Path.GetTempPath(), "kairos-tests", "record-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "Recording.mp4");
+        Engine.Share.ClipCutter.Cut(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Share", "clip-h264-5tracks.mp4"), path, 0,
+            double.PositiveInfinity, null, CancellationToken.None, "+frag_keyframe+empty_moov+delay_moov", allTracks: true);
+        Assert.True(ClipCutterTests.Boxes(path).Contains("moof"), "the fixture is in fragments");
+        return path;
+    }
+
+    [Test]
+    public static void A_finished_recording_becomes_a_normal_mp4()
+    {
+        string path = Fragmented();
+        try
+        {
+            var before = Engine.Share.ClipTranscoder.Probe(path);
+            Assert.True(RecordingFinish.Faststart(path, CancellationToken.None, spare: 0), "finished");
+            var boxes = ClipCutterTests.Boxes(path);
+            Assert.True(!boxes.Contains("moof") && boxes.IndexOf("moov") < boxes.IndexOf("mdat"), "index first: " + string.Join(",", boxes));
+            var after = Engine.Share.ClipTranscoder.Probe(path);
+            Assert.Near(before.Duration, after.Duration, 0.5, "length");
+            Assert.Equal(string.Join("|", before.AudioNames ?? []), string.Join("|", after.AudioNames ?? []), "every track with its name");
+            Assert.Equal(1, Directory.GetFiles(Path.GetDirectoryName(path)!).Length, "no copy left beside it");
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, true);
+        }
+    }
+
+    [Test]
+    public static void A_recording_without_room_stays_as_it_was()
+    {
+        string path = Fragmented();
+        try
+        {
+            long size = new FileInfo(path).Length;
+            Assert.True(!RecordingFinish.Faststart(path, CancellationToken.None, spare: long.MaxValue / 2), "no room");
+            Assert.True(ClipCutterTests.Boxes(path).Contains("moof"), "still in fragments");
+            Assert.Equal(size, new FileInfo(path).Length, "untouched");
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, true);
+        }
+    }
+
+    [Test]
+    public static void A_recording_in_use_stays_fragmented()
+    {
+        string path = Fragmented();
+        try
+        {
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) // a player has it open
+                Assert.True(!RecordingFinish.Faststart(path, CancellationToken.None, spare: 0, heldMs: 50), "in use");
+            Assert.True(ClipCutterTests.Boxes(path).Contains("moof"), "still in fragments");
+            Assert.Equal(1, Directory.GetFiles(Path.GetDirectoryName(path)!).Length, "no copy left beside it");
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, true);
+        }
     }
 }

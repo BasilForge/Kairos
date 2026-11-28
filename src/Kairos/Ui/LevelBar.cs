@@ -6,9 +6,10 @@ using Kairos.Engine;
 namespace Kairos.Ui;
 
 /// <summary>
-/// Live audio meter: redrawn every display frame with OBS-style ballistics from the engine's level stream. The stream
-/// runs only while a meter is on screen, and the frame callback only while its level moves: once the bar and its peak
-/// mark have settled (silence, or a steady sound) it rests, and the next new level wakes it.
+/// Live audio meter: redrawn with OBS-style ballistics from the engine's level stream, at most every 12 ms (60-80 times a
+/// second on any screen, not every frame of a fast one). The stream runs only while a meter is on screen, and the frame
+/// callback only while its level moves: once the bar and its peak mark have settled (silence, or a steady sound) it rests,
+/// and the next new level wakes it.
 /// </summary>
 public sealed class LevelBar : FrameworkElement
 {
@@ -26,8 +27,24 @@ public sealed class LevelBar : FrameworkElement
             new GradientStop(Color.FromRgb(0xFF, 0xC9, 0x3C), 0.85),
             new GradientStop(Color.FromRgb(0xFF, 0x4A, 0x5E), 1.0),
         ], 0));
-    static readonly Brush Track = Frozen(new SolidColorBrush(Color.FromRgb(0x4E, 0x42, 0x41)));
-    static readonly Brush Marker = Frozen(new SolidColorBrush(Color.FromRgb(0xF5, 0xEC, 0xEA)));
+    // The bar's own colours follow the theme; they are made again when the palette in use is another one.
+    Brush _track = Brushes.Gray, _marker = Brushes.White;
+    Kairos.Settings.ThemePalette? _themed;
+
+    void ReadTheme()
+    {
+        if (ReferenceEquals(_themed, Kairos.Settings.ThemeColors.Current))
+            return;
+        _themed = Kairos.Settings.ThemeColors.Current;
+        _track = ThemeAccent.Brush(Kairos.Settings.ThemeColors.Rgb("Stroke"));
+        _marker = ThemeAccent.Brush(Kairos.Settings.ThemeColors.Rgb("TextPrimary"));
+    }
+
+    void OnTheme()
+    {
+        if (CheckAccess()) // a bar of a thread that has gone is skipped
+            InvalidateVisual();
+    }
 
     static LevelStream? _stream;
     static int _users;
@@ -50,13 +67,27 @@ public sealed class LevelBar : FrameworkElement
     public LevelBar()
     {
         Height = 6;
-        Loaded += (_, _) => Attach();
-        Unloaded += (_, _) => Detach();
+        Loaded += (_, _) =>
+        {
+            Attach();
+            Kairos.Settings.ThemeColors.Changed += OnTheme;
+        };
+        Unloaded += (_, _) =>
+        {
+            Kairos.Settings.ThemeColors.Changed -= OnTheme;
+            Detach();
+        };
     }
 
     internal bool Rendering => Volatile.Read(ref _rendering) == 1;
     internal double BarDb => _ballistics.BarDb;
     internal double HoldDb => _ballistics.HoldDb;
+
+    /// <summary>The least time between two drawings: a 279 Hz screen drew it 279 times a second, which the eye cannot tell from 70.</summary>
+    const double MinFrameMs = 12;
+
+    /// <summary>Times it was drawn again (tests: how often).</summary>
+    internal int Drawn { get; private set; }
 
     internal void Attach()
     {
@@ -111,7 +142,8 @@ public sealed class LevelBar : FrameworkElement
 
     internal void Frame(TimeSpan time)
     {
-        if (time == _lastFrame)
+        // Frames closer than MinFrameMs are skipped: the ballistics go by the time between frames, so it falls just as fast.
+        if (time == _lastFrame || (_lastFrame != TimeSpan.Zero && (time - _lastFrame).TotalMilliseconds < MinFrameMs))
             return;
         double dt = _lastFrame == TimeSpan.Zero ? 0.016 : (time - _lastFrame).TotalSeconds;
         _lastFrame = time;
@@ -119,7 +151,10 @@ public sealed class LevelBar : FrameworkElement
         double before = _ballistics.BarDb, holdBefore = _ballistics.HoldDb;
         _ballistics.Update(target, dt);
         if (_ballistics.BarDb != before || _ballistics.HoldDb != holdBefore)
+        {
+            Drawn++;
             InvalidateVisual();
+        }
         // Settled: the bar is on its level and the peak mark on the bar, so the next frames would change nothing.
         if (_ballistics.BarDb == target && _ballistics.HoldDb == _ballistics.BarDb)
         {
@@ -134,8 +169,9 @@ public sealed class LevelBar : FrameworkElement
         double w = ActualWidth, h = ActualHeight, r = h / 2;
         if (w <= 0 || h <= 0)
             return;
+        ReadTheme();
         var full = new Rect(0, 0, w, h);
-        dc.DrawRoundedRectangle(Track, null, full, r, r);
+        dc.DrawRoundedRectangle(_track, null, full, r, r);
 
         double fill = LevelMeter.ToBar(_ballistics.BarDb) * w;
         if (fill > 0.5)
@@ -147,7 +183,7 @@ public sealed class LevelBar : FrameworkElement
 
         double hold = LevelMeter.ToBar(_ballistics.HoldDb) * w;
         if (hold > 2)
-            dc.DrawRectangle(Marker, null, new Rect(Math.Min(hold, w) - 2, 0, 2, h));
+            dc.DrawRectangle(_marker, null, new Rect(Math.Min(hold, w) - 2, 0, 2, h));
     }
 
     static Brush Frozen(Brush b)

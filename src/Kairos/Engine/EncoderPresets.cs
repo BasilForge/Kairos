@@ -4,8 +4,6 @@ namespace Kairos.Engine;
 
 /// <param name="Cq">NVENC target quality (CQVBR), or CRF for x264.</param>
 public sealed record EncoderPlan(
-    string EncoderId,
-    string RateControl,
     int Cq,
     int MaxBitrateKbps,
     int KeyintSec,
@@ -52,16 +50,10 @@ public static class EncoderPresets
         cq = Math.Clamp(cq, 1, codec == VideoCodec.Av1 ? 63 : 51);
 
         if (!nvencAvailable)
-            return new EncoderPlan("obs_x264", "CRF", Math.Clamp((int)Math.Round(av1Cq * 51.0 / 63.0), 1, 51),
+            return new EncoderPlan(Math.Clamp((int)Math.Round(av1Cq * 51.0 / 63.0), 1, 51),
                 kbps, 1, "veryfast", 2);
 
-        string id = codec switch
-        {
-            VideoCodec.Hevc => "obs_nvenc_hevc_tex",
-            VideoCodec.H264 => "obs_nvenc_h264_tex",
-            _ => "obs_nvenc_av1_tex",
-        };
-        return new EncoderPlan(id, "CQVBR", cq, kbps, 1, nvencPreset, 2);
+        return new EncoderPlan(cq, kbps, 1, nvencPreset, 2);
     }
 
     /// <summary>Worst-case encoded size in MiB of <paramref name="seconds"/> at the max bitrate.</summary>

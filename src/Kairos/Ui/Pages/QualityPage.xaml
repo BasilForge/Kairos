@@ -4,35 +4,17 @@
              xmlns:l="clr-namespace:Kairos.Ui">
     <UserControl.Resources>
         <DataTemplate x:Key="Badge">
-            <Border Background="{StaticResource SuccessSoft}" CornerRadius="5" Padding="7,2" Margin="0,2" VerticalAlignment="Center">
-                <TextBlock Text="{l:T quality.recommended}" FontSize="11" Foreground="{StaticResource Success}"/>
+            <Border Background="{DynamicResource AccentSoft}" CornerRadius="5" Padding="7,2" Margin="0,2" VerticalAlignment="Center">
+                <TextBlock Text="{l:T quality.recommended}" FontSize="11" Foreground="{DynamicResource AccentText}"/>
             </Border>
         </DataTemplate>
     </UserControl.Resources>
     <StackPanel>
         <TextBlock Style="{StaticResource Title}" Text="{l:T nav.quality}"/>
 
-        <Border Style="{StaticResource Card}" Background="{StaticResource WarningSoft}" BorderBrush="{StaticResource Warning}"
+        <Border Style="{StaticResource Card}" Background="{DynamicResource WarningSoft}" BorderBrush="{DynamicResource Warning}"
                 Visibility="{Binding CpuOnly, Converter={StaticResource Vis}}">
             <TextBlock Text="{l:T quality.cpuOnly}" TextWrapping="Wrap"/>
-        </Border>
-
-        <!-- Automatic: what this PC records best with; the choices below show only when it is off -->
-        <Border Style="{StaticResource Card}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Style="{StaticResource Icon}" Text="&#xE945;" FontSize="18" Foreground="{DynamicResource Accent}" Margin="0,2,12,0" VerticalAlignment="Top"/>
-                <StackPanel Grid.Column="1" Margin="0,0,16,0">
-                    <TextBlock Style="{StaticResource Section}" Text="{l:T quality.auto}"/>
-                    <TextBlock Style="{StaticResource Caption}" Text="{Binding AutoLine}" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                </StackPanel>
-                <CheckBox Grid.Column="2" Style="{StaticResource Switch}" IsChecked="{Binding AutoQuality}" VerticalAlignment="Center"
-                          AutomationProperties.Name="{l:T quality.auto}"/>
-            </Grid>
         </Border>
 
         <!-- AV1 recorded, but Windows cannot play it (no AV1 Video Extension): the free extension, one click -->
@@ -43,7 +25,7 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{l:T quality.av1Note}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0"/>
-                <Button Grid.Column="1" Style="{StaticResource Primary}" Command="{Binding InstallAv1Command}" IsEnabled="{Binding Av1InstallReady}"
+                <Button Grid.Column="1" Style="{StaticResource AccentGhost}" Command="{Binding InstallAv1Command}" IsEnabled="{Binding Av1InstallReady}"
                         AutomationProperties.Name="{l:T quality.av1Install}">
                     <Grid>
                         <TextBlock Text="{l:T quality.av1Install}" Visibility="{Binding Av1InstallReady, Converter={StaticResource Vis}}"/>
@@ -53,12 +35,12 @@
             </Grid>
         </Border>
 
-        <StackPanel Visibility="{Binding ManualQuality, Converter={StaticResource Vis}}">
+        <StackPanel>
         <Border Style="{StaticResource Card}">
             <StackPanel>
                 <TextBlock Style="{StaticResource Section}" Text="{l:T quality.preset}" Margin="0,0,0,12"/>
-                <Grid>
-                    <WrapPanel>
+                <l:SegmentBar>
+                    <StackPanel Orientation="Horizontal">
                         <RadioButton Style="{StaticResource Segment}" GroupName="q" Content="{l:T quality.light}"
                                      IsChecked="{Binding Quality, Converter={StaticResource Eq}, ConverterParameter=Light}"/>
                         <RadioButton Style="{StaticResource Segment}" GroupName="q" Content="{l:T quality.balanced}"
@@ -67,10 +49,10 @@
                                      IsChecked="{Binding Quality, Converter={StaticResource Eq}, ConverterParameter=High}"/>
                         <RadioButton Style="{StaticResource Segment}" GroupName="q" Content="{l:T quality.ultra}"
                                      IsChecked="{Binding Quality, Converter={StaticResource Eq}, ConverterParameter=Ultra}"/>
-                        <RadioButton Style="{StaticResource Segment}" GroupName="q" Content="{l:T quality.custom}" Margin="0"
+                        <RadioButton Style="{StaticResource Segment}" GroupName="q" Content="{l:T quality.custom}"
                                      IsChecked="{Binding Quality, Converter={StaticResource Eq}, ConverterParameter=Custom}"/>
-                    </WrapPanel>
-                </Grid>
+                    </StackPanel>
+                </l:SegmentBar>
 
                 <StackPanel Visibility="{Binding Quality, Converter={StaticResource EqVis}, ConverterParameter=Custom}" Margin="0,16,0,0">
                     <Grid>
@@ -90,7 +72,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Style="{StaticResource Label}" Text="{l:T quality.maxBitrate}"/>
                         <TextBlock Grid.Column="1" FontWeight="SemiBold" FlowDirection="LeftToRight">
-                            <Run Text="{Binding CustomMbps, Mode=OneWay}"/><Run Text=" Mbps"/>
+                            <Run Text="{Binding CustomMbps, Mode=OneWay}"/><Run Text=" "/><Run Text="{l:T unit.mbps}"/>
                         </TextBlock>
                     </Grid>
                     <Slider Minimum="5" Maximum="200" Value="{Binding CustomMbps}" IsSnapToTickEnabled="True" TickFrequency="5" Margin="0,6,0,0"
@@ -102,13 +84,15 @@
         </Border>
 
         <!-- Format -->
-        <TextBlock Style="{StaticResource Section}" Text="{l:T quality.codec}" Margin="2,6,0,10"/>
-        <UniformGrid Columns="3" Margin="0,0,-12,12">
+        <Border Style="{StaticResource Card}">
+        <StackPanel>
+        <TextBlock Style="{StaticResource CardTitle}" Text="{l:T quality.codec}"/>
+        <UniformGrid Columns="3" Margin="0,0,-12,0">
             <RadioButton Style="{StaticResource ChoiceCard}" GroupName="codec" IsEnabled="{Binding Av1Available}" AutomationProperties.Name="AV1"
                          IsChecked="{Binding Codec, Converter={StaticResource Eq}, ConverterParameter=Av1}" ToolTipService.ShowOnDisabled="True">
                 <StackPanel>
                     <WrapPanel>
-                        <TextBlock Text="AV1" FontSize="17" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="AV1" FontSize="18" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Center"/>
                     </WrapPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="{Binding Av1Tip}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 </StackPanel>
@@ -117,7 +101,7 @@
                          IsChecked="{Binding Codec, Converter={StaticResource Eq}, ConverterParameter=Hevc}">
                 <StackPanel>
                     <WrapPanel>
-                        <TextBlock Text="HEVC" FontSize="17" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="HEVC" FontSize="18" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Center"/>
                     </WrapPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="{Binding HevcTip}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 </StackPanel>
@@ -126,13 +110,15 @@
                          IsChecked="{Binding Codec, Converter={StaticResource Eq}, ConverterParameter=H264}">
                 <StackPanel>
                     <WrapPanel>
-                        <TextBlock Text="H.264" FontSize="17" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="H.264" FontSize="18" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Center"/>
                         <ContentControl ContentTemplate="{StaticResource Badge}" Focusable="False"/>
                     </WrapPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="{Binding H264Tip}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 </StackPanel>
             </RadioButton>
         </UniformGrid>
+        </StackPanel>
+        </Border>
         <!-- Picture size, frame rate and encoder speed -->
         <Border Style="{StaticResource Card}">
             <StackPanel>
@@ -157,27 +143,21 @@
                         <ComboBox Grid.Column="1" ItemsSource="{Binding FpsOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding Fps}"
                                   AutomationProperties.Name="{l:T quality.fps}"/>
                     </Grid>
-                    <TextBlock Style="{StaticResource Caption}" Text="{Binding FpsWarning}" Foreground="{StaticResource Warning}" Margin="0,2,0,0"
+                    <TextBlock Style="{StaticResource Caption}" Text="{Binding FpsWarning}" Foreground="{DynamicResource Warning}" Margin="0,2,0,0"
                                Visibility="{Binding FpsWarning, Converter={StaticResource Vis}}"/>
-                    <Border Style="{StaticResource Divider}"/>
-                    <Grid ToolTip="{l:T quality.encoderPresetTip}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="250"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource Label}" Text="{l:T quality.encoderPreset}"/>
-                        <StackPanel Grid.Column="1">
-                            <Slider Minimum="1" Maximum="5" Value="{Binding PresetLevel}" IsSnapToTickEnabled="True" TickFrequency="1"
-                                    TickPlacement="BottomRight" AutomationProperties.Name="{l:T quality.encoderPreset}"/>
-                            <Grid Margin="0,2,0,0">
-                                <TextBlock Style="{StaticResource Caption}" Text="{l:T quality.faster}" HorizontalAlignment="Left" Margin="0"/>
-                                <TextBlock Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0" FontWeight="SemiBold">
-                                    <Run Text=""/><Run Text="{Binding PresetWord, Mode=OneWay}"/>
-                                </TextBlock>
-                                <TextBlock Style="{StaticResource Caption}" Text="{l:T quality.better}" HorizontalAlignment="Right" Margin="0"/>
-                            </Grid>
-                        </StackPanel>
-                    </Grid>
+                    <Border Style="{StaticResource Divider}" Visibility="{Binding EncoderSpeedWorks, Converter={StaticResource Vis}}"/>
+                    <StackPanel ToolTip="{l:T quality.encoderPresetTip}" Visibility="{Binding EncoderSpeedWorks, Converter={StaticResource Vis}}">
+                        <Grid>
+                            <TextBlock Style="{StaticResource Label}" Text="{l:T quality.encoderPreset}" HorizontalAlignment="Left"/>
+                            <TextBlock Style="{StaticResource Label}" Text="{Binding PresetWord, Mode=OneWay}" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Slider Minimum="1" Maximum="5" Value="{Binding PresetLevel}" IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,6,0,0"
+                                TickPlacement="BottomRight" AutomationProperties.Name="{l:T quality.encoderPreset}"/>
+                        <Grid Margin="0,2,0,0">
+                            <TextBlock Style="{StaticResource Caption}" Text="{l:T quality.faster}" HorizontalAlignment="Left" Margin="0"/>
+                            <TextBlock Style="{StaticResource Caption}" Text="{l:T quality.better}" HorizontalAlignment="Right" Margin="0"/>
+                        </Grid>
+                    </StackPanel>
                 </StackPanel>
             </StackPanel>
         </Border>

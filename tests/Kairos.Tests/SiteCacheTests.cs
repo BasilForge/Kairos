@@ -17,6 +17,8 @@ public static class SiteCacheTests
     {
         var kinds = SiteCaches.Kinds;
         Assert.True(kinds.HasFlag(CoreWebView2BrowsingDataKinds.DiskCache) && kinds.HasFlag(CoreWebView2BrowsingDataKinds.CacheStorage), "caches");
+        Assert.True(kinds.HasFlag(CoreWebView2BrowsingDataKinds.GeneralAutofill) && kinds.HasFlag(CoreWebView2BrowsingDataKinds.PasswordAutosave)
+            && kinds.HasFlag(CoreWebView2BrowsingDataKinds.BrowsingHistory), "what older builds kept of what was typed, and the pages visited");
         foreach (var kept in new[] { CoreWebView2BrowsingDataKinds.Cookies, CoreWebView2BrowsingDataKinds.LocalStorage,
                      CoreWebView2BrowsingDataKinds.IndexedDb, CoreWebView2BrowsingDataKinds.AllDomStorage })
             Assert.True((kinds & kept) == 0, $"{kept} stays (it holds the sign-in)");

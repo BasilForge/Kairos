@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- KairosUi.CompositeFont for an Arabic window: the same maps (change both), lines 8 % taller (the larger Arabic letters reach
+     further up and down), the extra split above and below the baseline. -->
+<FontFamily xmlns="http://schemas.microsoft.com/winfx/2006/xaml/composite-font"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            xmlns:System="clr-namespace:System;assembly=mscorlib"
+            Baseline="1.095" LineSpacing="1.407">
+    <FontFamily.FamilyNames>
+        <System:String x:Key="en-US">Kairos UI Arabic</System:String>
+    </FontFamily.FamilyNames>
+    <FontFamily.FamilyMaps>
+        <FontFamilyMap Unicode="0600-06FF,0750-077F,08A0-08FF,FB50-FDFF,FE70-FEFF" Target="./#IBM Plex Sans Arabic" Scale="1.185"/>
+        <FontFamilyMap Unicode="0000-10FFFF" Target="./#Inter" Scale="1.077"/>
+        <FontFamilyMap Unicode="0000-10FFFF" Target="Segoe UI Variable Text, Segoe UI"/>
+    </FontFamily.FamilyMaps>
+</FontFamily>

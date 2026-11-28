@@ -84,10 +84,7 @@ static unsafe class HardwareDecoding
     {
         var context = (AVHWDeviceContext*)device->data;
         IntPtr d3d = *(IntPtr*)context->hwctx; // AVD3D11VADeviceContext.device comes first
-        if (d3d == IntPtr.Zero)
-            return true;
-        var vtable = *(IntPtr**)d3d;
-        return ((delegate* unmanaged[Stdcall]<IntPtr, int>)vtable[39])(d3d) != 0;
+        return d3d == IntPtr.Zero || GraphicsDevice.Removed(d3d);
     }
 
     /// <summary>
@@ -97,7 +94,8 @@ static unsafe class HardwareDecoding
     /// else on the CPU. Asked for by name: the default AV1 decoder in OBS's build is libaom on the CPU, about ten times
     /// slower at 1440p. A graphics-card decoder that cannot open throws <see cref="HardwareDecodeFailedException"/>.
     /// </summary>
-    public static AVCodecContext* OpenVideo(AVStream* v, bool hardwareDecode, out AVBufferRef* device)
+    /// <param name="on">A device to decode on instead of the shared one (the preview's: the card that draws the window); given as a new reference.</param>
+    public static AVCodecContext* OpenVideo(AVStream* v, bool hardwareDecode, out AVBufferRef* device, AVBufferRef* on = null)
     {
         device = null;
         AVCodecID id = v->codecpar->codec_id;
@@ -106,7 +104,7 @@ static unsafe class HardwareDecoding
         {
             codec = ffmpeg.avcodec_find_decoder_by_name(ffmpeg.avcodec_get_name(id));
             AVBufferRef* created;
-            if (codec != null && SupportsD3D11(codec) && (created = SharedDevice()) != null)
+            if (codec != null && SupportsD3D11(codec) && (created = on != null ? ffmpeg.av_buffer_ref(on) : SharedDevice()) != null)
                 device = created;
             else
                 codec = null;

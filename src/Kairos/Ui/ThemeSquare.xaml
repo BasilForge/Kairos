@@ -1,0 +1,119 @@
+<UserControl x:Class="Kairos.Ui.ThemeSquare"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Kairos.Ui"
+             xmlns:e="clr-namespace:Kairos.Ui.Edit">
+    <UserControl.Resources>
+        <!-- A colour's square: ringed in the text colour (it reads on any window) under the mouse, held or focused (its focus mark) -->
+        <Style x:Key="ThemeSwatch" TargetType="Button">
+            <Setter Property="Width" Value="90"/>
+            <Setter Property="Height" Value="66"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <l:PressScale>
+                        <Grid x:Name="Root" Background="Transparent">
+                            <Border x:Name="Ring" CornerRadius="15" BorderBrush="{DynamicResource TextPrimary}" BorderThickness="2" Visibility="Hidden"/>
+                            <ContentPresenter Margin="3"/>
+                        </Grid>
+                        </l:PressScale>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- The pencil on a picked colour's corner: a dark disc that reads on any colour -->
+        <Style x:Key="EditBadge" TargetType="Border">
+            <Setter Property="Width" Value="22"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="CornerRadius" Value="11"/>
+            <Setter Property="Background" Value="{DynamicResource ScrimDeep}"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Margin" Value="0,5,5,0"/>
+        </Style>
+    </UserControl.Resources>
+    <StackPanel Orientation="Horizontal">
+        <!-- The first colour: every colour with a plus in Kairos's look (one to pick), else its own with a pencil -->
+        <StackPanel Margin="0,0,10,0">
+            <Button x:Name="FirstCircle" Style="{StaticResource ThemeSwatch}" Click="OnFirst"
+                    AutomationProperties.Name="{l:T general.themeFirst}" ToolTip="{l:T general.themeFirst}">
+                <Grid>
+                    <Border x:Name="FirstDot" CornerRadius="12"/>
+                    <Border Style="{StaticResource EditBadge}" Visibility="{Binding IsKairosTheme, Converter={StaticResource EqVis}, ConverterParameter=False}">
+                        <l:PhIcon Kind="pencil-simple" Size="12" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <Grid Visibility="{Binding IsKairosTheme, Converter={StaticResource Vis}}">
+                        <Border CornerRadius="12">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#FF5A5A" Offset="0"/>
+                                    <GradientStop Color="#FFD54A" Offset="0.3"/>
+                                    <GradientStop Color="#3DDC84" Offset="0.55"/>
+                                    <GradientStop Color="#4FC3F7" Offset="0.8"/>
+                                    <GradientStop Color="#C58BF4" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Border Width="26" Height="26" CornerRadius="13" Background="White" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <l:PhIcon Kind="plus" Size="14" Foreground="Black" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Button>
+            <TextBlock Style="{StaticResource Caption}" Text="{l:T general.themeFirst}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+        </StackPanel>
+        <!-- The second waits for a first: Kairos's look has none to add to -->
+        <StackPanel IsEnabled="{Binding IsKairosTheme, Converter={StaticResource Eq}, ConverterParameter=False}">
+            <Button x:Name="SecondCircle" Style="{StaticResource ThemeSwatch}" Click="OnSecond">
+                <Grid>
+                    <Grid x:Name="SecondDot">
+                        <Border x:Name="SecondFill" CornerRadius="12"/>
+                        <Border Style="{StaticResource EditBadge}">
+                            <l:PhIcon Kind="pencil-simple" Size="12" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
+                    <Grid x:Name="AddSecond">
+                        <Rectangle RadiusX="12" RadiusY="12" Stroke="{DynamicResource TextPrimary}" StrokeThickness="1.5" StrokeDashArray="3 2.5"/>
+                        <l:PhIcon Kind="plus" Size="16" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                </Grid>
+            </Button>
+            <TextBlock Style="{StaticResource Caption}" Text="{l:T general.themeSecond}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+        </StackPanel>
+        <!-- Each square's picker, under it: the editor's colour picker -->
+        <Popup x:Name="FirstPopup" PlacementTarget="{Binding ElementName=FirstCircle}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True"
+               PopupAnimation="Fade" VerticalOffset="6">
+            <Border Background="{DynamicResource FlyoutBackground}" BorderBrush="{DynamicResource FlyoutBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="12">
+                <e:ColourPicker Colour="{Binding ThemeFirst, Mode=TwoWay}"/>
+            </Border>
+        </Popup>
+        <Popup x:Name="SecondPopup" PlacementTarget="{Binding ElementName=SecondCircle}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True"
+               PopupAnimation="Fade" VerticalOffset="6">
+            <Border Background="{DynamicResource FlyoutBackground}" BorderBrush="{DynamicResource FlyoutBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="12">
+                <StackPanel>
+                    <e:ColourPicker Colour="{Binding ThemeSecond, Mode=TwoWay}"/>
+                    <!-- AccentText: a picked theme's Accent is its button colour, which need not read as words on the pop-up -->
+                    <Button Style="{StaticResource Link}" Foreground="{DynamicResource AccentText}" Content="{l:T general.themeNoSecond}"
+                            Command="{Binding RemoveThemeSecondCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                            Visibility="{Binding HasThemeSecond, Converter={StaticResource Vis}}"/>
+                </StackPanel>
+            </Border>
+        </Popup>
+    </StackPanel>
+</UserControl>

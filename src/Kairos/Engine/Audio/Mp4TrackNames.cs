@@ -39,6 +39,13 @@ public static class Mp4TrackNames
         return written > 0;
     }
 
+    /// <summary>The name a slot of <paramref name="bytes"/> keeps of <paramref name="name"/> (cut at a whole character).</summary>
+    public static string Cut(string name, int bytes)
+    {
+        var slot = new byte[bytes];
+        return Encoding.UTF8.GetString(slot, 0, Fit(name, slot));
+    }
+
     /// <summary>UTF-8 of <paramref name="name"/> into <paramref name="slot"/>, cut at a whole character; the bytes used.</summary>
     static int Fit(string name, Span<byte> slot)
     {
@@ -86,10 +93,10 @@ public static class Mp4TrackNames
         return slots;
     }
 
-    readonly record struct Box(string Type, long Body, long End);
+    internal readonly record struct Box(string Type, long Body, long End);
 
     /// <summary>The boxes between <paramref name="from"/> and <paramref name="to"/> (32- and 64-bit sizes, "to the end").</summary>
-    static IEnumerable<Box> Boxes(Stream file, long from, long to)
+    internal static IEnumerable<Box> Boxes(Stream file, long from, long to)
     {
         var header = new byte[16];
         for (long at = from; at + 8 <= to;)

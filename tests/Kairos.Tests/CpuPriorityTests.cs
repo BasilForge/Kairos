@@ -69,6 +69,50 @@ public static class CpuPriorityTests
         Assert.Equal(15, priority, "raised by a later look, within a few seconds");
     }
 
+    /// <summary>L14's measurement arm: the graphics thread left at its own priority holds through later raises, until set back.</summary>
+    [Test]
+    public static void The_graphics_thread_can_be_left_at_its_own_priority_for_a_measurement()
+    {
+        int priority = int.MinValue;
+        using var step = new AutoResetEvent(false);
+        using var looked = new AutoResetEvent(false);
+        bool done = false;
+        var thread = new Thread(() =>
+        {
+            while (!done)
+            {
+                step.WaitOne();
+                priority = GetThreadPriority(GetCurrentThread());
+                looked.Set();
+            }
+        }) { IsBackground = true, Name = "libobs: graphics thread" };
+        thread.Start();
+        int Now()
+        {
+            step.Set();
+            looked.WaitOne();
+            return priority;
+        }
+        try
+        {
+            CpuPriority.RaiseVideoThreads();
+            Assert.Equal(15, Now(), "time-critical, as always");
+            Assert.True(CpuPriority.SetGraphicsThread(false).Contains("normal: set", StringComparison.Ordinal), "found and set");
+            Assert.Equal(0, Now(), "at its own priority");
+            CpuPriority.RaiseVideoThreads(); // an output started meanwhile
+            Assert.Equal(0, Now(), "left at normal through a rebuild");
+            CpuPriority.SetGraphicsThread(true);
+            Assert.Equal(15, Now(), "back to time-critical");
+        }
+        finally
+        {
+            CpuPriority.SetGraphicsThread(true);
+            done = true;
+            step.Set();
+            thread.Join();
+        }
+    }
+
     [Test]
     public static void The_process_goes_above_normal_only_from_normal()
     {

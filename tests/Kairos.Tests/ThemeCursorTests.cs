@@ -6,26 +6,6 @@ namespace Kairos.Tests;
 /// <summary>Kairos's mouse pointers: Windows' own (white, the user's scheme), the editor's tools in the same white; no hand anywhere.</summary>
 public static class ThemeCursorTests
 {
-    static void OnSta(Action test)
-    {
-        string? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                test();
-            }
-            catch (Exception e)
-            {
-                error = e.ToString();
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        Assert.True(error == null, error ?? "");
-    }
-
     /// <summary>The usual pointers are Windows' own, nothing redrawn: the arrow, text, cross, move and the resize arrows.</summary>
     [Test]
     public static void Every_usual_pointer_is_windows_own() => OnSta(() =>

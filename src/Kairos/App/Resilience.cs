@@ -12,8 +12,16 @@ public static class Resilience
     public static void InstallHandlers()
     {
         System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException);
-        System.Windows.Forms.Application.ThreadException += (_, e) => ObsLog.Error("ui thread: " + e.Exception);
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => ObsLog.Error("fatal: " + e.ExceptionObject);
+        System.Windows.Forms.Application.ThreadException += (_, e) =>
+        {
+            ObsLog.Error("ui thread: " + e.Exception);
+            ObsLog.Flush();
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            ObsLog.Error("fatal: " + e.ExceptionObject);
+            ObsLog.Flush(); // the process ends next: the log's own thread may not get its turn
+        };
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
             ObsLog.Warn("task: " + e.Exception);

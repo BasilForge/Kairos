@@ -16,6 +16,9 @@ public static class SpeechRegions
     const double MaxPause = 0.8;
     /// <summary>Less talking than this is a click or a bump, not speech.</summary>
     const double MinSpeech = 0.25;
+    /// <summary>Talking that goes on longer than this (s) without a pause is cut in two, at its weakest moment in the
+    /// last <see cref="CutWithin"/> seconds before it: a model hears no more in one go, and a blind cut goes through a word.</summary>
+    const double MaxPart = 24, CutWithin = 6;
     const int Chunk = 512; // 32 ms at 16 kHz, what the detector takes
 
     /// <summary>The spoken parts of 16 kHz mono sound (seconds from its start), with the progress through it.</summary>
@@ -55,89 +58,47 @@ public static class SpeechRegions
                 runs.Add((i, i, 1));
         }
         double length = chances.Count * frame;
-        return runs.Where(r => r.Speech * frame >= MinSpeech)
-            .Select(r => (Math.Max(0, r.First * frame - Before), Math.Min(length, (r.Last + 1) * frame + After)))
-            .ToList();
+        int most = (int)(MaxPart / frame), within = (int)(CutWithin / frame);
+        var parts = new List<(double Start, double End)>();
+        foreach (var run in runs.Where(r => r.Speech * frame >= MinSpeech))
+        {
+            int first = run.First;
+            double start = Math.Max(0, first * frame - Before);
+            while (run.Last - first + 1 > most)
+            {
+                int cut = first + most - within;
+                for (int i = cut + 1; i <= first + most; i++)
+                    if (chances[i] <= chances[cut])
+                        cut = i; // as weak: the later one, the longer part
+                parts.Add((start, cut * frame)); // no room around a cut: the next part starts right here
+                first = cut;
+                start = cut * frame;
+            }
+            parts.Add((start, Math.Min(length, (run.Last + 1) * frame + After)));
+        }
+        return parts;
     }
 }
 
-/// <summary>Only the spoken parts of a track, one after another with a short gap, and the way back to the track's time.</summary>
-public sealed class SpeechMap
+/// <summary>
+/// The spoken parts as pieces a model hears one at a time: parts a short pause apart are one piece (a sentence keeps its
+/// words together), and no piece is longer than the models hear well in one go.
+/// </summary>
+public static class SpeechPieces
 {
-    /// <summary>The quiet put between parts (s): enough for Whisper to end a line there.</summary>
-    public const double Gap = 0.3;
-
-    readonly List<(double SpeechAt, double SourceAt, double Length)> _pieces;
-
-    SpeechMap(float[] samples, List<(double, double, double)> pieces)
+    public static IReadOnlyList<(double Start, double End)> From(IReadOnlyList<(double Start, double End)> regions, double maxPiece = 25,
+        double joinGap = 1.0)
     {
-        Samples = samples;
-        _pieces = pieces;
-    }
-
-    public float[] Samples { get; }
-
-    /// <summary>The spoken parts one after another in one array, made once at its size (a long recording is big).</summary>
-    public static SpeechMap Join(float[] samples, IReadOnlyList<(double Start, double End)> parts)
-    {
-        int rate = TrackAudio.Rate, gap = (int)(Gap * rate);
-        var ranges = new List<(int From, int To)>();
-        foreach (var (start, end) in parts)
-        {
-            int from = Math.Clamp((int)Math.Round(start * rate), 0, samples.Length);
-            int to = Math.Clamp((int)Math.Round(end * rate), from, samples.Length);
-            if (to > from)
-                ranges.Add((from, to));
-        }
-        long length = ranges.Sum(r => (long)(r.To - r.From)) + (long)Math.Max(0, ranges.Count - 1) * gap;
-        var joined = new float[length]; // the gaps are already quiet
-        var pieces = new List<(double, double, double)>(ranges.Count);
-        int at = 0;
-        foreach (var (from, to) in ranges)
-        {
-            if (at > 0)
-                at += gap;
-            pieces.Add((at / (double)rate, from / (double)rate, (to - from) / (double)rate));
-            Array.Copy(samples, from, joined, at, to - from);
-            at += to - from;
-        }
-        return new SpeechMap(joined, pieces);
-    }
-
-    /// <summary>A time in <see cref="Samples"/> as a time in the track (a gap counts as the end of the part before it).</summary>
-    public double ToSource(double t)
-    {
-        if (_pieces.Count == 0)
-            return t;
-        var piece = _pieces[PieceAt(t)];
-        return piece.SourceAt + Math.Clamp(t - piece.SpeechAt, 0, piece.Length);
-    }
-
-    /// <summary>
-    /// A line's start and end in the track. Whisper often starts a line where the one before it ended, which is the gap
-    /// (or the quiet tail) of the part before: a line that starts in a gap, or ends in a later part than it starts, starts
-    /// with the part its words are in.
-    /// </summary>
-    public (double Start, double End) ToSource(double t0, double t1)
-    {
-        if (_pieces.Count == 0)
-            return (t0, Math.Max(t0, t1));
-        int first = PieceAt(t0), last = PieceAt(t1);
-        if (t0 - _pieces[first].SpeechAt > _pieces[first].Length && first + 1 < _pieces.Count)
-            first++;
-        first = Math.Max(first, last);
-        var piece = _pieces[first];
-        double start = piece.SourceAt + Math.Clamp(t0 - piece.SpeechAt, 0, piece.Length);
-        return (start, Math.Max(start, ToSource(t1)));
-    }
-
-    /// <summary>The last part that starts at or before <paramref name="t"/> (the first part for earlier times).</summary>
-    int PieceAt(double t)
-    {
-        int index = 0;
-        for (int i = 0; i < _pieces.Count; i++)
-            if (_pieces[i].SpeechAt <= t + 1e-9)
-                index = i;
-        return index;
+        var pieces = new List<(double Start, double End)>();
+        foreach (var (start, end) in regions)
+            for (double at = start; at < end; at += maxPiece)
+            {
+                double to = Math.Min(end, at + maxPiece);
+                if (pieces.Count > 0 && at - pieces[^1].End < joinGap && to - pieces[^1].Start <= maxPiece)
+                    pieces[^1] = (pieces[^1].Start, to);
+                else
+                    pieces.Add((at, to));
+            }
+        return pieces;
     }
 }

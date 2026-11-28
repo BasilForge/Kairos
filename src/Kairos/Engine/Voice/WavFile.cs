@@ -19,6 +19,8 @@ public static class WavFile
         {
             string id = new(r.ReadChars(4));
             int size = r.ReadInt32();
+            if (size < 0)
+                throw new InvalidDataException("damaged WAV file"); // a negative size would step back over this chunk forever
             long next = r.BaseStream.Position + size + (size & 1);
             if (id == "fmt ")
             {
@@ -31,8 +33,10 @@ public static class WavFile
             }
             else if (id == "data")
             {
-                if (bits != 16 || rate != SampleRate)
-                    throw new InvalidDataException($"expected 16-bit {SampleRate} Hz, got {bits}-bit {rate} Hz");
+                if (bits != 16 || rate != SampleRate || channels < 1)
+                    throw new InvalidDataException($"expected 16-bit {SampleRate} Hz, got {bits}-bit {rate} Hz, {channels} channels");
+                if (size > r.BaseStream.Length - r.BaseStream.Position)
+                    throw new InvalidDataException("WAV file cut short"); // never an array as large as a damaged header says
                 int frames = size / 2 / channels;
                 var samples = new float[frames];
                 for (int i = 0; i < frames; i++)
@@ -49,10 +53,18 @@ public static class WavFile
         throw new InvalidDataException("WAV file has no data");
     }
 
+    /// <summary>Written beside the file, then put in its place: a crash or a full disk never leaves half a recording.</summary>
     public static void Write(string path, ReadOnlySpan<float> samples)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var w = new BinaryWriter(File.Create(path));
+        string part = path + ".part";
+        using (var w = new BinaryWriter(File.Create(part)))
+            WriteTo(w, samples);
+        File.Move(part, path, overwrite: true);
+    }
+
+    static void WriteTo(BinaryWriter w, ReadOnlySpan<float> samples)
+    {
         w.Write("RIFF"u8);
         w.Write(36 + samples.Length * 2);
         w.Write("WAVE"u8);

@@ -6,19 +6,40 @@ namespace Kairos.Engine;
 public static class CameraMath
 {
     /// <summary>
-    /// The camera's own file takes every n-th frame so it runs at 60 fps or less: a camera gives 30 or 60, and a 144 fps
-    /// file would only repeat its frames at a higher bitrate.
+    /// The camera's own file takes every n-th frame of the canvas's <paramref name="fps"/> so it runs at the camera's
+    /// <paramref name="fileFps"/> or less: a camera gives 30 or 60, and a 144 fps file would only repeat its frames at a
+    /// higher bitrate.
     /// </summary>
-    public static uint FileFpsDivisor(int fps) => (uint)Math.Max(1, (fps + 59) / 60);
+    public static uint FileFpsDivisor(int fps, int fileFps = 60) => (uint)Math.Max(1, (fps + fileFps - 1) / fileFps);
 
     /// <summary>
-    /// The biggest of a camera's sizes up to its own file's 1080p, either way up (a phone held upright: 1080x1920); null
-    /// when none fits, and the camera opens at its own default.
+    /// The camera's own file in the camera's shape (a phone held upright: 1080x1920): the size asked of it (its
+    /// <see cref="SizeLadder"/>'s first), its short side 1080 at most, even, never bigger than the camera (1920x1080 when
+    /// its sizes are unknown); at its highest listed rate up to 60 (30 with none listed), never above the canvas's.
     /// </summary>
-    public static string? BestSize(IEnumerable<string> sizes) => sizes.Where(s => FitArea(s) > 0).MaxBy(FitArea);
+    public static (int W, int H, int Fps) FileShape(string? asked, IReadOnlyCollection<int> rates, int canvasFps)
+    {
+        var (w, h) = asked != null && TryParseSize(asked, out int aw, out int ah) ? (aw, ah) : (CameraLayer.FileWidth, CameraLayer.FileHeight);
+        double scale = Math.Min(1, CameraLayer.FileHeight / (double)Math.Min(w, h));
+        int fps = rates.Count == 0 ? 30 : Math.Min(60, rates.Max());
+        return ((int)Math.Round(w * scale) & ~1, (int)Math.Round(h * scale) & ~1, Math.Min(fps, canvasFps));
+    }
 
-    static long FitArea(string size) => TryParseSize(size, out int w, out int h)
-        && Math.Max(w, h) <= CameraLayer.FileWidth && Math.Min(w, h) <= CameraLayer.FileHeight ? (long)w * h : 0;
+    /// <summary>The biggest of a camera's sizes inside a box, either way up (a phone held upright: 1080x1920); null when none fits.</summary>
+    static string? BestSize(IEnumerable<string> sizes, int longSide, int shortSide) =>
+        sizes.Where(s => FitArea(s, longSide, shortSide) > 0).MaxBy(s => FitArea(s, longSide, shortSide));
+
+    static long FitArea(string size, int longSide, int shortSide) => TryParseSize(size, out int w, out int h)
+        && Math.Max(w, h) <= longSide && Math.Min(w, h) <= shortSide ? (long)w * h : 0;
+
+    /// <summary>
+    /// The sizes to open the camera at, one after another while it gives no picture (Windows' "insufficient system
+    /// resources"): its biggest up to its own file's 1080p (its own default can be 640x480: many webcams), then up to 720p
+    /// and 480p, then its own default (null), which alone when none of its sizes fits.
+    /// </summary>
+    public static List<string?> SizeLadder(IReadOnlyCollection<string> sizes) =>
+        [.. new[] { (CameraLayer.FileWidth, CameraLayer.FileHeight), (1280, 720), (854, 480) }
+            .Select(box => BestSize(sizes, box.Item1, box.Item2)).OfType<string>().Distinct(), null];
 
     /// <summary>A size as win-dshow lists a camera's ("1920x1080").</summary>
     public static bool TryParseSize(string size, out int w, out int h)
@@ -62,4 +83,11 @@ public static class CameraMath
         int top = (int)Math.Round(height * CameraBand) & ~1;
         return ((0, 0, width, top), (0, top, width, height - top));
     }
+
+    /// <summary>
+    /// The size ladder's next try after no picture at <paramref name="step"/> of <paramref name="count"/>: the next smaller
+    /// size, looked at 8 s later; after the last, the first again, looked at 30 s later (a busy camera is not asked every
+    /// few seconds).
+    /// </summary>
+    public static (int Step, int WaitSeconds) NextTry(int step, int count) => step + 1 < count ? (step + 1, 8) : (0, 30);
 }

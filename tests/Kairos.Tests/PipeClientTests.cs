@@ -17,6 +17,21 @@ public static class PipeClientTests
             Assert.Equal("ok:status", PipeClient.SendAsync("status", 2000, name).GetAwaiter().GetResult(), $"answer {i}");
     }
 
+    /// <summary>The engine's pipe lets only this Windows user in (another account's program could otherwise save, delete or end).</summary>
+    [Test]
+    public static void Only_this_user_may_open_the_engines_pipe()
+    {
+        string name = "kairos-test-" + Guid.NewGuid().ToString("N");
+        using var server = new PipeServer(command => "ok:" + command, () => [], name);
+        using var client = new System.IO.Pipes.NamedPipeClientStream(".", name, System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.CurrentUserOnly);
+        client.Connect(2000);
+        var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var rules = System.IO.Pipes.PipesAclExtensions.GetAccessControl(client)
+            .GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.AccessRule>().ToList();
+        Assert.True(rules.Count > 0 && rules.All(r => r.IdentityReference.Equals(me) && r.AccessControlType == System.Security.AccessControl.AccessControlType.Allow),
+            $"only this user, allowed: {string.Join(", ", rules.Select(r => $"{r.IdentityReference} {r.AccessControlType}"))}");
+    }
+
     /// <summary>The engine knows which program asked it something (its log names who asked it to exit).</summary>
     [Test]
     public static void The_engine_knows_which_program_asked()

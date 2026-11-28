@@ -265,21 +265,39 @@ public static class VoiceUnitTests
         Assert.True(VoiceSettings.Threshold(VoiceSensitivity.Easy, 0.064) <= 0.100, "every sensitivity keeps a margin below normal talk");
     }
 
+    /// <summary>
+    /// Smart Save listens on the microphone source: on and off at once wherever that source is built anyway (every source
+    /// on its own row, or the microphone recorded); with all sound together and the microphone off it has to be opened.
+    /// </summary>
     [Test]
-    public static void Turning_smart_save_on_rebuilds_but_sensitivity_does_not()
+    public static void Smart_save_is_live_unless_it_opens_the_microphone()
     {
-        var before = new AppSettings();
-        AppSettings Changed(Action<AppSettings> change)
+        static AppSettings With(AudioLayout layout, bool mic, bool voice = false)
         {
-            var s = SettingsStore.Deserialize(SettingsStore.Serialize(before));
+            var s = new AppSettings();
+            s.Audio.Layout = layout;
+            s.Audio.Mic = mic;
+            s.Voice.Enabled = voice;
+            s.Normalize();
+            return s;
+        }
+        static AppSettings Changed(AppSettings before, Action<AppSettings> change)
+        {
+            var s = SettingsStore.Copy(before);
             change(s);
             return s;
         }
-        Assert.Equal(true, SettingsDiff.NeedsRebuild(before, Changed(s => s.Voice.Enabled = true)), "listening needs the mic source");
-        Assert.Equal(false, SettingsDiff.NeedsRebuild(before, Changed(s =>
+        var separate = With(AudioLayout.Separate, mic: false);
+        Assert.Equal(false, SettingsDiff.NeedsRebuild(separate, Changed(separate, s => s.Voice.Enabled = true)), "separate rows: the microphone row is there");
+        var recorded = With(AudioLayout.Together, mic: true);
+        Assert.Equal(false, SettingsDiff.NeedsRebuild(recorded, Changed(recorded, s => s.Voice.Enabled = true)), "together, microphone recorded: its source is there");
+        var noMic = With(AudioLayout.Together, mic: false);
+        Assert.Equal(true, SettingsDiff.NeedsRebuild(noMic, Changed(noMic, s => s.Voice.Enabled = true)), "together, microphone off: it has to be opened");
+        var listening = With(AudioLayout.Together, mic: false, voice: true);
+        Assert.Equal(true, SettingsDiff.NeedsRebuild(listening, Changed(listening, s => s.Voice.Enabled = false)), "and closed again when Smart Save goes off");
+        Assert.Equal(false, SettingsDiff.NeedsRebuild(noMic, Changed(noMic, s =>
         {
             s.Voice.Sensitivity = VoiceSensitivity.Strict;
-            s.Voice.HintDismissed = true;
         })), "sensitivity is live");
     }
 }

@@ -37,7 +37,7 @@ public sealed record EngineStatus(
     AutoPick? Auto = null,
     /// <summary>NVENC called the NVIDIA driver outdated: the note's key, else null.</summary>
     string? NvidiaNote = null,
-    /// <summary>The camera is on (its light too): the Status page's mark.</summary>
+    /// <summary>The camera is on (its light too) and gives a picture: the Status page's mark.</summary>
     bool CameraOn = false,
     /// <summary>The replay was asked for on the disk but is in RAM (no room, the drive missing, a write failed).</summary>
     bool DiskFellBack = false,
@@ -49,7 +49,15 @@ public sealed record EngineStatus(
     /// </summary>
     uint RenderedFrames = 0,
     /// <summary>Separate sources: the quiet rows whose app plays on a device added as a row, heard there (row id, device id).</summary>
-    IReadOnlyDictionary<string, string>? AudioRowsHeardOn = null)
+    IReadOnlyDictionary<string, string>? AudioRowsHeardOn = null,
+    /// <summary>Separate sources: the app rows (the game, Discord, an added app) whose process sound cannot be captured.</summary>
+    IReadOnlyList<string>? FailedAudioRows = null,
+    /// <summary>The chosen clips folder refused Kairos in a place security apps guard: clips go to <see cref="ClipsFolder"/> instead.</summary>
+    bool FolderBlocked = false,
+    /// <summary>No folder takes clips (<see cref="ClipsFolder"/> is the chosen one, which refuses them too).</summary>
+    bool FolderUnusable = false,
+    /// <summary>The camera is open but gives no picture (another app may hold it); Kairos keeps trying.</summary>
+    bool CameraBusy = false)
 {
     /// <summary>The four counters as the lag guard reads them.</summary>
     public FrameCount Frames => new(LaggedFrames, RenderedFrames, SkippedFrames, TotalFrames);

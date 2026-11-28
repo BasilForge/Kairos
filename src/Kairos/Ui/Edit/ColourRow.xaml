@@ -4,32 +4,7 @@
              xmlns:l="clr-namespace:Kairos.Ui"
              xmlns:e="clr-namespace:Kairos.Ui.Edit">
     <UserControl.Resources>
-        <!-- One colour of the palette: a dot, ringed when chosen (its own style, not the theme's wide radio button) -->
-        <Style x:Key="SwatchDot" TargetType="RadioButton">
-            <Setter Property="Width" Value="26"/>
-            <Setter Property="Height" Value="26"/>
-            <Setter Property="Margin" Value="0,0,3,0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocusRound}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Grid Background="Transparent">
-                            <Ellipse x:Name="Ring" Stroke="{DynamicResource Accent}" StrokeThickness="2" Visibility="Hidden"/>
-                            <Ellipse Margin="4" Fill="{Binding Brush}" Stroke="{StaticResource ControlStroke}" StrokeThickness="1"/>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <!-- One colour of the palette: Theme.xaml's SwatchDot (its own style, not the theme's wide radio button) -->
         <DataTemplate x:Key="SwatchTemplate">
             <RadioButton Style="{StaticResource SwatchDot}" IsChecked="{Binding IsSelected, Mode=TwoWay}" GroupName="{Binding GroupName, ElementName=Root}"
                          ToolTip="{Binding Hex}" AutomationProperties.Name="{Binding Hex}"/>
@@ -43,9 +18,10 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
+                        <l:PressScale>
                         <Grid Background="Transparent">
-                            <Ellipse x:Name="Ring" Stroke="{DynamicResource Accent}" StrokeThickness="2" Visibility="Hidden"/>
-                            <Ellipse Margin="4" Stroke="{StaticResource ControlStroke}" StrokeThickness="1">
+                            <Ellipse x:Name="Ring" Stroke="{DynamicResource AccentText}" StrokeThickness="2" Visibility="Hidden"/>
+                            <Ellipse Margin="4" Stroke="{DynamicResource ControlStroke}" StrokeThickness="1">
                                 <Ellipse.Fill>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                                         <GradientStop Color="#FF5A5A" Offset="0"/>
@@ -58,7 +34,11 @@
                             </Ellipse>
                             <Ellipse x:Name="Chosen" Margin="8" Fill="{Binding CustomBrush, ElementName=Root}" Visibility="Hidden"/>
                         </Grid>
+                        </l:PressScale>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
+                            </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
                                 <Setter TargetName="Chosen" Property="Visibility" Value="Visible"/>

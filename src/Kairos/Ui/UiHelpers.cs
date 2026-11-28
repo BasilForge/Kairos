@@ -7,14 +7,36 @@ using Kairos.App;
 
 namespace Kairos.Ui;
 
-/// <summary>{l:T key} — a localized string from <see cref="Text"/>.</summary>
+/// <summary>A place in a clip as people read it: 1:05, or 1:05.3 with tenths; hours only when it has them.</summary>
+internal static class TimeText
+{
+    public static string Clock(double seconds, bool tenths = false) => TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(
+        seconds >= 3600 ? tenths ? @"h\:mm\:ss\.f" : @"h\:mm\:ss" : tenths ? @"m\:ss\.f" : @"m\:ss", CultureInfo.InvariantCulture);
+}
+
+/// <summary>A grabbed frame as a picture, ready to hand from any thread to the window.</summary>
+internal static class FramePictures
+{
+    public static System.Windows.Media.Imaging.BitmapSource ToBitmap(this Engine.Share.GrabbedFrame frame)
+    {
+        var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(frame.Width, frame.Height, 96, 96,
+            System.Windows.Media.PixelFormats.Bgra32, null, frame.Bgra, frame.Width * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+}
+
+/// <summary>{l:T key} — a localized string from <see cref="Text"/>; {l:T key, Upper=True} in capitals (a section's heading).</summary>
 [MarkupExtensionReturnType(typeof(string))]
 public sealed class T : MarkupExtension
 {
     public T() { }
     public T(string key) => Key = key;
     public string Key { get; set; } = "";
-    public override object ProvideValue(IServiceProvider serviceProvider) => Text.Get(Key);
+    /// <summary>In capitals by the language's own rules (the key's words stay as they are for tooltips and names).</summary>
+    public bool Upper { get; set; }
+    public override object ProvideValue(IServiceProvider serviceProvider) =>
+        Upper ? Text.Get(Key).ToUpper(CultureInfo.GetCultureInfo(Text.Language)) : Text.Get(Key);
 }
 
 /// <summary>Two-way bridge between an enum/int/string property and a RadioButton's IsChecked.</summary>
@@ -43,7 +65,7 @@ public sealed class BoolToVisibilityConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        bool on = value is true || (value is string s && s.Length > 0) || (value is int i && i != 0);
+        bool on = value is true || (value is string s && s.Length > 0) || (value is int i && i != 0) || value is System.Windows.Media.ImageSource;
         if (parameter as string == "invert")
             on = !on;
         return on ? Visibility.Visible : Visibility.Collapsed;
@@ -107,6 +129,8 @@ public static class WindowPlacement
     {
         var (bounds, maximized) = Carried(from.WindowState, new Rect(from.Left, from.Top, from.Width, from.Height), from.RestoreBounds);
         to.WindowStartupLocation = WindowStartupLocation.Manual;
+        // The minimum too: a small screen's lowered one, or the XAML's would grow the new window past the taskbar.
+        (to.MinWidth, to.MinHeight) = (from.MinWidth, from.MinHeight);
         (to.Left, to.Top, to.Width, to.Height) = (bounds.Left, bounds.Top, bounds.Width, bounds.Height);
         if (maximized)
             to.WindowState = WindowState.Maximized;

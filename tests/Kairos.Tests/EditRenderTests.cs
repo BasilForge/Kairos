@@ -10,26 +10,6 @@ namespace Kairos.Tests;
 /// <summary>Items drawn for the preview and the export, colour and blur on frames, and edited pictures.</summary>
 public static class EditRenderTests
 {
-    static void OnSta(Action test)
-    {
-        string? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                test();
-            }
-            catch (Exception e)
-            {
-                error = e.ToString();
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        Assert.True(error == null, error ?? "");
-    }
-
     /// <summary>The item drawn on a transparent 640x360 picture, as BGRA rows.</summary>
     static byte[] Draw(EditItem item, out int stride)
     {
@@ -210,7 +190,7 @@ public static class EditRenderTests
         return path;
     }
 
-    static (int Width, int Height, byte[] Bgra) ReadPng(string path)
+    internal static (int Width, int Height, byte[] Bgra) ReadPng(string path)
     {
         var frame = BitmapDecoder.Create(new Uri(path), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
         var converted = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
@@ -218,6 +198,25 @@ public static class EditRenderTests
         converted.CopyPixels(px, converted.PixelWidth * 4, 0);
         return (converted.PixelWidth, converted.PixelHeight, px);
     }
+
+    /// <summary>An edited .jpg is a JPEG (not PNG bytes under a .jpg name, several times the size).</summary>
+    [Test]
+    public static void An_edited_jpeg_is_written_as_a_jpeg() => OnSta(() =>
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "kairos-pic-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string source = SamplePicture(folder);
+            string target = Path.Combine(folder, "edited.jpg");
+            PictureComposer.Save(source, EditProject.For(source, 0), target);
+            byte[] head = File.ReadAllBytes(target)[..3];
+            Assert.Equal("FF-D8-FF", BitConverter.ToString(head), "a JPEG's own start");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    });
 
     [Test]
     public static void Crop_sets_the_size() => OnSta(() =>
@@ -325,15 +324,15 @@ public static class EditRenderTests
         Assert.True(File.Exists(target), "the edited picture");
     }
 
-    /// <summary>The ten fonts are really there (a missing one would quietly draw in the default font).</summary>
+    /// <summary>The thirteen fonts are really there (a missing one would quietly draw in the default font).</summary>
     [Test]
     public static void Each_font_draws_its_own_letters() => OnSta(() =>
     {
-        Assert.Equal(10, TextFonts.All.Count, "ten fonts");
+        Assert.Equal(13, TextFonts.All.Count, "thirteen fonts");
         var widths = TextFonts.All.Select(f => ItemRenderer.Layout(
             new TextItem(Guid.Empty, 0, 1, "Kairos كايروس", new Rect(0, 0, 1, 1), "#FFFFFF", 0.1, TextEffect.Plain, f.Key), new Size(1000, 1000))
             .WidthIncludingTrailingWhitespace).ToList();
-        Assert.Equal(10, widths.Select(w => Math.Round(w)).Distinct().Count(), "each its own width: " + string.Join(", ", widths.Select(w => w.ToString("0"))));
+        Assert.Equal(13, widths.Select(w => Math.Round(w)).Distinct().Count(), "each its own width: " + string.Join(", ", widths.Select(w => w.ToString("0"))));
         Assert.Equal(TextFonts.All[0].Key, TextFonts.For("no such font").Key, "an unknown font is the default one");
     });
 

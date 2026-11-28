@@ -18,17 +18,34 @@ namespace Kairos.Ui;
 public sealed partial class SettingsViewModel : INotifyPropertyChanged
 {
     static readonly int[] SecondsSteps = [15, 30, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200];
-    static readonly string[] StatusProperties =
+    internal static readonly string[] StatusProperties =
     [
-        nameof(CanCheckUpdates), nameof(IsCheckingUpdates), nameof(UpdateLookText), nameof(UpdateLookOk), nameof(UpdateLookFailed), nameof(UpdateLookIdle),
+        nameof(CanCheckUpdates), nameof(IsCheckingUpdates), nameof(UpdateLookText), nameof(UpdateLookOk), nameof(UpdateLookFailed), nameof(UpdateLookIdle), nameof(CpuOnly),
         nameof(EngineOnline), nameof(State), nameof(StateTitle), nameof(StateDetail), nameof(BufferProgress), nameof(BufferText),
-        nameof(MemoryText), nameof(QualityText), nameof(EncoderText), nameof(LastClipPath), nameof(LastShotPath),
+        nameof(QualityPicture), nameof(QualityCodec), nameof(FramesNow), nameof(FramesLosing), nameof(LastClipPath), nameof(LastShotPath),
         nameof(LastClipName), nameof(LastShotName), nameof(HasLastClip), nameof(HasLastShot), nameof(CloudOff), nameof(FolderWarning), nameof(CaptureWarning), nameof(CameraOn), nameof(EffectiveFolder),
-        nameof(SaveVisible), nameof(ReplayPauseVisible), nameof(ReplayPauseTip), nameof(RecordState), nameof(RecordTitle), nameof(RecordDetail),
-        nameof(IsRecording), nameof(IsRecordingLive), nameof(StartPrimaryVisible), nameof(StartGhostVisible), nameof(RecordPauseLabel),
+        nameof(SaveVisible), nameof(ReplayPauseVisible), nameof(ReplayPauseLabel), nameof(RecordState), nameof(RecordDetail),
+        nameof(IsRecording), nameof(IsRecordingLive), nameof(StartPrimaryVisible), nameof(StartGhostVisible), nameof(RecordPauseLabel), nameof(RecordPauseTip),
         nameof(VoiceView), nameof(ShotView), nameof(VoiceStep), nameof(VoiceDone1), nameof(VoiceDone2), nameof(VoiceDone3), nameof(VoiceMessage),
         nameof(VoiceResult), nameof(VoiceLastMatch), nameof(VoiceStrength), nameof(VoiceNote), nameof(Av1NeedsExtension),
+        nameof(ShowErrorActions), nameof(WelcomeView),
+        nameof(LengthCost), // Automatic's pick comes with the status
     ];
+    /// <summary>
+    /// The status names bound on the Status page alone: while another page shows they wait, and they are read again when
+    /// it comes back (a new one bound only there joins this list; StatusRaiseTests checks the pages).
+    /// </summary>
+    internal static readonly HashSet<string> StatusPageOnly =
+    [
+        nameof(EngineOnline), nameof(StateTitle), nameof(StateDetail), nameof(BufferProgress), nameof(BufferText),
+        nameof(QualityPicture), nameof(QualityCodec), nameof(FramesNow), nameof(FramesLosing), nameof(LastClipName), nameof(LastShotName),
+        nameof(HasLastClip), nameof(HasLastShot), nameof(FolderWarning), nameof(CaptureWarning), nameof(CameraOn), nameof(SaveVisible),
+        nameof(ReplayPauseVisible), nameof(ReplayPauseLabel), nameof(RecordState),
+        nameof(RecordDetail), nameof(IsRecording), nameof(IsRecordingLive), nameof(StartPrimaryVisible), nameof(StartGhostVisible), nameof(RecordPauseLabel), nameof(RecordPauseTip), nameof(ShowErrorActions), nameof(WelcomeView),
+    ];
+    static readonly System.Reflection.PropertyInfo[] StatusGetters = Array.ConvertAll(StatusProperties, name => typeof(SettingsViewModel).GetProperty(name)!);
+    /// <summary>The status values the bindings were last told; a name missing here is told with the next status.</summary>
+    readonly Dictionary<string, object?> _shown = [];
 
     AppSettings _s = new();
     string _savedJson = "";
@@ -48,14 +65,22 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     {
         Load();
         _poll.Tick += (_, _) => Poll();
+        _loadTimer.Tick += (_, _) => ReadLoad();
+        _firstRead.Tick += (_, _) =>
+        {
+            _firstRead.Stop();
+            ReadLoad();
+        };
+        _liveTimer.Tick += (_, _) => SaveLive();
         _messageTimer.Tick += (_, _) => { _messageTimer.Stop(); _message = ""; Raise(nameof(Message), nameof(ShowBar)); };
+        _applyTimer.Tick += (_, _) => ApplyWaiting();
         SaveNowCommand = new RelayCommand(_ => SendAsync("save"));
         PauseCommand = new RelayCommand(_ => SendAsync("toggle"));
         RecordCommand = new RelayCommand(_ => SendAsync("record"));
         PauseRecordCommand = new RelayCommand(_ => SendAsync("pause-record"));
         OpenFolderCommand = new RelayCommand(_ => OpenFolder(EffectiveFolder));
         ReportCommand = new RelayCommand(_ => SaveReport());
-        OpenLastClipCommand = new RelayCommand(_ => Shell(LastClipPath), _ => HasLastClip);
+        OpenLastClipCommand = new RelayCommand(_ => { if (HasLastClip) VideoRequested?.Invoke(LastClipPath!); });
         StartEngineCommand = new RelayCommand(_ => StartEngine());
         ApplyCommand = new RelayCommand(_ => Apply(), _ => IsDirty);
         RevertCommand = new RelayCommand(_ => Load(), _ => IsDirty);
@@ -64,12 +89,12 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         KeepOpenCommand = new RelayCommand(_ => AskingClose = false);
         RefreshCapsCommand = new RelayCommand(_ => LoadCapsAsync());
         BrowseFolderCommand = new RelayCommand(_ => BrowseFolder());
-        VoiceRecordCommand = new RelayCommand(_ => VoiceCommand("voice-enroll"));
+        VoiceRecordCommand = new RelayCommand(_ => RecordPhrase("voice-enroll"));
         VoiceTestCommand = new RelayCommand(_ => { TestCard = "clip"; VoiceCommand("voice-test"); });
         VoiceTestShotCommand = new RelayCommand(_ => { TestCard = "shot"; VoiceCommand("voice-test"); });
         VoiceCancelCommand = new RelayCommand(_ => VoiceCommand("voice-cancel"));
         VoiceDeleteCommand = new RelayCommand(_ => VoiceCommand("voice-delete"));
-        VoiceRecordShotCommand = new RelayCommand(_ => VoiceCommand("voice-enroll-shot"));
+        VoiceRecordShotCommand = new RelayCommand(_ => RecordPhrase("voice-enroll-shot"));
         VoiceDeleteShotCommand = new RelayCommand(_ => VoiceCommand("voice-delete-shot"));
         ScreenshotCommand = new RelayCommand(_ => SendAsync("screenshot"));
         ResetHotkeysCommand = new RelayCommand(_ => ResetHotkeys());
@@ -79,7 +104,6 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         VoiceSetUpCommand = new RelayCommand(_ => NavigateRequested?.Invoke("voice"));
         ShowHotkeysCommand = new RelayCommand(_ => NavigateRequested?.Invoke("hotkeys"));
         InstallAv1Command = new RelayCommand(_ => InstallAv1());
-        VoiceDismissHintCommand = new RelayCommand(_ => DismissVoiceHint());
     }
 
     public void Start()
@@ -92,18 +116,31 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     public void Stop()
     {
-        if (VoiceView is "enrolling" or "testing")
+        if (Voice?.Mode is "enrolling" or "testing") // either card's (the screenshot phrase's too)
             PipeClient.Send("voice-cancel", 800);
         _poll.Stop();
+        WindowShown = false; // the load figures and the preview end with the window
         _watcher?.Dispose();
-        // Unsaved volumes and mutes were heard while the window was open: the saved ones come back with it closed (after
-        // any still on their way, so none lands after them).
-        if (_savedJson != null && IsDirty)
+        // A change still waiting is written and applied before the window's process ends (after the volumes still on
+        // their way, so none lands after it).
+        _liveSends.Wait(1500);
+        if (_discarded)
+            return; // "close without saving": nothing more written or told
+        FlushLive(wait: true);
+        if (_applyOwed)
         {
-            string saved = Ipc.LiveLine(SettingsStore.Deserialize(_savedJson).Audio);
-            _liveSends.Wait(1500);
-            Send(saved, 500);
+            _applyOwed = false;
+            Send("apply", 4000);
         }
+        if (IsDirty && !_liveFailed)
+            try
+            {
+                SaveBeforeClose(); // a change in its pause: applied, never dropped
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                ObsLog.Warn($"settings: not saved as the window went ({e.GetType().Name})");
+            }
     }
 
     FileSystemWatcher? _watcher;
@@ -135,7 +172,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     public void ReloadIfChangedOutside()
     {
-        if (IsDirty)
+        if (IsDirty || LiveDue || ApplyDue)
             return;
         var onDisk = SettingsStore.Load(SettingsStore.DefaultPath);
         if (SettingsStore.Serialize(onDisk) != _savedJson)
@@ -155,23 +192,38 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     {
         _status = status;
         ShowLookForAMoment();
-        UpdateLatestPictures();
+        UpdateLatestPictures(StatusRead.Of(status));
         SetCaps(caps);
         RefreshAudioRowStates();
+        FollowLooking();
     }
 
-    /// <summary>A status as if the poll had brought it (used by --render livecheck).</summary>
+    /// <summary>A status as if the poll had brought it (the tests' way in).</summary>
     public void SeedStatus(StatusDto status)
     {
         _status = status;
-        UpdateLatestPictures();
+        UpdateLatestPictures(StatusRead.Of(status));
         RaiseStatus();
+        FollowLooking();
     }
 
-    /// <summary>The engine's status changed; the update bar only when the update did.</summary>
+    /// <summary>
+    /// The engine's status changed: only the values that changed are told (the Status page's own only while it shows), the
+    /// update bar only when the update did.
+    /// </summary>
     void RaiseStatus()
     {
-        Raise(StatusProperties);
+        foreach (var getter in StatusGetters)
+        {
+            string name = getter.Name;
+            if (!OnStatusPage && StatusPageOnly.Contains(name))
+                continue;
+            object? value = getter.GetValue(this);
+            if (_shown.TryGetValue(name, out object? shown) && Equals(shown, value))
+                continue;
+            _shown[name] = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
         ShowLookForAMoment();
         // The card's lines come as a new list with each status but change only with the version: left out of the comparison.
         var update = Update is { } u ? u with { Summary = null } : null;
@@ -186,7 +238,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     Engine.Updates.UpdateStatus? _updateShown;
 
     /// <summary>The Status page's Latest card asks the window to share a file or to view a screenshot.</summary>
-    public event Action<string>? ShareRequested, PictureRequested;
+    public event Action<string>? ShareRequested, PictureRequested, VideoRequested;
     public ICommand ShareLastClipCommand { get; }
     public ICommand ShareLastShotCommand { get; }
     public ICommand ViewLastShotCommand { get; }
@@ -194,51 +246,86 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public bool HasLastClip => _hasLastClip;
     public bool HasLastShot => _hasLastShot;
     bool _hasLastClip, _hasLastShot;
-    public string LastShotName => HasLastShot ? Path.GetFileNameWithoutExtension(LastShotPath!) : Text.Get("status.noShot");
+    public string LastShotName => HasLastShot ? Text.Ltr(Path.GetFileNameWithoutExtension(LastShotPath!)) : Text.Get("status.noShot");
     public System.Windows.Media.Imaging.BitmapSource? LastClipThumbnail { get; private set; }
     public System.Windows.Media.Imaging.BitmapSource? LastShotThumbnail { get; private set; }
     string? _clipThumbFor, _shotThumbFor;
 
     /// <summary>Small pictures of the latest clip and screenshot, fetched again only when they change.</summary>
-    void UpdateLatestPictures()
+    void UpdateLatestPictures(StatusRead read)
     {
-        void Fetch(string? path, ref string? fetchedFor, Action<System.Windows.Media.Imaging.BitmapSource?> set)
+        void Fetch(string? path, bool there, ref string? fetchedFor, Action<System.Windows.Media.Imaging.BitmapSource?> set)
         {
             if (string.Equals(path, fetchedFor, StringComparison.OrdinalIgnoreCase))
                 return;
             fetchedFor = path;
             set(null);
-            if (path == null || !File.Exists(path))
+            if (path == null || !there)
                 return;
             var dispatcher = System.Windows.Application.Current?.Dispatcher;
             ShellThumbnail.Request(path, image => dispatcher?.BeginInvoke(() => set(image)));
         }
-        // Checked on disk once per status, not by every reader.
-        _hasLastClip = File.Exists(LastClipPath);
-        _hasLastShot = File.Exists(LastShotPath);
-        Fetch(LastClipPath, ref _clipThumbFor, image => { LastClipThumbnail = image; Raise(nameof(LastClipThumbnail)); });
-        Fetch(LastShotPath, ref _shotThumbFor, image => { LastShotThumbnail = image; Raise(nameof(LastShotThumbnail)); });
+        // Checked on disk once per status (off the window's thread), not by every reader.
+        _hasLastClip = read.ClipThere;
+        _hasLastShot = read.ShotThere;
+        if (_s.General.WelcomeSince is { } since && _hasLastClip && File.GetLastWriteTimeUtc(LastClipPath!) >= since)
+        {
+            // The first clip since the install (an older one in the folder never counts): shown this session, gone next time.
+            _welcomeReady = true;
+            Set(() => _s.General.WelcomeSince = null);
+            FlushLive();
+        }
+        Fetch(LastClipPath, read.ClipThere, ref _clipThumbFor, image => { LastClipThumbnail = image; Raise(nameof(LastClipThumbnail)); });
+        Fetch(LastShotPath, read.ShotThere, ref _shotThumbFor, image => { LastShotThumbnail = image; Raise(nameof(LastShotThumbnail)); });
+    }
+
+    /// <summary>A status with its latest files looked for on disk: read off the window's thread, taken on it.</summary>
+    readonly record struct StatusRead(StatusDto? Status, bool ClipThere, bool ShotThere)
+    {
+        public static StatusRead Of(StatusDto? status) => new(status, File.Exists(status?.LastClip), File.Exists(status?.LastShot));
     }
 
     void Raise(params string[] names)
     {
         foreach (string n in names)
+        {
+            _shown.Remove(n); // told now: the next status tells it again
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
+        }
     }
 
-    void RaiseAll() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    void RaiseAll()
+    {
+        _shown.Clear(); // every binding reads again: so does the next status
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        if (_lengthRows != null) // the rows shown read again (a row removed meanwhile is not among them)
+            foreach (var row in SaveLengths)
+                row.Refresh();
+    }
 
+    /// <summary>
+    /// A change: what applies without a rebuild is written and applied once the changes pause (<see cref="SaveLive"/>);
+    /// what needs one (it empties the replay) applies by itself a moment later (<see cref="ApplyWaiting"/>): no Save to press.
+    /// </summary>
     void Set(Action change)
     {
         change();
         _s.Normalize();
-        IsDirty = SettingsStore.Serialize(_s) != _savedJson;
+        IsDirty = SettingsDiff.NeedsRebuild(Saved, _s) || _liveFailed;
+        _applyTimer.Stop();
+        if (IsDirty && !_liveFailed)
+            _applyTimer.Start(); // a slider dragged or a list stepped through: built again once, after the last step
         if (IsDirty)
             _message = "";
+        if (SettingsStore.Serialize(_s) != _savedJson)
+        {
+            _liveTimer.Stop();
+            _liveTimer.Start();
+        }
         RaiseAll();
     }
 
-    /// <summary>A volume or mute: unsaved like any change, and heard at once (the engine sets it on its sources, no rebuild).</summary>
+    /// <summary>A volume or mute: heard at once (the engine sets it on its sources), and saved with the other live changes.</summary>
     void SetLive(Action change)
     {
         Set(change);
@@ -274,16 +361,17 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     public void Load()
     {
-        bool live = _savedJson != null && IsDirty; // Revert: the engine goes back to the saved volumes too
-        _s = SettingsStore.Load(SettingsStore.DefaultPath);
+        FlushLive(); // Revert undoes what waits for Save; a live change made a moment ago was applied already
+        _applyTimer.Stop();
+        _liveFailed = false;
+        _s = SettingsStore.Load(SettingsPath);
         _savedJson = SettingsStore.Serialize(_s);
         IsDirty = false;
-        if (live)
-            SendLiveAudio();
         RebuildAudioRows();
+        RebuildColourRows();
         BuildTextOptions();
         RebuildOptions();
-        ApplyAccent();
+        ApplyTheme(now: true);
         RaiseAll();
     }
 
@@ -293,10 +381,10 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     Engine.Updates.UpdateStatus? Update => _status?.Update;
 
-    void RaiseUpdate() => Raise(nameof(UpdateBarVisible), nameof(UpdateCardVisible), nameof(UpdateSummary), nameof(UpdateCardTitle),
-        nameof(UpdateText), nameof(UpdateActionVisible), nameof(UpdateActionText), nameof(UpdateNotesVisible), nameof(UpdateCardStatusVisible));
+    void RaiseUpdate() => Raise(nameof(UpdateBarVisible), nameof(UpdatePopupVisible), nameof(UpdateImportant), nameof(UpdateSummary), nameof(UpdateCardTitle),
+        nameof(UpdateText), nameof(UpdateActionVisible), nameof(UpdateActionText), nameof(UpdateNotesVisible));
 
-    /// <summary>The Status page is shown (the window sets it): an important update is its card there, not the slim bar.</summary>
+    /// <summary>The Status page is shown (the window sets it).</summary>
     public bool OnStatusPage
     {
         get => _onStatusPage;
@@ -305,25 +393,41 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             if (_onStatusPage == value)
                 return;
             _onStatusPage = value;
-            RaiseUpdate();
+            FollowLooking();
+            // Its words waited while it was hidden (what they last showed is kept): those that changed are told at once.
+            if (value)
+                RaiseStatus();
         }
     }
     bool _onStatusPage;
 
     bool UpdateOffered => Update is { Offered: true };
 
-    /// <summary>The slim bar above every page; on the Status page an important update has its card instead.</summary>
-    public bool UpdateBarVisible => UpdateOffered && !UpdateCardVisible;
+    /// <summary>The slim bar above every page, once Update was pressed: how the download goes, or Try again.</summary>
+    public bool UpdateBarVisible => UpdateOffered && Update!.State != Engine.Updates.UpdateState.Available;
 
-    /// <summary>An important update on the Status page: a card with what it brings and Update now.</summary>
-    public bool UpdateCardVisible => UpdateOffered && Update!.Important && OnStatusPage;
+    /// <summary>
+    /// A newer Kairos found: its card over the pages (under Share and the editor) with what it brings, Update and X, until
+    /// one is pressed; closed with X it is gone for good, only Check now brings it back (owner, 2026-11-26).
+    /// </summary>
+    public bool UpdatePopupVisible => Update is { State: Engine.Updates.UpdateState.Available, Dismissed: false } u && u.Version != _closedHere;
+
+    /// <summary>The version closed with X here: hidden at once, before the engine's status says so.</summary>
+    string? _closedHere;
+
+    public ICommand DismissUpdateCommand => _dismissUpdate ??= new RelayCommand(_ =>
+    {
+        _closedHere = Update?.Version;
+        RaiseUpdate();
+        SendAsync("update-dismiss");
+    });
+    RelayCommand? _dismissUpdate;
+
+    public bool UpdateImportant => Update?.Important == true;
 
     public string UpdateCardTitle => Update is { } u ? Text.Format("update.ready", AppInfo.Display(u.Version)) : "";
 
     public IReadOnlyList<string> UpdateSummary => Update?.Summary ?? [];
-
-    /// <summary>While it downloads or waits, the card says so where its buttons were.</summary>
-    public bool UpdateCardStatusVisible => UpdateOffered && !UpdateActionVisible;
 
     public string UpdateText => Update switch
     {
@@ -342,7 +446,11 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public string UpdateActionText => Text.Get(Update?.State == Engine.Updates.UpdateState.Failed ? "update.retry" : "update.now");
 
     /// <summary>Downloads and restarts into the update; not while settings changes are unsaved (the restart would lose them).</summary>
-    public ICommand UpdateCommand => _updateCommand ??= new RelayCommand(_ => SendAsync("update-download"), _ => !IsDirty && UpdateActionVisible);
+    public ICommand UpdateCommand => _updateCommand ??= new RelayCommand(_ =>
+    {
+        FlushLive();
+        SendAsync("update-download");
+    }, _ => !IsDirty && UpdateActionVisible);
     RelayCommand? _updateCommand;
 
     public bool UpdateNotesVisible => Update?.NotesUrl != null;
@@ -351,7 +459,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public Func<bool> InUse { get; set; } = () => false;
 
     /// <summary>The status question; "busy" while the window is in use, so a downloaded update waits instead of closing it.</summary>
-    internal string StatusQuestion => IsDirty || InUse() ? "status busy" : "status";
+    internal string StatusQuestion => IsDirty || LiveDue || InUse() ? "status busy" : "status";
 
     public ICommand UpdateNotesCommand => _updateNotesCommand ??= new RelayCommand(_ =>
     {
@@ -361,8 +469,11 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     RelayCommand? _updateNotesCommand;
 
     public ICommand OpenDiscordCommand { get; } = new RelayCommand(_ => App.ShellPaths.Open(AppInfo.DiscordUrl));
-    public string Message => IsDirty ? Text.Get("bar.unsaved") : _message;
-    public bool ShowBar => IsDirty || _message.Length > 0;
+    /// <summary>The bar's line: a short message after a change applied, or that the settings could not be written.</summary>
+    public string Message => _liveFailed ? Text.Get("bar.notSaved") : _message;
+    public bool ShowBar => _liveFailed || _message.Length > 0;
+    /// <summary>Writing the settings failed (the file held, the disk full): the bar's Save tries again.</summary>
+    public bool SaveFailed => _liveFailed;
     public string VersionText => Text.Format("general.version", AppInfo.Display(AppInfo.Version));
 
     // ---------------------------------------------------------------- auto captions model (General > Storage)
@@ -383,14 +494,54 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>The model or the engine is on this PC (a partial model too: it can be removed).</summary>
-    public bool CaptionModelOnDisk => File.Exists(_captionModel.Path) || CaptionRuntime.DiskBytes > 0;
+    /// <summary>The model or the engine is on this PC (a partial model too, or a download cut short: it can be removed).</summary>
+    public bool CaptionModelOnDisk => File.Exists(_captionModel.Path) || File.Exists(_captionModel.PartPath) || CaptionRuntime.DiskBytes > 0;
 
     public string CaptionModelText => CaptionModelOnDisk
         ? Text.Format("general.captionsSize", Math.Max(1, (int)Math.Round(CaptionBytes / (1024.0 * 1024))))
         : Text.Get("general.captionsNone");
 
-    long CaptionBytes => (File.Exists(_captionModel.Path) ? new FileInfo(_captionModel.Path).Length : 0) + CaptionRuntime.DiskBytes;
+    long CaptionBytes => Bytes(_captionModel) + CaptionRuntime.DiskBytes;
+
+    /// <summary>A model's file and its download cut short, in bytes.</summary>
+    static long Bytes(CaptionModel model) => new[] { model.Path, model.PartPath }.Sum(f => new FileInfo(f) is { Exists: true } file ? file.Length : 0);
+
+    CaptionModel _arabicCaptionModel = CaptionModel.DefaultArabic;
+    RelayCommand? _removeArabicCaptionModel;
+
+    /// <summary>The Arabic model: a big file of its own, so a row of its own, shown once it is on this PC (tests give their own).</summary>
+    public CaptionModel ArabicCaptionModel
+    {
+        get => _arabicCaptionModel;
+        set
+        {
+            _arabicCaptionModel = value;
+            RefreshCaptionModel();
+        }
+    }
+
+    /// <summary>The Arabic model is on this PC (a download cut short too: it can be removed).</summary>
+    public bool ArabicCaptionModelOnDisk => File.Exists(_arabicCaptionModel.Path) || File.Exists(_arabicCaptionModel.PartPath);
+
+    public string ArabicCaptionModelText => ArabicCaptionModelOnDisk
+        ? Text.Format("general.captionsSize", Math.Max(1, (int)Math.Round(Bytes(_arabicCaptionModel) / (1024.0 * 1024))))
+        : Text.Get("general.captionsNone");
+
+    /// <summary>Removes the Arabic model alone: the engine and the Whisper model stay (the first row's).</summary>
+    public ICommand RemoveArabicCaptionModelCommand => _removeArabicCaptionModel ??= new RelayCommand(_ =>
+    {
+        if (App.SideEffects.Held("remove the Arabic captions model"))
+            return;
+        try
+        {
+            _arabicCaptionModel.Remove();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // In use by captions running right now: it stays, and the row says so.
+        }
+        RefreshCaptionModel();
+    }, _ => ArabicCaptionModelOnDisk);
 
     public ICommand RemoveCaptionModelCommand => _removeCaptionModel ??= new RelayCommand(_ =>
     {
@@ -411,7 +562,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     /// <summary>Reads the model's state again (after the editor downloaded it).</summary>
     public void RefreshCaptionModel()
     {
-        Raise(nameof(CaptionModelOnDisk), nameof(CaptionModelText));
+        Raise(nameof(CaptionModelOnDisk), nameof(CaptionModelText), nameof(ArabicCaptionModelOnDisk), nameof(ArabicCaptionModelText));
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -432,14 +583,18 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     void BuildTextOptions()
     {
         _diskDrives = null;
-        FpsOptions = [.. new[] { 30, 60, 90, 120, 144, 165, 240 }.Select(f => new Option(Text.Ltr($"{f} fps"), f))];
+        FpsOptions = [.. new[] { 30, 60, 90, 120, 144, 165, 240 }.Select(f => new Option(Text.Ltr($"{f} {Text.Get("unit.fps")}"), f))];
         QuickOptions = [.. new[] { 10, 15, 20, 30, 45, 60 }.Select(s => new Option(Text.Format("unit.seconds", s), s))];
-        AudioBitrates = [.. new[] { 128, 160, 192, 256, 320 }.Select(b => new Option(Text.Ltr($"{b} kbps"), b))];
+        AudioBitrates = [.. new[] { 128, 160, 192, 256, 320 }.Select(b => new Option(Text.Ltr($"{b} {Text.Get("unit.kbps")}"), b))];
         FolderLimits =
         [
-            new(Text.Get("saving.noLimit"), 0), .. new[] { 25, 50, 100, 200, 500 }.Select(g => new Option(Text.Ltr($"{g} GB"), g)),
-            new(Text.Ltr("1 TB"), 1000),
+            new(Text.Get("saving.noLimit"), 0), .. new[] { 25, 50, 100, 200, 500 }.Select(g => new Option(Text.Ltr($"{g} {Text.Get("unit.gb")}"), g)),
+            new(Text.Ltr($"1 {Text.Get("unit.tb")}"), 1000),
         ];
+        CameraKeyColors = [new(Text.Get("capture.keyGreen"), CameraKey.Green), new(Text.Get("capture.keyBlue"), CameraKey.Blue), new(Text.Get("capture.keyMagenta"), CameraKey.Magenta)];
+        if (CameraDevices.Count > 0) // the list's first line is a word too: the cameras' own names stay
+            CameraDevices = [new Option(Text.Get(CameraDevices.Count > 1 ? "capture.cameraFirst" : "capture.cameraNone"), ""), .. CameraDevices.Skip(1)];
+        LengthOptions = [.. SecondsSteps.Select(s => new Option(Text.Duration(s), s))];
     }
 
     void SetCaps(CapsDto? caps)
@@ -520,7 +675,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Apps mode: the chosen apps, named as their windows are (or by their saved title while closed).</summary>
+    /// <summary>Apps mode: the chosen apps, named by their app (by the exe's name while closed).</summary>
     public List<Option> ChosenApps => AppLists().Chosen;
 
     /// <summary>The open apps not chosen yet.</summary>
@@ -564,9 +719,10 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     });
     RelayCommand? _removeApp;
 
+    // By its app, not its saved window title (Discord's title is the channel it was on when added).
     string AppLabel(string app) =>
-        Windows.FirstOrDefault(o => (string)o.Value == app)?.Label ?? Text.Ltr(App.WindowTarget.Title(app) ?? App.WindowTarget.ExeName(app) ?? app);
-    public bool GameFallback { get => _s.Capture.GameFallbackToScreen; set => Set(() => _s.Capture.GameFallbackToScreen = value); }
+        Windows.FirstOrDefault(o => string.Equals(App.WindowTarget.AppKey((string)o.Value), App.WindowTarget.AppKey(app), StringComparison.OrdinalIgnoreCase))?.Label
+        ?? Text.Ltr(App.WindowTarget.ExeName(app) ?? App.WindowTarget.Title(app) ?? app);
 
     // The camera: off until turned on; its list is asked of the engine only then (win-dshow loads then, never before).
     public bool CameraEnabled
@@ -602,6 +758,9 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public double CameraY { get => _s.Camera.Y; set => Set(() => _s.Camera.Y = value); }
     public double CameraSize { get => _s.Camera.Size; set => Set(() => _s.Camera.Size = value); }
     public bool CameraSeparateFile { get => _s.Camera.SeparateFile; set => Set(() => _s.Camera.SeparateFile = value); }
+    public bool CameraGreenScreen { get => _s.Camera.GreenScreen; set => Set(() => _s.Camera.GreenScreen = value); }
+    public CameraKey CameraKeyColor { get => _s.Camera.KeyColor; set => Set(() => _s.Camera.KeyColor = value); }
+    public List<Option> CameraKeyColors { get; private set; } = [];
 
     void LoadCameras() => Task.Run(LoadCamerasNow);
 
@@ -613,8 +772,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         List<NameValue> found = [];
         try
         {
-            if (reply != null)
-                found = JsonSerializer.Deserialize<List<NameValue>>(reply, Ipc.Json) ?? [];
+            found = JsonSerializer.Deserialize<List<NameValue>>(reply, Ipc.Json) ?? [];
         }
         catch (JsonException)
         {
@@ -708,6 +866,9 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     }
 
 
+    /// <summary>The encoder speed reaches NVIDIA's encoders only: AMD's, Intel's and the CPU's take no such setting from it.</summary>
+    public bool EncoderSpeedWorks => _caps == null || EncoderCatalog.FirstCard(_caps.Encoders).Any(id => EncoderCatalog.ById(id).Vendor == EncoderVendor.Nvidia);
+
     /// <summary>The chosen format, or what records instead when this card cannot (its card greyed out, never ticked).</summary>
     public VideoCodec Codec
     {
@@ -720,29 +881,21 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     bool CodecAvailable(VideoCodec c) => CardIds is not { } card || EncoderCatalog.HasHardware(c, card);
 
     /// <summary>
-    /// Each format's line: a format the card cannot record says so; AV1 and HEVC their size, and the extension Windows
-    /// still needs to play them only where it lacks it.
+    /// Each format's line: its size, nothing more. One the card cannot record is greyed out; a note (not supported, an
+    /// add-on Windows lacks) read as "your card cannot" to players whose card can (owner, 2026-11-26).
     /// </summary>
-    public string Av1Tip => FormatTip(VideoCodec.Av1, "quality.codecAv1Tip", "quality.codecAv1NeedsExtension");
-    public string HevcTip => FormatTip(VideoCodec.Hevc, "quality.codecHevcTip", "quality.codecHevcNeedsExtension");
-    public string H264Tip => FormatTip(VideoCodec.H264, "quality.codecH264Tip", null);
+    public string Av1Tip => Text.Get("quality.codecAv1Tip");
+    public string HevcTip => Text.Get("quality.codecHevcTip");
+    public string H264Tip => Text.Get("quality.codecH264Tip");
 
-    string FormatTip(VideoCodec codec, string tip, string? needsExtension) =>
-        !CodecAvailable(codec) ? Text.Get("quality.unsupported")
-        : needsExtension != null && !Plays(codec) ? Text.Get(needsExtension)
-        : Text.Get(tip);
-    public bool CpuOnly => EncoderIds != null && !Av1Available && !HevcAvailable && !H264Available;
+    /// <summary>No card encoder, or none that starts here: the processor records (the engine says which it uses).</summary>
+    public bool CpuOnly => EncoderIds != null && (!Av1Available && !HevcAvailable && !H264Available || _status?.Engine?.Encoder == EncoderCatalog.X264);
 
     /// <summary>Whether Windows plays a format (<see cref="CodecPlayback"/>); tests set their own.</summary>
     internal static Func<VideoCodec, bool> Plays = CodecPlayback.CanPlay;
 
-    /// <summary>The format recorded: Automatic's (the engine's pick, else its H.264), or the one chosen.</summary>
-    VideoCodec RecordedCodec => AutoQuality
-        ? _status?.Engine?.Auto is { } auto ? EncoderCatalog.ById(auto.Encoder).Codec : SmartSetup.DefaultCodec
-        : Codec;
-
     /// <summary>AV1 is recorded and Windows cannot play it (Windows 10 often): its free extension is offered.</summary>
-    public bool Av1NeedsExtension => RecordedCodec == VideoCodec.Av1 && !Plays(VideoCodec.Av1);
+    public bool Av1NeedsExtension => Codec == VideoCodec.Av1 && !Plays(VideoCodec.Av1);
     public bool Av1Installing { get; private set; }
     public bool Av1InstallReady => !Av1Installing;
     public ICommand InstallAv1Command { get; }
@@ -808,23 +961,57 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     {
         get
         {
-            var (bw, bh) = BaseSize;
-            var (w, h) = VideoMath.OutputSize(bw, bh, _s.Video.Resolution);
-            var plan = EncoderPresets.Plan(_s.Video.Codec, _s.Video.Quality, w, h, _s.Video.Fps, _s.Video.CustomCq,
-                _s.Video.CustomMbps, nvencAvailable: true, _s.Video.Preset);
-            if (_s.Replay.OnDisk)
-                return Text.Format("quality.estimateDisk", Text.Ltr(FormatSize(Engine.Replay.DiskReplayPlace.RingBytes(
-                    plan.MaxBitrateKbps + _s.Audio.BitrateKbps * Math.Max(1, _s.Audio.Layout == AudioLayout.Separate ? 6 : 3), _s.Replay.Seconds))));
-            int estimate = EncoderPresets.EstimateBufferMb(plan.MaxBitrateKbps, _s.Replay.Seconds);
-            int mb = Math.Min(estimate, BufferBudget.CapMb(estimate, BufferBudget.PhysicalMemoryBytes));
-            return Text.Format("quality.estimate", Text.Ltr(FormatSize(mb * 1024L * 1024)));
+            var (disk, bytes) = ReplayCost();
+            return Text.Format(disk ? "quality.estimateDisk" : "quality.estimate", Text.Ltr(FormatSize(bytes)));
         }
+    }
+
+    /// <summary>Beside the replay's length: about what it takes on the disk (or in memory), said to be an estimate.</summary>
+    public string LengthCost
+    {
+        get
+        {
+            var (disk, bytes) = ReplayCost();
+            return Text.Format(disk ? "capture.costDisk" : "capture.costRam", Text.Ltr(FormatSize(bytes)));
+        }
+    }
+
+    /// <summary>
+    /// What the replay takes at its length: its ring on the disk, or its memory; from the quality it records with
+    /// (Automatic's own pick once the engine told it, else the chosen settings) and the picture's size.
+    /// </summary>
+    (bool Disk, long Bytes) ReplayCost()
+    {
+        var (bw, bh) = BaseSize;
+        var video = _s.Video;
+        var (w, h) = VideoMath.OutputSize(bw, bh, video.Resolution);
+        if (video.Auto && _status?.Engine?.Auto is { } auto)
+        {
+            video = video with { Codec = EncoderCatalog.ById(auto.Encoder).Codec, Fps = auto.Fps, Quality = auto.Quality };
+            (w, h) = (auto.Height * bw / Math.Max(1, bh) & ~1, auto.Height);
+        }
+        var plan = EncoderPresets.Plan(video.Codec, video.Quality, w, h, video.Fps, video.CustomCq,
+            video.CustomMbps, nvencAvailable: true, video.Preset);
+        if (_s.Replay.OnDisk)
+            return (true, Engine.Replay.DiskReplayPlace.RingBytes(
+                plan.MaxBitrateKbps + _s.Audio.BitrateKbps * Math.Max(1, _s.Audio.Layout == AudioLayout.Separate ? 6 : 3), _s.Replay.Seconds));
+        int estimate = EncoderPresets.EstimateBufferMb(plan.MaxBitrateKbps, _s.Replay.Seconds);
+        return (false, Math.Min(estimate, BufferBudget.CapMb(estimate, BufferBudget.PhysicalMemoryBytes)) * 1024L * 1024);
     }
 
     // ------------------------------------------------------------------ audio
 
     public bool AudioSystem { get => _s.Audio.System; set => Set(() => _s.Audio.System = value); }
-    public string SystemDevice { get => _s.Audio.SystemDevice; set => Set(() => _s.Audio.SystemDevice = value ?? "default"); }
+    /// <summary>A null is no choice (the list lost the device: unplugged): the chosen one stays, as the microphone's does.</summary>
+    public string SystemDevice
+    {
+        get => _s.Audio.SystemDevice;
+        set
+        {
+            if (value != null && value != _s.Audio.SystemDevice)
+                Set(() => _s.Audio.SystemDevice = value);
+        }
+    }
     public double SystemVolume { get => Math.Round(_s.Audio.SystemVolume * 100); set => SetLive(() => _s.Audio.SystemVolume = value / 100.0); }
     public bool Mic { get => _s.Audio.Mic; set => Set(() => _s.Audio.Mic = value); }
     public string MicDevice
@@ -840,7 +1027,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public bool SeparateTracks { get => _s.Audio.SeparateTracks; set => Set(() => _s.Audio.SeparateTracks = value); }
     public bool SourceAudioOnly { get => _s.Audio.SourceAudioOnly; set => Set(() => _s.Audio.SourceAudioOnly = value); }
 
-    public bool SourceAudioPossible => _s.Capture.Mode != CaptureMode.Screen && Engine.Audio.ProcessAudioSupport.Available;
+    /// <summary>Apps keep their apps' own sound, Games and screen the game's (<see cref="Engine.SceneRules.GameSoundOnly"/>).</summary>
+    public bool SourceAudioPossible => Engine.Audio.ProcessAudioSupport.Available;
 
     /// <summary>Separate sources need Windows 10 version 2004 or later (an app's own sound).</summary>
     public bool SeparateSourcesAvailable => Engine.Audio.ProcessAudioSupport.Available;
@@ -855,7 +1043,12 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public string HkQuick { get => _s.Hotkeys.Quick; set => Set(() => _s.Hotkeys.Quick = value ?? ""); }
     public string HkToggle { get => _s.Hotkeys.ToggleBuffer; set => Set(() => _s.Hotkeys.ToggleBuffer = value ?? ""); }
     public string HkRecord { get => _s.Hotkeys.Record; set => Set(() => _s.Hotkeys.Record = value ?? ""); }
-    public string HkPauseRecord { get => _s.Hotkeys.PauseRecord ?? ""; set => Set(() => _s.Hotkeys.PauseRecord = value ?? ""); }
+    /// <summary>The pause key in use; picking the recording's keys plus Shift keeps it following them, Backspace leaves none.</summary>
+    public string HkPauseRecord
+    {
+        get => _s.Hotkeys.EffectivePause();
+        set => Set(() => _s.Hotkeys.PauseRecord = string.IsNullOrEmpty(value) ? "" : value == HotkeyParser.WithShift(_s.Hotkeys.Record) ? null : value);
+    }
     public string HkScreenshot { get => _s.Hotkeys.Screenshot; set => Set(() => _s.Hotkeys.Screenshot = value ?? ""); }
 
     public ICommand ResetHotkeysCommand { get; }
@@ -864,8 +1057,57 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     internal string SettingsPath { get; set; } = SettingsStore.DefaultPath;
     internal Func<string, int, string?> Send { get; set; } = (command, timeout) => PipeClient.Send(command, timeout);
 
-    /// <summary>Kairos's own keys back, as unsaved changes (Save applies them, Revert takes them back).</summary>
+    /// <summary>Kairos's own keys back, applied at once like any key.</summary>
     public void ResetHotkeys() => Set(() => _s.Hotkeys = new HotkeySettings());
+
+    public string HkSaveWarning => KeyWarning("save");
+    public string HkQuickWarning => KeyWarning("quick");
+    public string HkToggleWarning => KeyWarning("toggle");
+    public string HkRecordWarning => KeyWarning("record");
+    public string HkPauseRecordWarning => KeyWarning("pauseRecord");
+    public string HkScreenshotWarning => KeyWarning("screenshot");
+    public string HkMark { get => _s.Hotkeys.Mark; set => Set(() => _s.Hotkeys.Mark = value ?? ""); }
+    public string HkMarkWarning => KeyWarning("mark");
+
+    /// <summary>The save lengths' rows (one each, three at most): made again only when one is added or removed.</summary>
+    public IReadOnlyList<SaveLengthRow> SaveLengths =>
+        _lengthRows is { } rows && rows.Count == _s.Hotkeys.Lengths.Count ? rows
+            : _lengthRows = [.. _s.Hotkeys.Lengths.Select((_, i) => new SaveLengthRow(this, i))];
+    List<SaveLengthRow>? _lengthRows;
+    public bool CanAddLength => _s.Hotkeys.Lengths.Count < HotkeySettings.MaxLengths;
+    /// <summary>A new row, a minute long and with no key (Kairos adds no default keys).</summary>
+    public ICommand AddLengthCommand => _addLength ??= new RelayCommand(_ => Set(() => _s.Hotkeys.Lengths.Add(new SaveLength())), _ => CanAddLength);
+    RelayCommand? _addLength;
+    /// <summary>The lengths a row offers: the replay's own steps.</summary>
+    public IReadOnlyList<Option> LengthOptions { get; private set; } = []; // one list for every row, built again with the language
+
+    internal SaveLength LengthAt(int index) => _s.Hotkeys.Lengths[Math.Min(index, _s.Hotkeys.Lengths.Count - 1)];
+    internal void SetLength(int index, Action<SaveLength> change) => Set(() => change(_s.Hotkeys.Lengths[index]));
+    internal void RemoveLength(int index) => Set(() => _s.Hotkeys.Lengths.RemoveAt(index));
+    internal string LengthWarning(int index) => KeyWarning(HotkeySettings.LengthId(index));
+
+    /// <summary>
+    /// The line under a hotkey box: the action before it in the list that has the same key or pad combo (the engine gives
+    /// it to the first only), a key games use too, or a single pad button; "" when fine. Each action's label is
+    /// "hotkeys." + its id.
+    /// </summary>
+    string KeyWarning(string id)
+    {
+        var keys = _s.WatchedHotkeys();
+        int at = Array.FindIndex(keys, k => k.Id == id);
+        if (at < 0 || HotkeyParser.Binding(keys[at].Key) is not { } mine)
+            return "";
+        for (int i = 0; i < at; i++)
+            if (mine.Equals(HotkeyParser.Binding(keys[i].Key)))
+                return Text.Format("hotkeys.usedBy", _s.Hotkeys.LengthFor(keys[i].Id) is { } length
+                    ? Text.Format("hotkeys.saveLast", Text.Ltr(Text.Duration(length.Seconds))) : Text.Get("hotkeys." + keys[i].Id));
+        return mine switch
+        {
+            Hotkey key when HotkeyParser.UsedInGames(key) => Text.Get("hotkeys.gameKey"),
+            uint pad when uint.IsPow2(pad) => Text.Get("hotkeys.gameButton"),
+            _ => "",
+        };
+    }
 
     // ------------------------------------------------------------------ general
 
@@ -941,7 +1183,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     {
         Engine.Updates.LookResult.UpToDate => Text.Get("general.upToDate"),
         Engine.Updates.LookResult.Failed => Text.Get("general.checkFailed"),
-        Engine.Updates.LookResult.Found when Update is { } found => Text.Format("update.available", found.Version),
+        Engine.Updates.LookResult.Found when Update is { } found => Text.Format("update.available", AppInfo.Display(found.Version)),
         _ => Text.Get("general.checkNow"),
     };
 
@@ -982,20 +1224,56 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         _lookTimer?.Stop();
         _lookTimer = null;
         _lookAsked = Look?.Done ?? 0;
+        _closedHere = null; // an update it finds shows its card again
         Raise(LookProperties);
         SendAsync("update-check");
     }, _ => CanCheckUpdates && !IsCheckingUpdates);
     ICommand? _checkNowCommand;
     public bool OnlyWhenGaming { get => _s.General.OnlyWhenGaming; set => Set(() => _s.General.OnlyWhenGaming = value); }
+    /// <summary>Read once (the whole sound file), not with every setting's change; the two buttons below read it again.</summary>
+    public bool HasOwnSaveSound => _ownSaveSound ??= SaveSound.ReadValid() != null;
+    bool? _ownSaveSound;
+
+    public ICommand ChooseSaveSoundCommand => field ??= new RelayCommand(_ =>
+    {
+        if (App.SideEffects.Held("sound picker"))
+            return;
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = $"{Text.Get("general.soundFiles")}|*.wav;*.mp3;*.m4a;*.ogg;*.opus;*.flac;*.aac;*.mp4;*.mkv;*.mov" };
+        if (dialog.ShowDialog() == true && SaveSound.Import(dialog.FileName))
+        {
+            _ownSaveSound = null;
+            Raise(nameof(HasOwnSaveSound));
+        }
+    });
+
+    public ICommand DefaultSaveSoundCommand => field ??= new RelayCommand(_ =>
+    {
+        SaveSound.Clear();
+        _ownSaveSound = null;
+        Raise(nameof(HasOwnSaveSound));
+    });
+
     public bool SoundOnSave { get => _s.General.SoundOnSave; set => Set(() => _s.General.SoundOnSave = value); }
     public bool ToastOnSave { get => _s.General.ToastOnSave; set => Set(() => _s.General.ToastOnSave = value); }
-    public string Language { get => _s.General.Language; set => Set(() => _s.General.Language = value ?? Text.Fallback); }
+    /// <summary>Applied at once: written, and the window opens again in it (with any change still waiting for Save).</summary>
+    public string Language
+    {
+        get => _s.General.Language;
+        set
+        {
+            Set(() => _s.General.Language = value ?? Text.Fallback);
+            FlushLive();
+            if (_s.General.Language == Text.Language)
+                return;
+            ApplyLanguage(_s.General.Language);
+            LanguageChanged?.Invoke();
+        }
+    }
 
     // ------------------------------------------------------------------ Smart Save
 
     public bool VoiceEnabled { get => _s.Voice.Enabled; set => Set(() => _s.Voice.Enabled = value); }
     public VoiceSensitivity VoiceSensitivity { get => _s.Voice.Sensitivity; set => Set(() => _s.Voice.Sensitivity = value); }
-    public bool ShowVoiceHint => !_s.Voice.Enabled && !_s.Voice.HintDismissed;
 
     Engine.Voice.VoiceStatus? Voice => _status?.Voice;
     string _voiceNote = "";
@@ -1050,7 +1328,6 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public ICommand VoiceDeleteShotCommand { get; }
     public ICommand ScreenshotCommand { get; }
     public ICommand VoiceSetUpCommand { get; }
-    public ICommand VoiceDismissHintCommand { get; }
 
     void VoiceCommand(string command)
     {
@@ -1063,39 +1340,49 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             SendAsync(command);
     }
 
+    /// <summary>Recording a phrase means Smart Save is wanted: it is turned on (at once where the microphone is there already).</summary>
+    void RecordPhrase(string command)
+    {
+        if (!VoiceEnabled)
+            VoiceEnabled = true;
+        FlushLive();
+        VoiceCommand(command);
+    }
+
     /// <summary>The share panel's last choices.</summary>
     public ShareSettings SharePrefs => _s.Share;
 
-    /// <summary>Saves only the share choices, leaving any other unsaved change pending.</summary>
+    /// <summary>The share choices, saved at once (any change waiting for Save stays pending).</summary>
     public void RememberShare(ShareSettings share)
     {
-        var disk = SettingsStore.Load(SettingsStore.DefaultPath);
-        disk.Share = share;
-        disk.Normalize();
-        SettingsStore.Save(SettingsStore.DefaultPath, disk);
-        _s.Share = SettingsStore.Copy(disk).Share;
-        _savedJson = SettingsStore.Serialize(disk);
-        IsDirty = SettingsStore.Serialize(_s) != _savedJson;
-        RaiseAll();
+        Set(() => _s.Share = share.Copy());
+        FlushLive();
     }
 
-    /// <summary>Saves only the "card closed" flag, leaving any other unsaved change pending.</summary>
-    void DismissVoiceHint()
-    {
-        var disk = SettingsStore.Load(SettingsStore.DefaultPath);
-        disk.Voice.HintDismissed = true;
-        SettingsStore.Save(SettingsStore.DefaultPath, disk);
-        _s.Voice.HintDismissed = true;
-        _savedJson = SettingsStore.Serialize(disk);
-        IsDirty = SettingsStore.Serialize(_s) != _savedJson;
-        RaiseAll();
-    }
+    bool _themeWaiting;
 
-    /// <summary>Takes effect in this window at once (a preview until Apply); Revert puts the saved color back.</summary>
-    void ApplyAccent()
+    /// <summary>
+    /// Puts the chosen theme on every window: once before the next frame however many changes came (a drag in the picker sets
+    /// it on every mouse move), or at once (<paramref name="now"/>: the settings just read, before any window draws with them).
+    /// </summary>
+    void ApplyTheme(bool now = false)
     {
-        if (System.Windows.Application.Current is { } app)
-            ThemeAccent.Apply(app.Resources);
+        if (System.Windows.Application.Current is not { } app)
+            return;
+        if (now)
+        {
+            _themeWaiting = false;
+            ThemeAccent.Apply(app.Resources, ThemeChoice.Resolve(_s.Appearance));
+        }
+        else if (!_themeWaiting)
+        {
+            _themeWaiting = true;
+            _poll.Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+            {
+                if (_themeWaiting)
+                    ApplyTheme(now: true);
+            });
+        }
     }
 
     public string EffectiveFolder => _status?.Engine?.ClipsFolder is { Length: > 0 } f ? f : _s.Output.Folder;
@@ -1109,20 +1396,22 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     /// <summary>Save clip and the instant replay pause need the buffer.</summary>
     public bool SaveVisible => EngineOnline && _s.Replay.Enabled;
     public bool ReplayPauseVisible => SaveVisible;
-    public string ReplayPauseTip => Text.Get(PausedByUser ? "status.resume" : "status.pause") + (HkToggle.Length > 0 ? $" ({HkToggle})" : "");
+    public string ReplayPauseLabel => Text.Get(PausedByUser ? "status.resume" : "status.pause");
 
-    // The recording card: start here; while it runs, stop and pause sit side by side.
+    // Recording: while it runs, the action row's Start becomes Stop (with the time), Pause on its end.
     public string RecordState => StatusLogic.RecordState(_status);
-    public string RecordTitle => Text.Get(RecordState switch { "recording" => "status.recording", "paused" => "status.recordPaused", _ => "status.recordIdle" });
     public string RecordDetail => _status?.Engine is { Recording: true } r
         ? StatusLogic.RecordingDetail(r.RecordingSeconds, r.RecordingBytes)
         : "";
     public bool IsRecording => Recording;
     public bool IsRecordingLive => RecordState == "recording";
     /// <summary>Instant replay off: recording is the page's main action.</summary>
-    public bool StartPrimaryVisible => !Recording && !_s.Replay.Enabled;
-    public bool StartGhostVisible => !Recording && _s.Replay.Enabled;
-    public string RecordPauseLabel => Text.Get(RecordingPaused ? "status.resumeRecord" : "status.pauseRecord");
+    public bool StartPrimaryVisible => EngineOnline && !Recording && !_s.Replay.Enabled;
+    public bool StartGhostVisible => EngineOnline && !Recording && _s.Replay.Enabled;
+    // An icon alone beside "Pause instant replay": its name says what it pauses.
+    public string RecordPauseLabel => Text.Get(RecordingPaused ? "tray.resumeRecord" : "tray.pauseRecord");
+    /// <summary>Pause's part on Stop is its icon alone: its name, then its key when it has one, in its tooltip (as the row's own "Name (Key)").</summary>
+    public string RecordPauseTip => HkPauseRecord is { Length: > 0 } key ? $"{RecordPauseLabel} ({key})" : RecordPauseLabel;
     bool PausedByUser => _status?.PausedByUser == true;
     bool Recording => _status?.Engine?.Recording == true;
 
@@ -1139,11 +1428,216 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public double BufferProgress => _s.Replay.Enabled && _status?.Engine is { BufferTargetSeconds: > 0 } e ? (double)e.BufferSeconds / e.BufferTargetSeconds : 0;
     public string BufferText => !_s.Replay.Enabled ? Text.Get("status.replayOff")
         : _status?.Engine is { } e ? $"{Text.Duration(e.BufferSeconds)} / {Text.Duration(e.BufferTargetSeconds)}" : "–";
-    public string MemoryText => _status?.Engine is { } e ? Text.Ltr($"{e.WorkingSetMb} MB") : "–";
 
-    public string QualityText => _status?.Engine is { } e ? $"{CodecName(e.Encoder)} • {e.Height}p{Math.Round(e.Fps)}" : "–";
+    public string QualityPicture => _status?.Engine is { } e ? $"{e.Height}p{Math.Round(e.Fps)}" : "–";
+    public string QualityCodec => _status?.Engine is { } e ? $"{CodecName(e.Encoder)} • {EncoderText}" : "";
 
-    public string EncoderText => _status?.Engine?.Encoder switch
+    /// <summary>What the recorder writes (the Status page's frame rate), while this window looks.</summary>
+    public FrameRateHistory FrameHistory { get; } = new();
+    public string FramesNow => FrameHistory.Rates.Count > 0 ? FormattableString.Invariant($"{Math.Round(FrameHistory.Latest)}") : "–";
+    /// <summary>Pictures were lost in the last 20 s (the frame rate shows in the warning colour).</summary>
+    public bool FramesLosing => FrameHistory.LostShare is { } lost && Math.Round(lost * 100, 1) > 0;
+
+    /// <summary>A share as the load figures say it: one decimal under 10 %.</summary>
+    static string Percent(double percent) => percent.ToString(percent < 9.95 ? "0.0" : "0", System.Globalization.CultureInfo.InvariantCulture);
+
+    void NoteFrames()
+    {
+        if (_status?.Engine is { } e && (e.BufferActive || e.Recording))
+            FrameHistory.Add(e.Frames, Environment.TickCount64 / 1000.0);
+        else
+            FrameHistory.Stop();
+    }
+
+    // ------------------------------------------------------------------ the load figures (only while the Status page shows)
+
+    /// <summary>The window is on screen (not minimised or hidden): the Status page's load figures and preview run only then.</summary>
+    public bool WindowShown
+    {
+        get => _windowShown;
+        set
+        {
+            if (_windowShown == value)
+                return;
+            _windowShown = value;
+            FollowLooking();
+        }
+    }
+    bool _windowShown;
+
+    /// <summary>The Status page shows in a window on screen and the recorder answers: its load figures are read once a second.</summary>
+    internal bool Looking => OnStatusPage && WindowShown && EngineOnline;
+
+    readonly DispatcherTimer _loadTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    /// <summary>A meter's second reading, soon after its first: the processor's and the encoder's shares need two.</summary>
+    readonly DispatcherTimer _firstRead = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    LoadMeter? _meter;
+    LoadReading? _load;
+
+    /// <summary>Starts or stops what runs only while the Status page is looked at.</summary>
+    void FollowLooking()
+    {
+        bool look = Looking;
+        if (look == _loadTimer.IsEnabled)
+            return;
+        // The page hears first: its picture on the card claims the place before the one through memory would open.
+        Raise(nameof(PreviewLive));
+        FollowPreview();
+        if (look)
+        {
+            _loadTimer.Start();
+            ReadLoad();
+            // A meter just made has nothing earlier to measure from: its shares come a quarter of a second later, not a second.
+            if (_load?.CpuPercent == null)
+                _firstRead.Start();
+            return;
+        }
+        // Stopped, not dropped: back on the page its first reading is measured from the last one, at once (made anew each
+        // time, the processor's share showed "-" and the encoder's 0 % for a second, the owner 2026-11-11).
+        _loadTimer.Stop();
+        _firstRead.Stop();
+    }
+
+    /// <summary>The Status page is looked at: its live picture runs (on the card, <see cref="LiveStage"/>, when it can).</summary>
+    public bool PreviewLive => Looking;
+
+    /// <summary>The page's picture comes on the card: the picture through memory stays closed (set by the page's <see cref="LiveStage"/>).</summary>
+    public bool PreviewOnCard
+    {
+        get => _previewOnCard;
+        set
+        {
+            _previewOnCard = value;
+            FollowPreview();
+        }
+    }
+    bool _previewOnCard;
+
+    /// <summary>The picture through memory: only while the page is looked at and the card does not bring it.</summary>
+    void FollowPreview()
+    {
+        bool want = Looking && !_previewOnCard;
+        if (want == (_previewStream != null))
+            return;
+        if (want)
+        {
+            var dispatcher = _poll.Dispatcher;
+            if ((_previewStream = PreviewFactory()) is { } stream)
+                stream.Changed += frame => QueuePreview(stream, dispatcher, frame);
+            return;
+        }
+        _previewStream?.Dispose();
+        _previewStream = null;
+        ShowPreview(null);
+        _previewBitmap = null; // its picture's memory goes too
+        lock (_pendingGate)
+            Array.Clear(_pendingBuffers);
+    }
+
+    /// <summary>The load figures are being read (tests).</summary>
+    internal bool LoadRunning => _loadTimer.IsEnabled;
+    /// <summary>The live preview's stream is open (tests).</summary>
+    internal bool PreviewOpen => _previewStream != null;
+
+    /// <summary>Opens the Status page's live preview (tests and --render give none).</summary>
+    internal static Func<PreviewStream?> PreviewFactory = () => new PreviewStream();
+    PreviewStream? _previewStream;
+    System.Windows.Media.Imaging.WriteableBitmap? _previewBitmap;
+
+    /// <summary>What the recorder records now, small and about 30 times a second, while the Status page is looked at; null when there is none.</summary>
+    public System.Windows.Media.ImageSource? Preview { get; private set; }
+
+    // The stream's newest picture, copied off its reader (whose buffer is read over next) into one of two buffers until
+    // the window takes it: the window then draws from that one while the next picture goes into the other, so neither
+    // waits on the other, and a window busy for a moment skips pictures instead of queueing them.
+    readonly object _pendingGate = new();
+    readonly byte[]?[] _pendingBuffers = new byte[2][];
+    int _pendingIndex, _pendingWidth, _pendingHeight;
+    bool _pendingPosted;
+
+    void QueuePreview(PreviewStream stream, Dispatcher dispatcher, ScreenshotFrame? frame)
+    {
+        lock (_pendingGate)
+        {
+            _pendingWidth = frame?.Width ?? 0;
+            _pendingHeight = frame?.Height ?? 0;
+            if (frame != null)
+            {
+                int size = frame.Width * frame.Height * 4;
+                if (_pendingBuffers[_pendingIndex] is not { } b || b.Length < size)
+                    _pendingBuffers[_pendingIndex] = new byte[size];
+                Buffer.BlockCopy(frame.Bgra, 0, _pendingBuffers[_pendingIndex]!, 0, size);
+            }
+            if (_pendingPosted)
+                return;
+            _pendingPosted = true;
+        }
+        dispatcher.BeginInvoke(() =>
+        {
+            ScreenshotFrame? show;
+            lock (_pendingGate)
+            {
+                _pendingPosted = false;
+                if (_previewStream != stream)
+                    return;
+                show = _pendingWidth > 0 ? new ScreenshotFrame(_pendingBuffers[_pendingIndex]!, _pendingWidth, _pendingHeight) : null;
+                _pendingIndex ^= 1;
+            }
+            ShowPreview(show);
+        });
+    }
+
+    /// <summary>A picture from the stream (null: none now; the place stays calm and empty). Written into one bitmap, never kept.</summary>
+    internal void ShowPreview(ScreenshotFrame? frame)
+    {
+        bool fresh = false;
+        if (frame != null)
+        {
+            if (fresh = _previewBitmap is not { } b || b.PixelWidth != frame.Width || b.PixelHeight != frame.Height)
+                _previewBitmap = new System.Windows.Media.Imaging.WriteableBitmap(frame.Width, frame.Height, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null);
+            _previewBitmap!.WritePixels(new System.Windows.Int32Rect(0, 0, frame.Width, frame.Height), frame.Bgra, frame.Width * 4, 0);
+        }
+        // The same bitmap drawn over shows by itself: told only when it appears, goes or changes size.
+        if (!fresh && (Preview != null) == (frame != null))
+            return;
+        Preview = frame != null ? _previewBitmap : null;
+        Raise(nameof(Preview));
+    }
+
+    void ReadLoad()
+    {
+        if (_status is not { EnginePid: > 0 })
+            return;
+        try
+        {
+            if (_meter != null && _meter.EnginePid != _status?.EnginePid)
+            {
+                _meter.Dispose();
+                _meter = null;
+            }
+            if (_status is { EnginePid: > 0 } s)
+                _meter ??= new LoadMeter(s.EnginePid);
+            _load = _meter?.Read();
+        }
+        catch (InvalidOperationException)
+        {
+            _load = null; // the recorder ended between two looks: the next status says so
+        }
+        Raise(LoadFigures);
+    }
+
+    /// <summary>Shows made-up load figures (used by --render).</summary>
+    internal void SeedLoad(LoadReading reading) => _load = reading;
+
+    // Kairos's own share of the PC (the recorder and this window), one figure at a time; "–" while there is no reading.
+    public string LoadCpuText => _load?.CpuPercent is { } cpu ? Text.Ltr(Percent(cpu) + "%") : "–";
+    // Recording on the processor: no video encoder to read, its share is in the CPU figure.
+    public string LoadEncoderText => _load?.EncoderPercent is { } enc ? Text.Ltr(Percent(enc) + "%")
+        : _status?.Engine is { } e && Engine.EncoderCatalog.ById(e.Encoder).Vendor == Engine.EncoderVendor.Software ? Text.Get("load.cpu") : "–";
+    public string LoadMemoryText => _load is { } r ? Text.Ltr(FormatSize(r.MemoryBytes)) : "–";
+    static readonly string[] LoadFigures = [nameof(LoadCpuText), nameof(LoadEncoderText), nameof(LoadMemoryText)];
+
+    string EncoderText => _status?.Engine?.Encoder switch
     {
         null or "" => "",
         var id when id.Contains("nvenc") => "NVIDIA NVENC",
@@ -1159,8 +1653,19 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public string? LastClipPath => _status?.LastClip;
     /// <summary>The newest screenshot the engine took (the Clips page refreshes when it changes).</summary>
     public string? LastShotPath => _status?.LastShot;
-    public string LastClipName => HasLastClip ? Path.GetFileNameWithoutExtension(LastClipPath!) : Text.Get("status.noClip");
-    public string FolderWarning => _status?.Engine is { FolderFellBack: true } e ? Text.Format("status.folderFallback", e.ClipsFolder) : "";
+    // A clip's name keeps its Latin words and numbers in order inside Arabic.
+    public string LastClipName => HasLastClip ? Text.Ltr(Path.GetFileNameWithoutExtension(LastClipPath!)) : Text.Get("status.noClip");
+    /// <summary>Clips do not go to the chosen folder: none takes them, a security app keeps Kairos out of it, or it is gone.</summary>
+    public string FolderWarning => _status?.Engine switch
+    {
+        { FolderUnusable: true } => Text.Get("status.folderNone"),
+        { FolderBlocked: true } e => Text.Format("status.folderBlocked", Whole(_s.Output.Folder), Whole(e.ClipsFolder)),
+        { FolderFellBack: true } e => Text.Format("status.folderFallback", Whole(e.ClipsFolder)),
+        _ => "",
+    };
+
+    /// <summary>A folder in a line of text: left to right, and onto the next line only as a whole (it broke at a "\").</summary>
+    static string Whole(string folder) => Text.Ltr(folder.Replace("\\", "⁠\\⁠"));
     public string CaptureWarning => StatusLogic.CaptureWarning(_status?.Engine) is { Length: > 0 } engine ? engine
         : SystemDeviceWarning is { Length: > 0 } device ? device : MicDeviceWarning;
 
@@ -1172,6 +1677,26 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public ICommand PauseRecordCommand { get; }
     public ICommand OpenFolderCommand { get; }
     public ICommand ReportCommand { get; }
+    /// <summary>The error card's Restart Kairos: the engine starts again; the window stays and finds the new one.</summary>
+    public ICommand RestartCommand => _restart ??= new RelayCommand(_ => SendAsync("restart"));
+    RelayCommand? _restart;
+    /// <summary>Instant replay could not start: the big card offers Restart Kairos and Save a report.</summary>
+    public bool ShowErrorActions => State == "error";
+
+    /// <summary>
+    /// A new install's welcome card on the Status page: "ready" (its first clip, this session only), "" otherwise (and
+    /// while instant replay is off, offline or failed).
+    /// </summary>
+    public string WelcomeView => State is "offline" or "error" or "off" || !_welcomeReady ? "" : "ready";
+    bool _welcomeReady;
+    /// <summary>The welcome card's X: gone for good (the Smart Save card comes next).</summary>
+    public ICommand EndWelcomeCommand => _endWelcome ??= new RelayCommand(_ =>
+    {
+        _welcomeReady = false;
+        Set(() => _s.General.WelcomeSince = null);
+        FlushLive();
+    });
+    RelayCommand? _endWelcome;
 
     /// <summary>A short line in the bar at the bottom for a few seconds.</summary>
     void ShowMessage(string text)
@@ -1208,22 +1733,16 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    ui?.BeginInvoke(() => ShowMessage(e.Message));
+                    string line = App.UserErrors.Line(e, "error.generic", "report");
+                    ui?.BeginInvoke(() => ShowMessage(line));
                 }
             });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            ShowMessage(e.Message);
+            ShowMessage(App.UserErrors.Line(e, "error.generic", "report"));
         }
     }
-
-    /// <summary>Automatic: Kairos picks what to record with (the manual choices show only when it is off).</summary>
-    public bool AutoQuality { get => _s.Video.Auto; set => Set(() => _s.Video.Auto = value); }
-    public bool ManualQuality => !_s.Video.Auto;
-
-    /// <summary>What Automatic records with now (from the engine), or what it does while off or before the engine says.</summary>
-    public string AutoLine => AutoQuality && _status?.Engine?.Auto is { } auto ? StatusLogic.AutoLine(auto) : Text.Get("quality.autoTip");
 
     /// <summary>Above the screen's own refresh rate the extra frames are never seen.</summary>
     public string FpsWarning => _caps is { RefreshHz: > 0 } caps && Fps > caps.RefreshHz ? Text.Format("quality.fpsAboveScreen", caps.RefreshHz) : "";
@@ -1236,21 +1755,28 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     void Apply()
     {
-        bool languageChanged = _s.General.Language != SettingsStore.Deserialize(_savedJson).General.Language;
-        Persist();
-        _message = "…";
+        bool languageChanged = _s.General.Language != Text.Language; // its live save failed: it switches with this one
+        try
+        {
+            Persist();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            SaveFailedNow($"settings: not saved ({e.GetType().Name})");
+            return;
+        }
+        _message = "";
         RaiseAll();
+        var send = Send;
+        bool replay = Saved.Replay.Enabled;
         Task.Run(() =>
         {
-            string? reply = PipeClient.Send("apply", 4000);
+            string? reply = send("apply", 4000);
+            var read = reply != null ? ReadStatus(reply) : default;
             System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
             {
-                _message = Text.Get(reply != null ? "bar.applied" : "bar.savedOnly");
-                if (reply != null)
-                    TryParseStatus(reply);
-                RaiseAll();
-                _messageTimer.Stop();
-                _messageTimer.Start();
+                UseStatus(read);
+                SayApplied(reply != null, IsRecording, replay);
             });
         });
         if (languageChanged)
@@ -1279,13 +1805,48 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public ICommand CloseWithoutSavingCommand { get; }
     public ICommand KeepOpenCommand { get; }
 
-    /// <summary>The window is closing: whether it stays open and asks first (there are unsaved changes).</summary>
-    public bool AskBeforeClose() => AskingClose = IsDirty;
+    /// <summary>
+    /// The window is closing: a change still in its pause is written now and the engine told once the window has gone
+    /// (<see cref="Stop"/>: the engine answers after building the recorder again, which held the shown window up to 20 s);
+    /// it stays open and asks only when the settings could not be written.
+    /// </summary>
+    public bool AskBeforeClose()
+    {
+        if (IsDirty && !_liveFailed)
+            try
+            {
+                Persist();
+                _applyOwed = true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                SaveFailedNow($"settings: not saved as the window closed ({e.GetType().Name})");
+            }
+        return AskingClose = IsDirty;
+    }
+
+    /// <summary>Written as the window closed: the engine is told when it has gone (<see cref="Stop"/>).</summary>
+    bool _applyOwed;
+
+    /// <summary>"Close without saving" was answered: nothing more is written as the window goes.</summary>
+    bool _discarded;
 
     void AnswerClose(bool save)
     {
         AskingClose = false;
+        _discarded = !save;
         CloseAnswered?.Invoke(save);
+    }
+
+    /// <summary>The settings could not be written: the bar says so with Save to try again (its button enabled at once).</summary>
+    void SaveFailedNow(string log)
+    {
+        _liveFailed = true;
+        IsDirty = true;
+        _applyTimer.Stop(); // nothing applies by itself until a write works again (SaveLive starts it then)
+        ObsLog.Warn(log);
+        RaiseAll();
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
     }
 
     /// <summary>
@@ -1301,9 +1862,133 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     /// <summary>These settings written, and nothing unsaved any more (Save, and Save as the window closes).</summary>
     void Persist()
     {
+        // The engine may have written meanwhile (a mixer set up, the replay's drive, a toast's choice): this window's whole
+        // copy can be older than the file, so only the sections changed here go over it.
+        var disk = File.Exists(SettingsPath) ? SettingsStore.Load(SettingsPath) : null;
+        if (disk != null && SettingsStore.Serialize(disk) != _savedJson)
+        {
+            _s = SettingsDiff.Merge(Saved, _s, disk);
+            RebuildAudioRows();
+            RebuildColourRows();
+        }
         SettingsStore.Save(SettingsPath, _s);
+        _applyTimer.Stop();
+        _liveTimer.Stop(); // the live changes went with it
+        _liveFailed = false;
         _savedJson = SettingsStore.Serialize(_s);
         IsDirty = false;
+    }
+
+    /// <summary>
+    /// A change that builds the recorder again waits this long for the next one (longer than a live one): a slider dragged
+    /// or a list stepped through empties the replay once.
+    /// </summary>
+    readonly DispatcherTimer _applyTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+
+    /// <summary>A change that builds the recorder again is waiting for its pause to end.</summary>
+    internal bool ApplyDue => _applyTimer.IsEnabled;
+
+    /// <summary>The change that builds the recorder again, written and applied (the engine waits for a recording to end).</summary>
+    internal void ApplyWaiting()
+    {
+        _applyTimer.Stop();
+        if (IsDirty && !_liveFailed)
+            Apply();
+    }
+
+    /// <summary>
+    /// The bar's short line after a change applied, gone after a few seconds: applied (instant replay starts fresh), applied
+    /// once the recording ends (the engine waits for it), or saved only (no engine answered).
+    /// </summary>
+    internal void SayApplied(bool answered, bool recording, bool replay)
+    {
+        _message = Text.Get(!answered ? "bar.savedOnly" : recording ? "bar.appliesAfterRecording" : replay ? "bar.appliedFresh" : "bar.applied");
+        RaiseAll();
+        _messageTimer.Stop();
+        _messageTimer.Start();
+    }
+
+    /// <summary>A live change waits this long for the next one, so a slider dragged or a key typed is written and applied once.</summary>
+    readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
+
+    /// <summary>A live change is waiting to be written.</summary>
+    internal bool LiveDue => _liveTimer.IsEnabled;
+
+    /// <summary>Writing the live changes failed (the file held, the disk full): the bar offers Save until a save works.</summary>
+    bool _liveFailed;
+
+    /// <summary>The settings as last saved, read again only when they were saved again.</summary>
+    AppSettings Saved
+    {
+        get
+        {
+            if (_saved is not { } known || !ReferenceEquals(known.Json, _savedJson))
+                _saved = known = (_savedJson, SettingsStore.Deserialize(_savedJson));
+            return known.Settings;
+        }
+    }
+
+    (string Json, AppSettings Settings)? _saved;
+
+    /// <summary>Writes the live changes still waiting now (the window going, an update, another language).</summary>
+    internal void FlushLive(bool wait = false)
+    {
+        if (LiveDue)
+            SaveLive(wait);
+    }
+
+    /// <summary>
+    /// The changes that apply without a rebuild, written onto the file as it is now (an engine's own write in between is
+    /// kept) and applied by the engine; one that needs a rebuild waits for Save. <paramref name="wait"/>: the engine is
+    /// told before this returns (the window's process ends next).
+    /// </summary>
+    internal void SaveLive(bool wait = false)
+    {
+        _liveTimer.Stop();
+        var saved = Saved;
+        AppSettings written, disk;
+        bool changed;
+        try
+        {
+            disk = File.Exists(SettingsPath) ? SettingsStore.Load(SettingsPath) : saved;
+            written = SettingsDiff.LiveSave(disk, _s);
+            changed = SettingsStore.Serialize(written) != SettingsStore.Serialize(disk);
+            if (changed)
+                SettingsStore.Save(SettingsPath, written);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            SaveFailedNow($"settings: not saved at once ({e.GetType().Name})");
+            return;
+        }
+        string json = SettingsStore.Serialize(written);
+        // Only live changes in this window: what the engine wrote meanwhile (a mixer set up) comes into it too.
+        if (!SettingsDiff.NeedsRebuild(saved, _s) && json != SettingsStore.Serialize(_s))
+        {
+            _s = SettingsStore.Copy(written);
+            RebuildAudioRows();
+            RebuildColourRows();
+        }
+        // A rebuild waits its pause: the engine's write goes into the sections not changed here, or the Save after writes over it
+        else if (SettingsDiff.NeedsRebuild(saved, _s) && SettingsStore.Serialize(disk) != _savedJson)
+        {
+            _s = SettingsDiff.Merge(saved, _s, written);
+            RebuildAudioRows();
+            RebuildColourRows();
+        }
+        _savedJson = json;
+        _liveFailed = false;
+        IsDirty = SettingsDiff.NeedsRebuild(written, _s);
+        if (IsDirty && !ApplyDue)
+            _applyTimer.Start(); // a change that waited while the file could not be written applies now too
+        RaiseAll();
+        if (!changed)
+            return;
+        var send = Send;
+        if (wait)
+            send("apply", 4000);
+        else
+            Task.Run(() => send("apply", 4000));
     }
 
     /// <summary>
@@ -1337,8 +2022,10 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     void SendAsync(string command) => Task.Run(() =>
     {
         string? reply = PipeSend(command);
-        if (reply != null)
-            System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => { TryParseStatus(reply); RaiseStatus(); });
+        if (reply == null)
+            return;
+        var read = ReadStatus(reply);
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => { UseStatus(read); RaiseStatus(); });
     });
 
     async void Poll()
@@ -1350,36 +2037,68 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         // poll runs before the window's message loop does, where an await has no context to come back to.
         var dispatcher = _poll.Dispatcher;
         string? reply = await PipeClient.SendAsync(StatusQuestion, 800).ConfigureAwait(false);
-        _ = dispatcher.BeginInvoke(() => TakeStatus(reply));
+        var read = reply != null ? ReadStatus(reply) : default; // parsed and its files looked for here, off the window's thread
+        // While a page or the player moves the reply is dropped and the next poll asks again: its many changed bindings,
+        // drawn mid-motion, made frames come late (measured 2026-11-08). A motion lasts well under a second.
+        _ = dispatcher.BeginInvoke(() =>
+        {
+            if (HoldStatus(Spring.MovingNow > 0, _status != null))
+                _polling = false;
+            else
+                TakeStatus(reply != null, read);
+        });
     }
 
-    void TakeStatus(string? reply)
+    /// <summary>
+    /// A status that comes while something moves waits for the next poll, except while none was taken yet: the window
+    /// opening with its page's rise showed "Kairos isn't recording" for a second or two while it was recording (the owner,
+    /// 2026-11-10), every answer dropped until the rise ended.
+    /// </summary>
+    internal static bool HoldStatus(bool moving, bool hasStatus) => moving && hasStatus;
+
+    /// <summary>How long each status took on the window's thread (--perf startup sets it; nothing is timed otherwise).</summary>
+    internal static Action<double>? StatusTaken;
+
+    void TakeStatus(bool answered, StatusRead read)
     {
+        long started = StatusTaken != null ? Stopwatch.GetTimestamp() : 0;
         _polling = false;
         bool wasOnline = _status != null;
-        if (reply == null)
+        if (!answered)
             _status = null;
         else
-            TryParseStatus(reply);
+            UseStatus(read);
         if (!wasOnline && _status != null && _caps == null)
             LoadCapsAsync();
         RefreshAudioRowStates();
         RaiseStatus();
-        _poll.Interval = TimeSpan.FromMilliseconds(VoiceView is "enrolling" or "testing" ? 200 : 500);
+        FollowLooking();
+        _poll.Interval = TimeSpan.FromMilliseconds(Voice?.Mode is "enrolling" or "testing" ? 200 : 500);
+        StatusTaken?.Invoke(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
-    void TryParseStatus(string json)
+    /// <summary>The engine's answer as a status, its files looked for on disk (any thread); none for an error's reply, which has no version.</summary>
+    static StatusRead ReadStatus(string json)
     {
         try
         {
             var s = JsonSerializer.Deserialize<StatusDto>(json, Ipc.Json);
-            if (s != null && !string.IsNullOrEmpty(s.Version)) // an error's reply has no version
-            {
-                _status = s;
-                UpdateLatestPictures();
-            }
+            return s != null && !string.IsNullOrEmpty(s.Version) ? StatusRead.Of(s) : default;
         }
-        catch (JsonException) { }
+        catch (JsonException)
+        {
+            return default;
+        }
+    }
+
+    /// <summary>A status that was read becomes the window's (an answer that was not one leaves the last).</summary>
+    void UseStatus(StatusRead read)
+    {
+        if (read.Status == null)
+            return;
+        _status = read.Status;
+        UpdateLatestPictures(read);
+        NoteFrames();
     }
 
     void LoadCapsAsync() => Task.Run(() =>
@@ -1416,16 +2135,23 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     static void OpenFolder(string folder) => App.ShellPaths.OpenFolder(folder);
 
-    static void Shell(string? path)
-    {
-        if (path != null && File.Exists(path))
-            App.ShellPaths.Open(path);
-    }
-
     public static string FormatSize(long bytes) => bytes switch
     {
-        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.0} GB",
-        >= 1L << 20 => $"{bytes / (double)(1L << 20):0} MB",
-        _ => $"{bytes / 1024.0:0} KB",
+        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.0} {Text.Get("unit.gb")}",
+        >= 1L << 20 => $"{bytes / (double)(1L << 20):0} {Text.Get("unit.mb")}",
+        _ => $"{bytes / 1024.0:0} {Text.Get("unit.kb")}",
     };
+}
+
+/// <summary>One save length's row on the Hotkeys page: its length, its key, the line under the key and its remove button.</summary>
+public sealed class SaveLengthRow(SettingsViewModel vm, int index) : INotifyPropertyChanged
+{
+    public int Seconds { get => vm.LengthAt(index).Seconds; set => vm.SetLength(index, l => l.Seconds = value); }
+    public string Key { get => vm.LengthAt(index).Key; set => vm.SetLength(index, l => l.Key = value ?? ""); }
+    public string Warning => vm.LengthWarning(index);
+    public ICommand RemoveCommand => _remove ??= new RelayCommand(_ => vm.RemoveLength(index));
+    RelayCommand? _remove;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    internal void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
 }

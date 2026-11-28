@@ -16,13 +16,15 @@ public static class CaptionProcess
 
     /// <param name="exe">Kairos.exe.</param>
     /// <param name="ffmpegFolder">Where the FFmpeg DLLs are (default: beside Kairos.exe).</param>
-    /// <param name="runtimeFolder">Where the whisper DLLs are (default: the downloaded engine).</param>
-    /// <param name="streams">The audio streams heard together (written "2,3").</param>
+    /// <param name="runtimeFolder">Where the engine's DLLs are (default: the downloaded engine).</param>
+    /// <param name="streams">The audio streams, each heard alone (written "2,3").</param>
+    /// <param name="language">A <see cref="CaptionLanguage"/> code, or auto.</param>
+    /// <param name="uiLanguage">Kairos's own language (what "detected" expects to hear, beside English).</param>
     public static async Task<IReadOnlyList<Caption>> Run(string exe, string clip, IReadOnlyList<int> streams, IProgress<double>? progress, CancellationToken ct,
-        string? ffmpegFolder = null, string? runtimeFolder = null)
+        string? ffmpegFolder = null, string? runtimeFolder = null, string language = CaptionLanguage.Auto, string uiLanguage = "en")
     {
         ct.ThrowIfCancellationRequested();
-        string output = Path.Combine(Path.GetTempPath(), "Kairos", "captions-" + Guid.NewGuid().ToString("N") + ".json");
+        string output = Path.Combine(TempFolder.Default, "captions-" + Guid.NewGuid().ToString("N") + ".json");
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
         var start = new ProcessStartInfo(exe)
         {
@@ -38,6 +40,8 @@ public static class CaptionProcess
             start.ArgumentList.Add(ffmpegFolder ?? Share.ClipTranscoder.DefaultFolder);
         if (runtimeFolder != null)
             start.ArgumentList.Add(runtimeFolder);
+        start.ArgumentList.Add(LanguageFlag + CaptionLanguage.Known(language));
+        start.ArgumentList.Add(UiFlag + uiLanguage);
 
         using var process = Process.Start(start) ?? throw new CaptionException("Auto captions could not start.");
         try
@@ -60,12 +64,14 @@ public static class CaptionProcess
                         progress?.Report(value);
                     else if (line.StartsWith("error ", StringComparison.Ordinal))
                         error = line[6..];
+                    else if (line.StartsWith("note ", StringComparison.Ordinal))
+                        ObsLog.Info("captions: " + line[5..]); // a piece's track, time and language: never what was said
                 }
                 await process.WaitForExitAsync(ct).ConfigureAwait(false);
             }
             ct.ThrowIfCancellationRequested();
             if (process.ExitCode != 0 || !File.Exists(output))
-                throw new CaptionException(error ?? $"Auto captions stopped ({process.ExitCode}).");
+                throw Failure(error, process.ExitCode);
             return JsonSerializer.Deserialize<List<Caption>>(await File.ReadAllTextAsync(output, ct).ConfigureAwait(false)) ?? [];
         }
         finally
@@ -79,6 +85,18 @@ public static class CaptionProcess
             {
             }
         }
+    }
+
+    /// <summary>The helper's "error &lt;key&gt; &lt;message&gt;" as the editor's exception (a line without a key, or none: the general one).</summary>
+    internal static CaptionException Failure(string? error, int exitCode)
+    {
+        if (error == null)
+            return new CaptionException($"Auto captions stopped ({exitCode}).");
+        int space = error.IndexOf(' ');
+        string first = space < 0 ? error : error[..space];
+        return first.StartsWith("editor.captions.", StringComparison.Ordinal)
+            ? new CaptionException(space < 0 ? "" : error[(space + 1)..], first)
+            : new CaptionException(error);
     }
 
     static void Stop(Process process)
@@ -99,14 +117,48 @@ public static class CaptionProcess
     /// </summary>
     internal static string? RuntimeFolder(string appDir, string? asked) => Share.ClipTranscoder.Installed(appDir) ? null : asked;
 
-    /// <summary>Kairos.exe --captions &lt;clip&gt; &lt;streams, as 2,3&gt; &lt;output.json&gt; &lt;window pid&gt; [ffmpeg folder [whisper folder]].</summary>
-    public static int Helper(string[] args)
+    const string LanguageFlag = "--language=", UiFlag = "--ui=";
+
+    /// <summary>The command line's --language=&lt;code&gt; (auto when absent or unknown) and --ui=&lt;code&gt; (Kairos's own
+    /// language; English when absent), anywhere, and the rest in order.</summary>
+    internal static (string Language, string Ui, string[] Others) Arguments(string[] args)
     {
+        string language = CaptionLanguage.Auto, ui = "en";
+        var rest = new List<string>(args.Length);
+        foreach (string arg in args)
+        {
+            if (arg.StartsWith(LanguageFlag, StringComparison.Ordinal))
+                language = CaptionLanguage.Known(arg[LanguageFlag.Length..]);
+            else if (arg.StartsWith(UiFlag, StringComparison.Ordinal))
+                ui = arg[UiFlag.Length..];
+            else
+                rest.Add(arg);
+        }
+        return (language, ui, rest.ToArray());
+    }
+
+    /// <summary>The tracks behind the streams asked for, named as the clip names them (a stream it does not name is heard as a mix).</summary>
+    internal static IReadOnlyList<CaptionSource> Sources(IReadOnlyList<string> names, IReadOnlyList<int> streams)
+    {
+        var layout = Audio.TrackLayout.Of(names, names.Count);
+        return [.. streams.Select(s => s < layout.Roles.Count
+            ? new CaptionSource(s, layout.Roles[s], layout.Labels[s], true)
+            : new CaptionSource(s, Audio.TrackRole.Mix, Audio.TrackLayout.FileName(Audio.TrackRole.Mix), true))];
+    }
+
+    /// <summary>Kairos.exe --captions &lt;clip&gt; &lt;streams, as 2,3&gt; &lt;output.json&gt; &lt;window pid&gt; [ffmpeg folder [engine folder]]
+    /// [--language=&lt;code&gt;] [--ui=&lt;code&gt;]. It says "progress &lt;0..1&gt;" as it goes, "note &lt;a piece's track, time and
+    /// language&gt;" for the log, and "error &lt;key&gt; &lt;message&gt;" when it fails.</summary>
+    public static int Helper(string[] commandLine)
+    {
+        // crispasr/ggml crashing in here ends this process only, never with Windows's error box over the game (as the Steam helpers)
+        Trophies.TrophyHelper.SetErrorMode(0x0001 | 0x0002); // SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX
         using var say = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        var (language, ui, args) = Arguments(commandLine);
         var streams = args.Length > 2 ? args[2].Split(',').Select(s => int.TryParse(s, CultureInfo.InvariantCulture, out int n) ? n : -1).ToList() : [];
         if (args.Length < 5 || args[0] != Command || streams.Count == 0 || streams.Any(s => s < 0) || !int.TryParse(args[4], out int parent))
         {
-            say.WriteLine("error usage: --captions <clip> <streams> <output.json> <pid> [ffmpeg folder]");
+            say.WriteLine($"error {CaptionException.Failed} usage: --captions <clip> <streams> <output.json> <pid> [ffmpeg folder]");
             return 2;
         }
         WatchParent(parent);
@@ -122,14 +174,18 @@ public static class CaptionProcess
                 percent = now;
                 say.WriteLine("progress " + value.ToString("0.###", CultureInfo.InvariantCulture));
             });
-            var captions = Transcriber.Run(args[1], streams, progress, CancellationToken.None,
-                runtimeFolder: RuntimeFolder(AppContext.BaseDirectory, args.Length > 6 ? args[6] : null));
+            using var engine = new CrispEngine(CaptionModel.Default.Path, CaptionModel.DefaultArabic.IsPresent ? CaptionModel.DefaultArabic.Path : null,
+                RuntimeFolder(AppContext.BaseDirectory, args.Length > 6 ? args[6] : null) ?? CaptionRuntime.Default.Folder);
+            var captions = Transcriber.Run(args[1], Sources(Audio.Mp4TrackNames.Read(args[1]), streams), language, ui, progress, CancellationToken.None, engine,
+                note: line => say.WriteLine("note " + line));
             File.WriteAllText(args[3], JsonSerializer.Serialize(captions));
             return 0;
         }
         catch (Exception e) when (e is CaptionException or Share.ShareException or IOException or UnauthorizedAccessException)
         {
-            say.WriteLine("error " + e.Message.ReplaceLineEndings(" "));
+            // FFmpeg's failures (ShareException) are about reading the clip's sound.
+            string key = e is CaptionException c ? c.Key : e is Share.ShareException ? CaptionException.Clip : CaptionException.Failed;
+            say.WriteLine($"error {key} {e.Message.ReplaceLineEndings(" ")}");
             return 1;
         }
     }

@@ -26,6 +26,8 @@ public static class AppInfo
     public const string RunValueName = "Kairos";
     /// <summary>Kairos's Discord server: help, problems and ideas.</summary>
     public const string DiscordUrl = "https://discord.gg/QgqsGEWzaF";
+    /// <summary>The project's support page (the Donate page shows it and its code to scan).</summary>
+    public const string DonateUrl = "https://creators.sa/bas2l";
 
     /// <summary>The full version, a prerelease part included ("1.0.0-beta.1"), without the build details after "+".</summary>
     public static string Version { get; } =

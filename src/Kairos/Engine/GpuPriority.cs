@@ -14,10 +14,13 @@ static unsafe class GpuPriority
 {
     const int Highest = 7;
     const uint IntelVendor = 0x8086;
-    const int ClassHigh = 4, ClassRealtime = 5; // D3DKMT_SCHEDULINGPRIORITYCLASS
+    internal const int ClassNormal = 2, ClassHigh = 4, ClassRealtime = 5; // D3DKMT_SCHEDULINGPRIORITYCLASS
 
     /// <summary>libobs's graphics are Intel's (no priority raised, as OBS leaves them).</summary>
     public static bool Intel { get; private set; }
+
+    /// <summary>libobs's graphics card schedules its own work (Windows' hardware-accelerated GPU scheduling).</summary>
+    static bool HardwareScheduling { get; set; }
 
     /// <summary>The class libobs set (HIGH with hardware scheduling on, REALTIME without), read once; and the class now.</summary>
     static int? _libobs;
@@ -30,9 +33,8 @@ static unsafe class GpuPriority
     static extern int D3DKMTGetProcessSchedulingPriorityClass(IntPtr process, out int priority);
 
     /// <summary>
-    /// The process's GPU scheduling class: REALTIME from the start (any process may take it on Windows 11, measured
-    /// 2026-10-22; Sunshine's default), so a game that fills the graphics card leaves the recording its turn; else the one
-    /// libobs set. What changed, for the log, or null when nothing did.
+    /// The process's GPU scheduling class (<see cref="WantedClass"/>), so a game that fills the graphics card leaves the
+    /// recording its turn. What changed, for the log, or null when nothing did.
     /// </summary>
     public static string? SetClass(bool realtime)
     {
@@ -42,8 +44,9 @@ static unsafe class GpuPriority
         {
             D3DKMTGetProcessSchedulingPriorityClass(self, out int set);
             _libobs = _class = set;
+            ObsLog.Info($"gpu priority: libobs left class {set}");
         }
-        int wanted = realtime && !Intel ? ClassRealtime : _libobs.Value;
+        int wanted = WantedClass(realtime, Intel, HardwareScheduling, _libobs.Value);
         if (wanted == _class)
             return null;
         int status = D3DKMTSetProcessSchedulingPriorityClass(self, wanted);
@@ -52,6 +55,16 @@ static unsafe class GpuPriority
         string name = now switch { ClassRealtime => "REALTIME", ClassHigh => "HIGH", _ => now.ToString() };
         return status != 0 ? $"class {wanted} refused (0x{status:X8}), now {name}" : $"class {name}";
     }
+    /// <summary>
+    /// The class to run at: REALTIME (any process may take it on Windows 11, measured 2026-10-22) where the card's hardware
+    /// scheduling is off; with it on HIGH at least, as OBS and Sunshine run there: NVIDIA's driver can hang at REALTIME with
+    /// it ("unrecoverable encoding freeze or outright driver crash ... more frequently with HAGS, in DX12 games", Sunshine).
+    /// Not known to cure a lost device: users lost theirs at lower classes too. libobs's own where REALTIME froze the encoder
+    /// here (<paramref name="realtime"/> false) or on Intel graphics.
+    /// </summary>
+    internal static int WantedClass(bool realtime, bool intel, bool hardwareScheduling, int libobs) =>
+        !realtime || intel ? libobs : hardwareScheduling ? Math.Max(libobs, ClassHigh) : ClassRealtime;
+
     /// <summary>Kairos raised the class to REALTIME itself (libobs had set another, and Windows took it).</summary>
     public static bool RaisedToRealtime => _class == ClassRealtime && _libobs != ClassRealtime;
 
@@ -71,13 +84,16 @@ static unsafe class GpuPriority
             try
             {
                 GpuMemory.Watch(dxgi);
-                Intel = VendorOf(dxgi) == IntelVendor;
+                var (vendor, luid) = AdapterOf(dxgi);
+                Intel = vendor == IntelVendor;
+                HardwareScheduling = HardwareSchedulingOn(luid);
+                string scheduling = HardwareScheduling ? " · hardware scheduling on" : "";
                 if (Intel)
-                    return "Intel graphics: left as they are";
+                    return "Intel graphics: left as they are" + scheduling;
                 int hr = ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Vtable(dxgi)[10])(dxgi, Highest); // SetGPUThreadPriority
                 int now;
                 ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Vtable(dxgi)[11])(dxgi, &now); // GetGPUThreadPriority
-                return hr < 0 ? $"refused (0x{hr:X8})" : $"thread priority {now}";
+                return (hr < 0 ? $"refused (0x{hr:X8})" : $"thread priority {now}") + scheduling;
             }
             finally
             {
@@ -90,22 +106,55 @@ static unsafe class GpuPriority
         }
     }
 
-    /// <summary>The PCI vendor of the device's adapter (IDXGIDevice::GetAdapter, IDXGIAdapter::GetDesc), or 0.</summary>
-    static uint VendorOf(IntPtr dxgi)
+    /// <summary>The PCI vendor and the LUID of the device's adapter (IDXGIDevice::GetAdapter, IDXGIAdapter::GetDesc), or 0s.</summary>
+    static (uint Vendor, long Luid) AdapterOf(IntPtr dxgi)
     {
         IntPtr adapter;
         if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Vtable(dxgi)[7])(dxgi, &adapter) < 0)
-            return 0;
+            return (0, 0);
         try
         {
-            byte* desc = stackalloc byte[320]; // DXGI_ADAPTER_DESC: Description[128] (256 bytes), then VendorId
-            return ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Vtable(adapter)[8])(adapter, desc) < 0 ? 0 : *(uint*)(desc + 256);
+            // DXGI_ADAPTER_DESC: Description[128] (256 bytes), VendorId at 256, the three memory sizes, AdapterLuid at 296.
+            byte* desc = stackalloc byte[320];
+            return ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Vtable(adapter)[8])(adapter, desc) < 0 ? (0, 0)
+                : (*(uint*)(desc + 256), *(long*)(desc + 296));
         }
         finally
         {
             Marshal.Release(adapter);
         }
     }
+
+    /// <summary>The card (its LUID) has hardware scheduling on: D3DKMT's WDDM 2.7 caps, as libobs reads them; false when unknown.</summary>
+    static bool HardwareSchedulingOn(long luid)
+    {
+        var open = new OpenAdapter { LowPart = (uint)luid, HighPart = (int)(luid >> 32) };
+        if (D3DKMTOpenAdapterFromLuid(ref open) != 0)
+            return false;
+        try
+        {
+            uint caps = 0; // D3DKMT_WDDM_2_7_CAPS: HwSchSupported, HwSchEnabled, HwSchEnabledByDefault... one bit each
+            var query = new QueryAdapterInfo { Adapter = open.Adapter, Type = Wddm27Caps, Data = &caps, Size = sizeof(uint) };
+            return D3DKMTQueryAdapterInfo(ref query) == 0 && (caps & 2) != 0;
+        }
+        finally
+        {
+            uint close = open.Adapter; // D3DKMT_CLOSEADAPTER
+            D3DKMTCloseAdapter(ref close);
+        }
+    }
+
+    const int Wddm27Caps = 70; // KMTQAITYPE_WDDM_2_7_CAPS
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct OpenAdapter { public uint LowPart; public int HighPart; public uint Adapter; } // D3DKMT_OPENADAPTERFROMLUID
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct QueryAdapterInfo { public uint Adapter; public int Type; public void* Data; public uint Size; } // D3DKMT_QUERYADAPTERINFO
+
+    [DllImport("gdi32.dll")] static extern int D3DKMTOpenAdapterFromLuid(ref OpenAdapter open);
+    [DllImport("gdi32.dll")] static extern int D3DKMTQueryAdapterInfo(ref QueryAdapterInfo query);
+    [DllImport("gdi32.dll")] static extern int D3DKMTCloseAdapter(ref uint close);
 
     internal static IntPtr* Vtable(IntPtr com) => *(IntPtr**)com;
 }

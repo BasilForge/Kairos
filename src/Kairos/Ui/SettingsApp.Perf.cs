@@ -25,16 +25,24 @@ public static partial class SettingsApp
     {
         if (args.Length >= 4 && args[1] == "walk")
             return PerfWalk(args[2], args[3], args.Length > 4 ? args[4] : "ar");
+        if (args.Length >= 6 && args[1] == "mouse")
+            return PerfMouse(args[2], args[3], args[4], args[5]);
         if (args.Length >= 4 && args[1] == "export")
-            return PerfExport(args[2], args[3]);
+            return PerfExport(args[2], args[3], args.Length > 4 ? string.Join(",", args[4..]) : null); // the parts as one argument or several
         if (args.Length >= 3 && args[1] == "startup")
             return PerfStartup(args[2]);
+        if (args.Length >= 2 && args[1] == "open")
+            return PerfOpen();
+        if (args.Length >= 2 && args[1] == "loading")
+            return App.LoadingWindow.Measure(args.Length > 2 ? double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 2.5);
         if (args.Length >= 4 && args[1] == "grabs")
             return PerfGrabs(args[2], int.Parse(args[3]));
         if (args.Length >= 3 && args[1] == "library")
             return PerfLibrary(args[2]);
         if (args.Length >= 2 && args[1] == "parts")
             return PerfParts();
+        if (args.Length >= 2 && args[1] == "pads")
+            return PerfPads(args.Length > 2 ? double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 20);
         if (args.Length >= 4 && args[1] == "grabbers")
         {
             // grabbers <clip> <count>: a frame reader opened, read and closed again and again (handles must not grow).
@@ -87,10 +95,16 @@ public static partial class SettingsApp
         {
             case "window":
                 window.ShowPage(args.Length > 3 ? args[3] : "status");
+                if (Environment.GetEnvironmentVariable("KAIROS_PERF_PREVIEW") != null)
+                    FeedPreview(vm);
                 Wait(1);
                 Report("page");
                 Mark("idle-start"); // the sampler measures from here
-                Wait(double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+                var cpu = Process.GetCurrentProcess().TotalProcessorTime;
+                double seconds = double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
+                Wait(seconds);
+                Console.WriteLine(FormattableString.Invariant(
+                    $"PERF cpu {(Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds / seconds / 10:F2}% of one core over {seconds} s, render tier {System.Windows.Media.RenderCapability.Tier >> 16}"));
                 Report("idle");
                 break;
             case "cycle":
@@ -180,26 +194,29 @@ public static partial class SettingsApp
     }
 
     /// <summary>
-    /// export &lt;clip&gt; &lt;out.mp4&gt;: the whole clip saved with the Vivid look, as the editor saves it (nothing shown);
-    /// prints how long it took. For measuring heavy processing.
+    /// export &lt;clip&gt; &lt;out.mp4&gt; [parts]: the whole clip (or only the parts, source seconds as "0-15,600-615") saved with
+    /// the Vivid look, as the editor saves it (nothing shown); prints how long it took. For measuring heavy processing.
     /// </summary>
-    static int PerfExport(string clip, string target)
+    static int PerfExport(string clip, string target, string? parts)
     {
         Engine.Share.ClipTranscoder.RequireLoaded();
         var info = Engine.Share.ClipTranscoder.Probe(clip);
         var p = Engine.Edit.EditProject.For(clip, info.Duration) with { Look = Engine.Edit.ColourLook.Vivid, LookStrength = 1 };
+        if (parts != null)
+            p = p with { Kept = [.. parts.Split(',').Select(r => r.Split('-')).Select(r => new Engine.Edit.ClipSpan(
+                double.Parse(r[0], System.Globalization.CultureInfo.InvariantCulture), double.Parse(r[1], System.Globalization.CultureInfo.InvariantCulture)))] };
         var graph = Engine.Edit.EditGraph.Build(p, info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Engine.Edit.Overlay>(),
             Engine.Audio.TrackLayout.Of(info));
         var plan = Engine.EncoderPresets.Plan(VideoCodec.Av1, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40,
             nvencAvailable: true);
         // KAIROS_PERF_OWNDEVICE=1: the encoder on a device of its own (as before the shared one), to compare.
         if (Environment.GetEnvironmentVariable("KAIROS_PERF_OWNDEVICE") == "1")
-            Engine.Edit.EditExporter.UseDecoderDevice = Engine.Share.ClipTranscoder.UseDecoderDevice = false;
+            Engine.Share.ClipTranscoder.UseDecoderDevice = false;
         Mark("export-start");
         Engine.Edit.EditExporter.Profile = true;
         var watch = Stopwatch.StartNew();
         var result = Engine.Edit.EditExporter.Export(clip, target, graph, plan, null, CancellationToken.None);
-        Console.WriteLine(FormattableString.Invariant($"PERF export-done up={Up():F1} seconds={watch.Elapsed.TotalSeconds:F1} MB={result.Bytes / 1048576.0:F0} frames={Engine.Edit.EditExporter.LastDecodedFrames}"));
+        Console.WriteLine(FormattableString.Invariant($"PERF export-done up={Up():F1} seconds={watch.Elapsed.TotalSeconds:F1} MB={result.Bytes / 1048576.0:F0} frames={Engine.Edit.EditExporter.LastDecodedFrames} filtered={Engine.Edit.EditExporter.LastFramesFiltered} seeks={Engine.Edit.EditExporter.LastSeeks}"));
         var stages = Engine.Edit.EditExporter.StageNames.Zip(Engine.Edit.EditExporter.StageTicks,
             (name, ticks) => FormattableString.Invariant($"{name}={ticks * 1000.0 / Stopwatch.Frequency:F0}"));
         Console.WriteLine("PERF export-stages ms " + string.Join(" ", stages));
@@ -218,6 +235,7 @@ public static partial class SettingsApp
             Wait(0.6);
         }
         window.ShowPage("clips");
+        window.Library.Refresh();
         Wait(0.5);
         var item = window.Library.Items.FirstOrDefault(c => string.Equals(c.Path, clip, StringComparison.OrdinalIgnoreCase));
         if (item != null && !Skips("player"))
@@ -268,6 +286,19 @@ public static partial class SettingsApp
         return (DateTime.Now - self.StartTime).TotalSeconds;
     }
 
+    /// <summary>KAIROS_PERF_PREVIEW: a made-up live picture on the Status page, 640×360 about 30 times a second (no engine, no capture).</summary>
+    static void FeedPreview(SettingsViewModel vm)
+    {
+        SettingsViewModel.PreviewFactory = () => null;
+        byte[][] frames = [new byte[640 * 360 * 4], new byte[640 * 360 * 4]];
+        for (int i = 0; i < frames[0].Length; i++)
+            (frames[0][i], frames[1][i]) = ((byte)(i / 2560), (byte)(i % 2560 / 10));
+        int n = 0;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        timer.Tick += (_, _) => vm.ShowPreview(new Engine.ScreenshotFrame(frames[n++ & 1], 640, 360));
+        timer.Start();
+    }
+
     static void Mark(string what) => Console.WriteLine(FormattableString.Invariant($"PERF {what} up={Up():F1}"));
 
     static void Report(string step)
@@ -283,4 +314,40 @@ public static partial class SettingsApp
 
     [DllImport("user32.dll")]
     static extern int GetGuiResources(IntPtr process, int flags);
+
+    /// <summary>
+    /// pads [seconds]: what the hotkey looks cost as the engine's thread takes them (a look, then 25 ms of sleep), with the
+    /// pads plugged in now: no hotkey, a pad combo alone, and a pad combo beside six keyboard keys. Nothing shows, nothing fires.
+    /// </summary>
+    static int PerfPads(double seconds)
+    {
+        var pads = new PadReader();
+        using var watcher = new HotkeyWatcher(_ => { }, HotkeyWatcher.GetAsyncKeyState, start: false, pads);
+        var none = new Dictionary<string, Hotkey>();
+        var six = new[] { "Alt+F8", "Alt+F6", "Alt+F7", "Alt+Shift+F7", "Alt+F12", "Alt+F5" }
+            .Select((key, i) => (Id: "k" + i, Key: HotkeyParser.TryParse(key, out var h) ? h : default)).ToDictionary(k => k.Id, k => k.Key);
+        var combo = new Dictionary<string, uint> { ["save"] = HotkeyParser.TryParsePad("Pad+View+RB", out uint b) ? b : 0 };
+        foreach (var (name, keys, combos) in new[] { ("none", none, new Dictionary<string, uint>()), ("pad", none, combo), ("pad+6keys", six, combo) })
+        {
+            watcher.Set(keys, combos);
+            using var self = Process.GetCurrentProcess();
+            var cpu = self.TotalProcessorTime;
+            var wall = Stopwatch.StartNew();
+            int looks = 0;
+            long inLooks = 0;
+            while (wall.Elapsed.TotalSeconds < seconds)
+            {
+                long start = Stopwatch.GetTimestamp();
+                watcher.LookOnce();
+                inLooks += Stopwatch.GetTimestamp() - start;
+                looks++;
+                Thread.Sleep(25);
+            }
+            self.Refresh();
+            double lookUs = inLooks * 1e6 / Stopwatch.Frequency / Math.Max(1, looks);
+            Console.WriteLine(FormattableString.Invariant(
+                $"PERF pads {name}: {(self.TotalProcessorTime - cpu).TotalMilliseconds / wall.Elapsed.TotalMilliseconds * 100:F3} % of one core, {looks} looks of {lookUs:F1} us ({lookUs * looks / wall.Elapsed.TotalMilliseconds / 10:F4} % busy), pads found {pads.Found}"));
+        }
+        return 0;
+    }
 }

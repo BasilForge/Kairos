@@ -106,6 +106,10 @@ static class CpuPriority
                         continue;
                     string? name = Marshal.PtrToStringUni(text);
                     LocalFree(text);
+#if DEV_TOOLS
+                    if (_graphicsNormal && name == GraphicsThread)
+                        continue; // the measurement's arm holds through a rebuild
+#endif
                     if (name != null && VideoThreadNames.Contains(name))
                         raised.Add(SetThreadPriority(handle, TimeCritical) ? name : $"{name} refused ({Marshal.GetLastPInvokeError()})");
                 }
@@ -118,4 +122,74 @@ static class CpuPriority
                 ObsLog.Info($"cpu priority: time-critical: {string.Join(", ", raised)}");
         }
     }
+
+    /// <summary>
+    /// <paramref name="work"/> on this thread at the game's level, then back as it was (a pool thread is reused): a clip's
+    /// or a screenshot's write never runs ahead of the game. Lowest is 8 in the above-normal engine, a game's normal threads'
+    /// level (below normal would still be 9), as Smart Save's model runs.
+    /// </summary>
+    public static void AtGameLevel(Action work)
+    {
+        var thread = Thread.CurrentThread;
+        var before = thread.Priority;
+        thread.Priority = ThreadPriority.Lowest;
+        try
+        {
+            work();
+        }
+        finally
+        {
+            thread.Priority = before;
+        }
+    }
+
+    [DllImport("kernel32.dll")]
+    static extern IntPtr GetCurrentThread();
+
+    /// <summary>
+    /// This thread's disk and CPU work behind everything else (Windows's background mode), or back to as it was: long
+    /// file work after a recording leaves a game in front its disk. Begun and ended on the same thread.
+    /// </summary>
+    public static void Background(bool on) => SetThreadPriority(GetCurrentThread(), on ? 0x00010000 : 0x00020000); // THREAD_MODE_BACKGROUND_BEGIN / _END
+
+#if DEV_TOOLS
+    // L14 measurement (dev builds only, never published; C26): does the time-critical graphics thread cost a game frame
+    // time? tools\graphics-thread-ab.ps1 switches it over the pipe in ABAB blocks. Remove with the decision that follows.
+    const string GraphicsThread = "libobs: graphics thread";
+    static volatile bool _graphicsNormal;
+
+    /// <summary>
+    /// libobs's graphics thread time-critical (as always) or at its own normal priority until set back; later output
+    /// starts keep the choice. Returns what was done, for the log.
+    /// </summary>
+    public static string SetGraphicsThread(bool timeCritical)
+    {
+        lock (Looking)
+        {
+            _graphicsNormal = !timeCritical;
+            var set = new List<string>();
+            using var self = Process.GetCurrentProcess();
+            foreach (ProcessThread thread in self.Threads)
+            {
+                IntPtr handle = OpenThread(QueryLimited | SetLimited, false, thread.Id);
+                if (handle == IntPtr.Zero)
+                    continue;
+                try
+                {
+                    if (GetThreadDescription(handle, out IntPtr text) < 0)
+                        continue;
+                    string? name = Marshal.PtrToStringUni(text);
+                    LocalFree(text);
+                    if (name == GraphicsThread)
+                        set.Add(SetThreadPriority(handle, timeCritical ? TimeCritical : 0) ? "set" : $"refused ({Marshal.GetLastPInvokeError()})");
+                }
+                finally
+                {
+                    CloseHandle(handle);
+                }
+            }
+            return $"graphics thread {(timeCritical ? "time-critical" : "normal")}: {(set.Count == 0 ? "not found" : string.Join(", ", set))}";
+        }
+    }
+#endif
 }

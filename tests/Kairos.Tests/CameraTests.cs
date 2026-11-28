@@ -11,6 +11,7 @@ public static class CameraTests
     {
         var s = new AppSettings();
         Assert.True(!s.Camera.Enabled && s.Camera.Layout == CameraLayout.Corner && !s.Camera.SeparateFile, "off, corner, one file");
+        Assert.True(!s.Camera.GreenScreen && s.Camera.KeyColor == CameraKey.Green, "no green screen until turned on; green when it is");
         s.Camera.X = 4;
         s.Camera.Y = -1;
         s.Camera.Size = 3;
@@ -73,6 +74,40 @@ public static class CameraTests
         Assert.Equal(2u, CameraMath.FileFpsDivisor(120), "120 fps: every second (60)");
     }
 
+    // The camera's own file keeps the camera's shape and rate (gap-camera-file-shape).
+    [Test]
+    public static void The_camera_file_keeps_an_upright_phone_upright()
+    {
+        Assert.Equal((1080, 1920, 30), CameraMath.FileShape("1080x1920", [30], 60), "a phone held upright");
+        Assert.Equal((1920, 1080, 30), CameraMath.FileShape(null, [], 60), "unknown size and rates: 1080p at 30");
+    }
+
+    [Test]
+    public static void The_camera_file_of_a_small_camera_is_not_made_bigger()
+    {
+        Assert.Equal((640, 480, 30), CameraMath.FileShape("640x480", [15, 30], 144), "a 480p webcam");
+        Assert.Equal((1280, 720, 60), CameraMath.FileShape("1280x720", [30, 60], 144), "a 720p webcam");
+    }
+
+    [Test]
+    public static void The_camera_file_of_a_4k_camera_is_capped_at_1080_on_its_short_side()
+    {
+        Assert.Equal((1920, 1080, 30), CameraMath.FileShape("3840x2160", [30], 60), "4K landscape");
+        Assert.Equal((1080, 1920, 30), CameraMath.FileShape("2160x3840", [30], 60), "4K upright");
+        Assert.Equal((1080, 1440, 30), CameraMath.FileShape("1536x2048", [30], 60), "4:3 upright, even");
+    }
+
+    [Test]
+    public static void The_camera_file_of_a_30_fps_camera_files_at_30()
+    {
+        var (_, _, fps) = CameraMath.FileShape("1920x1080", [30], 144);
+        Assert.Equal(30, fps, "its own rate");
+        Assert.Equal(5u, CameraMath.FileFpsDivisor(144, fps), "144 fps: every fifth frame (28.8), never above 30");
+        Assert.Equal(2u, CameraMath.FileFpsDivisor(60, fps), "60 fps: every second");
+        Assert.Equal(60, CameraMath.FileShape("1920x1080", [30, 60, 120], 144).Fps, "60 at most");
+        Assert.Equal(30, CameraMath.FileShape("1920x1080", [60], 30).Fps, "never above the canvas");
+    }
+
     /// <summary>
     /// A camera opened at its "default" size can be 640x480 (many webcams), blurry over a 9:16 picture: the biggest size
     /// it gives up to 1080p is asked for (2026-10-22).
@@ -80,12 +115,41 @@ public static class CameraTests
     [Test]
     public static void The_camera_is_asked_for_its_biggest_size_up_to_1080p()
     {
-        Assert.Equal("1920x1080", CameraMath.BestSize(["640x480", "1920x1080", "1280x720", "3840x2160"]), "a 4K webcam: 1080p");
-        Assert.Equal("1280x720", CameraMath.BestSize(["320x240", "640x480", "1280x720"]), "a 720p webcam: all of it");
-        Assert.Equal("1080x1920", CameraMath.BestSize(["720x1280", "1080x1920"]), "a phone held upright: 1080 wide");
-        Assert.Equal("1440x1080", CameraMath.BestSize(["1440x1080", "1280x720"]), "4:3 at 1080 lines");
-        Assert.Equal(null, CameraMath.BestSize(["3840x2160"]), "only bigger than 1080p: its own default");
-        Assert.Equal(null, CameraMath.BestSize([]), "no list: its own default");
-        Assert.Equal("1280x720", CameraMath.BestSize(["junk", "1280x720"]), "a line that is not a size is left out");
+        Assert.Equal("1920x1080", First(["640x480", "1920x1080", "1280x720", "3840x2160"]), "a 4K webcam: 1080p");
+        Assert.Equal("1280x720", First(["320x240", "640x480", "1280x720"]), "a 720p webcam: all of it");
+        Assert.Equal("1080x1920", First(["720x1280", "1080x1920"]), "a phone held upright: 1080 wide");
+        Assert.Equal("1440x1080", First(["1440x1080", "1280x720"]), "4:3 at 1080 lines");
+        Assert.Equal(null, First(["3840x2160"]), "only bigger than 1080p: its own default");
+        Assert.Equal(null, First([]), "no list: its own default");
+        Assert.Equal("1280x720", First(["junk", "1280x720"]), "a line that is not a size is left out");
     }
+
+    /// <summary>
+    /// A camera that gives no picture at a size (Windows: "insufficient system resources", a USB port without room for
+    /// it) is tried smaller, 720p then 480p, and last at its own default (null); never at the same size twice.
+    /// </summary>
+    [Test]
+    public static void A_camera_without_a_picture_is_tried_smaller()
+    {
+        Assert.Equal("1920x1080 1280x720 848x480 default", Ladder("640x480", "2560x1440", "1920x1080", "848x480", "1280x720", "320x240"),
+            "a 2K webcam (its default 1440p, bigger than the first try): 1080p, 720p, 480p, then its default");
+        Assert.Equal("1080x1920 720x1280 480x640 default", Ladder("720x1280", "1080x1920", "480x640"), "a phone held upright");
+        Assert.Equal("1280x720 640x480 default", Ladder("1280x720", "640x480"), "a 720p webcam: from 720p");
+        Assert.Equal("1920x1080 default", Ladder("3840x2160", "1920x1080"), "nothing smaller listed: its default after 1080p");
+        Assert.Equal("default", Ladder("3840x2160"), "only bigger than 1080p: its own default alone");
+        Assert.Equal("default", Ladder(), "no list: its own default alone");
+    }
+
+    [Test]
+    public static void A_camera_without_a_picture_tries_again_from_its_first_size()
+    {
+        Assert.Equal((1, 8), CameraMath.NextTry(0, 3), "the next smaller size, soon");
+        Assert.Equal((2, 8), CameraMath.NextTry(1, 3), "the last size");
+        Assert.Equal((0, 30), CameraMath.NextTry(2, 3), "every size tried: the first again, 30 s later (another app may let it go)");
+        Assert.Equal((0, 30), CameraMath.NextTry(0, 1), "its own default alone: asked again every 30 s");
+    }
+
+    static string? First(params string[] sizes) => CameraMath.SizeLadder(sizes)[0];
+
+    static string Ladder(params string[] sizes) => string.Join(" ", CameraMath.SizeLadder(sizes).Select(s => s ?? "default"));
 }

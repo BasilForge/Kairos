@@ -1,0 +1,198 @@
+name: Release build
+
+# Builds a release by hand (Actions, Release build, Run workflow), once the owner approves the "release" environment.
+# Nothing is published: the files come out as this run's "releases" artifact; the release page stays a manual step.
+# With the repository variable SIGNPATH_ORGANIZATION_ID set, SignPath Foundation signs the build (three requests, each
+# approved by hand in SignPath); without it the build is unsigned. tools/release.ps1 explains the phases.
+
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Delta packages against the latest pre-release (a beta) instead of the latest release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    environment: release
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      OBS_ZIP: OBS-Studio-32.2.2-Windows-x64.zip
+      OBS_SHA256: 4d6e40e3ab155f56b30de517380566a206d74b63cdf5ad49aa596924768f97e1
+      CAPTIONS_ZIP: kairos-captions-runtime-crispasr-0.8.55.zip
+      CAPTIONS_SHA256: bffb983c2547196c13cb273c9071786d73a55c5d2192af939799aebd3353f91f
+      SIGNING: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+      SIGNER: CN=SignPath Foundation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Tools
+        run: |
+          dotnet tool install -g vpk --version 1.2.161
+          "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version 6.7.3 -y --no-progress }
+
+      - name: Tests
+        run: |
+          $env:KAIROS_TEST_SKIP = ./tools/ci/test-skip.ps1
+          dotnet build tests/Kairos.Tests -c Release --nologo
+          if ($LASTEXITCODE) { exit 1 }
+          dotnet run --project tests/Kairos.Tests -c Release --no-build
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Downloads (each one checked)
+        env:
+          REPO: ${{ github.repository }}
+          PRE: ${{ inputs.prerelease }}
+        run: |
+          function Get-Pinned([string]$url, [string]$file, [string]$sha) {
+            Invoke-WebRequest $url -OutFile $file
+            $got = (Get-FileHash $file -Algorithm SHA256).Hash
+            if ($got -ne $sha) { throw "${file}: SHA-256 $got, expected $sha" }
+          }
+          # libobs, from OBS's own release (stage-runtime.ps1 then checks every file is signed by OBS Project).
+          $obsZip = Join-Path $env:RUNNER_TEMP $env:OBS_ZIP
+          Get-Pinned "https://github.com/obsproject/obs-studio/releases/download/32.2.2/$env:OBS_ZIP" $obsZip $env:OBS_SHA256
+          Expand-Archive $obsZip (Join-Path $env:RUNNER_TEMP 'obs')
+          $obsDll = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'obs') -Recurse -Filter obs.dll | Where-Object { $_.Directory.Name -eq '64bit' } | Select-Object -First 1
+          "OBS_DIR=$($obsDll.Directory.Parent.Parent.FullName)" >> $env:GITHUB_ENV
+          # Auto captions' engine, as CaptionRuntime pins it.
+          New-Item -ItemType Directory -Force releases\captions-runtime, installer\redist | Out-Null
+          Get-Pinned "https://github.com/$env:REPO/releases/download/captions-runtime-crispasr-0.8.55/$env:CAPTIONS_ZIP" "releases\captions-runtime\$env:CAPTIONS_ZIP" $env:CAPTIONS_SHA256
+          # Microsoft's file changes with its updates: release.ps1 checks its signature, version and size instead.
+          Invoke-WebRequest https://aka.ms/vc14/vc_redist.x64.exe -OutFile installer\redist\vc_redist.x64.exe
+          # The latest release, for the delta packages.
+          $pre = $env:PRE -eq 'true' ? @('--pre') : @()
+          vpk download github --repoUrl "https://github.com/$env:REPO" --outputDir releases @pre
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Build, unsigned
+        if: env.SIGNING != 'true'
+        run: ./tools/release.ps1 -Obs $env:OBS_DIR
+
+      # Signed: Velopack signs while it packs, SignPath signs later, so vpk pack runs twice on the same stage.
+      - name: Stage
+        if: env.SIGNING == 'true'
+        run: ./tools/release.ps1 -Obs $env:OBS_DIR -Phase stage
+
+      - name: Pack once, to collect what Velopack signs
+        if: env.SIGNING == 'true'
+        run: ./tools/release.ps1 -Phase pack -Out releases-pass1 -SignTemplate "pwsh -NoProfile -File `"$pwd\tools\ci\sign-files.ps1`" -Mode collect -Dir `"$pwd\to-sign`" {{file...}}"
+
+      - id: app-files
+        if: env.SIGNING == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: to-sign-app
+          path: to-sign/
+          if-no-files-found: error
+
+      - name: Sign them
+        if: env.SIGNING == 'true'
+        uses: signpath/github-action-submit-signing-request@f6d04783b4569d051e0c80105fe66e82819d0092 # v3.0
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG }}
+          github-artifact-id: ${{ steps.app-files.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-app
+
+      - name: Pack again, with the signed files
+        if: env.SIGNING == 'true'
+        run: ./tools/release.ps1 -Phase pack -SignTemplate "pwsh -NoProfile -File `"$pwd\tools\ci\sign-files.ps1`" -Mode swap -Dir `"$pwd\signed-app`" {{file...}}"
+
+      - id: setup-file
+        if: env.SIGNING == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: to-sign-setup
+          path: releases/Kairos-win-Setup.exe
+          if-no-files-found: error
+
+      - name: Sign Velopack's Setup
+        if: env.SIGNING == 'true'
+        uses: signpath/github-action-submit-signing-request@f6d04783b4569d051e0c80105fe66e82819d0092 # v3.0
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG }}
+          github-artifact-id: ${{ steps.setup-file.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-setup
+
+      - name: The install wizard, around the signed Setup
+        if: env.SIGNING == 'true'
+        run: |
+          Copy-Item signed-setup\Kairos-win-Setup.exe releases\ -Force
+          ./tools/release.ps1 -Phase wizard
+
+      - id: wizard-file
+        if: env.SIGNING == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: to-sign-wizard
+          path: releases/Kairos-Setup.exe
+          if-no-files-found: error
+
+      - name: Sign the install wizard
+        if: env.SIGNING == 'true'
+        uses: signpath/github-action-submit-signing-request@f6d04783b4569d051e0c80105fe66e82819d0092 # v3.0
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG }}
+          github-artifact-id: ${{ steps.wizard-file.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-wizard
+
+      - name: Check every signature, then the SHA-256 list
+        if: env.SIGNING == 'true'
+        run: |
+          Copy-Item signed-wizard\Kairos-Setup.exe releases\ -Force
+          # What users run and what an update puts in, signed by the expected publisher (a release that existing
+          # installs would refuse must never come out of here).
+          $version = ([xml](Get-Content src\Kairos\Kairos.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $check = Join-Path $env:RUNNER_TEMP 'signcheck'
+          New-Item -ItemType Directory -Force $check | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $package = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "releases\Kairos-$version-full.nupkg"))
+          foreach ($name in 'Kairos.exe', 'Kairos.dll') { [IO.Compression.ZipFileExtensions]::ExtractToFile($package.GetEntry("lib/app/$name"), (Join-Path $check $name)) }
+          $package.Dispose()
+          foreach ($file in 'releases\Kairos-Setup.exe', 'releases\Kairos-win-Setup.exe', "$check\Kairos.exe", "$check\Kairos.dll") {
+            $sign = Get-AuthenticodeSignature $file
+            if ($sign.Status -ne 'Valid' -or $sign.SignerCertificate.Subject -notmatch "^$([regex]::Escape($env:SIGNER))(,|$)") { throw "${file}: $($sign.Status), $($sign.SignerCertificate.Subject)" }
+          }
+          ./tools/release.ps1 -Phase sums
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: releases
+          path: releases/
+          if-no-files-found: error

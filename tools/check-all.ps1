@@ -7,6 +7,8 @@
 #   -Perf       every --perf command (three runs of the measured ones)
 # Every step that opens a window runs on a Windows desktop of its own (run-hidden.ps1 -OwnDesktop): someone games and
 # records on this PC, and Windows pulls an off-screen window's pop-ups onto the screen. Captures stay on the real desktop.
+# -Build holds a development Kairos.dll (`dotnet build`'s, with DEV_TOOLS), never release.ps1's published stage, which
+# has none of these modes.
 # Usage: check-all.ps1 -Build <folder with Kairos.exe> -Out <folder> [-SelfTests] [-Matrix] [-Perf]
 param(
     [Parameter(Mandatory)][string]$Build,
@@ -26,8 +28,49 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $summary = Join-Path $Out 'summary.txt'
 Add-Content $summary "== Kairos checks $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
 
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class KairosCheckFront {
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+  [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int index);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
+}
+'@
+
+# A game someone plays while the checks run: its name, else nothing. A Screen or Games check would hook it (and a
+# window could take its focus), so such a check is skipped. A game: a window covering its whole screen in front (not
+# Windows' own), or a process from a game library.
+function Get-RunningGame {
+    $window = [KairosCheckFront]::GetForegroundWindow()
+    $id = 0; [void][KairosCheckFront]::GetWindowThreadProcessId($window, [ref]$id)
+    $front = Get-Process -Id $id -ErrorAction SilentlyContinue
+    $rect = New-Object KairosCheckFront+Rect; [void][KairosCheckFront]::GetWindowRect($window, [ref]$rect)
+    $screen = New-Object KairosCheckFront+MonitorInfo; $screen.Size = 40
+    [void][KairosCheckFront]::GetMonitorInfo([KairosCheckFront]::MonitorFromWindow($window, 2), [ref]$screen)
+    $m = $screen.Monitor
+    $class = New-Object System.Text.StringBuilder 256; [void][KairosCheckFront]::GetClassName($window, $class, 256)
+    $framed = [KairosCheckFront]::IsZoomed($window) -and (([KairosCheckFront]::GetWindowLong($window, -16) -band 0x00C00000) -eq 0x00C00000)
+    $full = -not $framed -and $class.ToString() -notin 'Progman', 'WorkerW', 'Shell_TrayWnd' -and
+        $rect.L -le $m.L -and $rect.T -le $m.T -and $rect.R -ge $m.R -and $rect.B -ge $m.B
+    if ($full -and $front -and $front.ProcessName -notin 'explorer', 'ShellExperienceHost', 'LockApp', 'SearchHost', 'StartMenuExperienceHost') { return $front.ProcessName }
+    (Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -match 'steamapps\\common|Epic Games|GOG Galaxy\\Games|XboxGames|Riot Games' -and $_.ProcessName -notmatch '^(EpicGamesLauncher|EpicWebHelper|RiotClient.*|Riot Client|steamwebhelper|wallpaper(32|64)|LosslessScaling)$' } | Select-Object -First 1).ProcessName
+}
+
 function Check([string]$Name, [string[]]$Arguments, [string]$Pattern = 'exit=|FAIL|scene |camera|fresh|saved main|recording saved|encoder:|cpu:',
     [switch]$RealPipe, [scriptblock]$Prepare, [switch]$OwnDesktop) {
+    if ($game = Get-RunningGame) {
+        $line = "{0,-34} SKIPPED  a game is running ({1})" -f $Name, $game
+        Add-Content $summary $line
+        Write-Output $line
+        return @()
+    }
     $log = Join-Path $Out "$Name.txt"
     $data = Join-Path $Out "$Name-data"
     New-Item -ItemType Directory -Force $data | Out-Null
@@ -70,21 +113,37 @@ if ($SelfTests) {
     $null = Check 'selftest-host' @('--selftest-host') 'encoder|exit='
     $null = Check 'selftest-record' @('--selftest-record') 'record|pause|exit='
     $null = Check 'selftest-screenshot' @('--selftest-screenshot') 'shot|png|exit='
-    foreach ($scene in 'window', 'window-empty', 'screen-game', 'game-guard', 'games-unhookable') { $null = Check "selftest-scene-$scene" @('--selftest-scene', $scene) }
+    foreach ($scene in 'window', 'window-empty', 'screen-game', 'screen-unhookable') { $null = Check "selftest-scene-$scene" @('--selftest-scene', $scene) }
     $null = Check 'selftest-process-audio' @('--selftest-process-audio') 'tone|audio|exit='
+    $null = Check 'selftest-blackbox' @('--selftest-blackbox') 'blackbox|exit='
     $null = Check 'selftest-reload' @('--selftest-reload') 'reload|exit=' -OwnDesktop -Prepare { param($d) Set-Content (Join-Path $d 'settings.json') '{}' }
     $null = Check 'selftest-toast' @('--selftest-toast') 'toast|exit=' -OwnDesktop
     $null = Check 'selftest-picture-look' @('--selftest-picture-look', $picture, (Join-Path $Out 'look.png')) 'look|exit=' -OwnDesktop
     $null = Check 'selftest-share' @('--selftest-share', $clip) 'share|exit=' -OwnDesktop
     $null = Check 'selftest-share-4k' @('--selftest-share', $clip, '2160') 'share|exit=' -OwnDesktop
-    $null = Check 'selftest-share-10mb' @('--selftest-share', $clip, '--mb', '10') 'share|exit=' -OwnDesktop
+    $null = Check 'selftest-share-20mb' @('--selftest-share', $clip, '--mb', '20') 'share|exit=' -OwnDesktop
     $null = Check 'selftest-share-site' @('--selftest-share-site', $clip) 'publish|exit=' -OwnDesktop
     $null = Check 'selftest-accounts' @('--selftest-accounts') 'accounts|exit=' -OwnDesktop
     foreach ($p in @(@('clip-h264.mp4', '0'), @('clip-h264-5tracks.mp4', '2'), @('clip-av1-2tracks.mp4', '1'))) {
         $null = Check "selftest-preview-$($p[0] -replace '\.mp4','')" @('--selftest-preview', (Join-Path $Fixtures $p[0]), '3', '0', $p[1]) 'preview|exit=' -OwnDesktop
     }
+    # A game that refuses the hook: a few helpers, one at a time, then the screen records it.
+    foreach ($scene in 'screen-refused') {
+        $a = Start-RefusingGame -Title 'Kairos refused test'
+        try { $null = Check "selftest-scene-$scene" @('--selftest-scene', $scene, 'Kairos refused test:Static:pwsh.exe') 'exit=|FAIL|scene ' }
+        finally { if ($a -and -not $a.HasExited) { $a.Kill($true) } }
+    }
+    # Under Windows HDR: a 10-bit game goes to the screen copy.
+    $a = Start-TenBitGame -Title 'Kairos ten bit test'
+    try { $null = Check 'selftest-scene-screen-hdr' @('--selftest-scene', 'screen-hdr', 'Kairos ten bit test:Static:pwsh.exe') 'exit=|FAIL|scene ' }
+    finally { if ($a -and -not $a.HasExited) { $a.Kill($true) } }
+    # A game's scRGB picture (in-game HDR scRGB, as Cyberpunk 2077's) is recorded, not black: 1.1.2 left libobs's video
+    # levels at 0 and divided it by zero (a user's ticket, 2026-11-22).
+    $a = Start-TenBitGame -Title 'Kairos scrgb test' -Format 10
+    try { $null = Check 'selftest-scene-screen-game-scrgb' @('--selftest-scene', 'screen-game', 'Kairos scrgb test:Static:pwsh.exe') 'exit=|FAIL|scene |hooked game' }
+    finally { if ($a -and -not $a.HasExited) { $a.Kill($true) } }
     # A hooked game: the screen under it is not copied, and is again (no black frame) the moment the game closes.
-    foreach ($scene in 'screen-game', 'games-game', 'apps-game') {
+    foreach ($scene in 'screen-game', 'apps-game') {
         $a = Start-ParkedPlayer -Title 'Kairos hook test'
         try { $null = Check "selftest-scene-$scene-hook" @('--selftest-scene', $scene, 'Kairos hook test:SDL_app:ffplay.exe') 'exit=|FAIL|scene |hooked game' }
         finally { if ($a -and -not $a.HasExited) { $a.Kill($true) } }
@@ -102,7 +161,7 @@ if ($Matrix) {
     # A window to record in Apps mode: a test pattern parked off-screen.
     $app = Start-ParkedPlayer -Title 'Kairos matrix app' -Source 'testsrc2=size=1280x720:rate=60'
     try {
-        foreach ($mode in @(@('screen', @()), @('app', @('--window', 'Kairos matrix app:SDL_app:ffplay.exe')), @('game', @('--mode', 'game')))) {
+        foreach ($mode in @(@('screen', @()), @('app', @('--mode', 'window', '--window', 'Kairos matrix app:SDL_app:ffplay.exe')))) {
             foreach ($codec in @(@('av1', @('--codec', 'av1')), @('hevc', @('--codec', 'hevc')), @('h264', @('--codec', 'h264')), @('x264', @('--codec', 'h264', '--only', 'obs_x264')))) {
                 $name = "matrix-$($mode[0])-$($codec[0])"
                 $lines = Check $name (@('--selftest', '8') + $mode[1] + $codec[1])
@@ -153,5 +212,7 @@ if ($Perf) {
     $null = Check 'perf-save' @('--perf', 'save', $saveClip, '3') 'PERF|saved|exit='
     $null = Check 'perf-walk-ar' @('--perf', 'walk', $Fixtures, (Join-Path $Out 'walk-ar.txt'), 'ar') 'controls pressed|exit='
     $null = Check 'perf-walk-en' @('--perf', 'walk', $Fixtures, (Join-Path $Out 'walk-en.txt'), 'en') 'controls pressed|exit='
+    $null = Check 'perf-mouse-ar' @('--perf', 'mouse', $Fixtures, (Join-Path $Out 'mouse-ar'), 'ar', '1400x900') 'controls pressed|exit=' -OwnDesktop
+    $null = Check 'perf-mouse-small' @('--perf', 'mouse', $Fixtures, (Join-Path $Out 'mouse-small'), 'ar', '860x520') 'controls pressed|exit=' -OwnDesktop
 }
 Remove-Item Env:KAIROS_PIPE -ErrorAction SilentlyContinue

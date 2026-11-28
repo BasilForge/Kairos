@@ -139,4 +139,62 @@ public static class EditProjectTests
         history.Push(first.SplitAt(20));
         Assert.True(!history.CanRedo, "a new change drops what was undone");
     }
+
+    [Test]
+    public static void Keeping_the_last_seconds_keeps_the_end_and_moves_the_sounds()
+    {
+        var text = new TextItem(Guid.NewGuid(), 40, 50, "gg", new System.Windows.Rect(0, 0, 0.2, 0.1), "#FFFFFF", 0.1, TextEffect.Plain);
+        SoundItem Sound(double start, double end) => new(Guid.NewGuid(), start, end, @"C:\S\m.wav");
+        var p = (EditProject.For("c.mp4", 60) with { Kept = [new ClipSpan(0, 10), new ClipSpan(20, 60)] })
+            .With(text).With(Sound(5, 8)).With(Sound(25, 45)).With(Sound(46, 49));
+        var end = p.KeepLast(20);
+        Assert.Near(20, end.OutputDuration, 1e-9, "the last 20 s of a 50 s edit");
+        Assert.Equal("40-60", string.Join(",", end.Kept.Select(k => $"{k.Start}-{k.End}")), "the part playing there is cut, the one before goes");
+        var sounds = end.Items.OfType<SoundItem>().OrderBy(s => s.Start).ToList();
+        Assert.Equal(2, sounds.Count, "a sound that ended before the cut goes");
+        Assert.True(sounds[0].Start == 0 && sounds[0].End == 15 && sounds[0].From == 5,
+            "one that crosses the cut starts with it, 5 s into its file: " + sounds[0]);
+        Assert.True(sounds[1].Start == 16 && sounds[1].End == 19, "the others keep their place in what is left: " + sounds[1]);
+        Assert.True(end.Items.Contains(text), "a text stays on its pictures");
+        Assert.True(ReferenceEquals(p, p.KeepLast(60)) && ReferenceEquals(p, p.KeepLast(0)), "all of it, or nothing asked: as it was");
+        var still = EditProject.For("c.mp4", 60).FreezeAt(50, 5, 0.1);
+        var kept = still.KeepLast(still.OutputDuration - 52);
+        Assert.True(kept.Kept[0].Hold > 0 && kept.OutputDuration > still.OutputDuration - 52, "a still there stays whole");
+    }
+
+    /// <summary>Markers are kept with the edit's draft (one from before them opens with none) and are no part of the saved clip.</summary>
+    [Test]
+    public static void Markers_round_trip_in_a_draft_and_never_change_the_saved_clip()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "kairos-marker-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string clip = Path.Combine(dir, "a.mp4"), drafts = Path.Combine(dir, "Drafts");
+            File.WriteAllBytes(clip, new byte[1000]);
+            var plain = EditProject.For(clip, 30).SplitAt(10).WithParts([0], k => k with { Speed = 2 });
+            var marked = plain with { Markers = [4, 12.5, 25] };
+            EditDraft.Save(drafts, clip, marked);
+            Assert.True(EditDraft.Load(drafts, clip, 30) is { } back && back.Markers.SequenceEqual([4, 12.5, 25]) && back.Kept.Count == 2, "the markers come back with the draft");
+
+            string file = Directory.GetFiles(drafts, "*.json").Single(), json = File.ReadAllText(file);
+            const string written = ",\"markers\":[4,12.5,25]";
+            Assert.True(json.Contains(written), "the draft's markers: " + json);
+            File.WriteAllText(file, json.Replace(written, ""));
+            Assert.True(EditDraft.Load(drafts, clip, 30) is { Markers.Count: 0, Kept.Count: 2 }, "a draft from before markers opens, with none");
+
+            static string Graph(EditProject p)
+            {
+                var g = EditGraph.Build(p, 1920, 1080, 60, 3, new Dictionary<Guid, Overlay>());
+                return g.Video + "\n" + g.Audio;
+            }
+            Assert.Equal(Graph(plain), Graph(marked), "the saved clip is written the same with and without markers");
+            Assert.True((EditProject.For(clip, 30) with { Markers = [4] }).IsUnchanged, "markers alone change nothing");
+            Assert.True((EditProject.For(clip, 30).TrimPartAt(5, start: true) with { Markers = [4] }).PlainTrim != null, "a plain trim with markers is still copied, not encoded");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
 }

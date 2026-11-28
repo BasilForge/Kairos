@@ -3,31 +3,19 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:l="clr-namespace:Kairos.Ui">
     <UserControl.Resources>
-        <!-- The button's hotkey, small inside it (the user's own keys; hidden when there is none) -->
-        <Style x:Key="KeyChip" TargetType="Border">
-            <Setter Property="Margin" Value="8,1,0,0"/>
-            <Setter Property="Padding" Value="3,0,3,0"/>
-            <Setter Property="CornerRadius" Value="3"/>
-            <Setter Property="BorderThickness" Value="0.8"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Opacity" Value="0.6"/>
-            <Setter Property="FlowDirection" Value="LeftToRight"/>
-            <Setter Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-        </Style>
+        <l:StageHeightConverter x:Key="StageHeight"/>
         <!-- A slim line when something needs attention: a small icon, one sentence, at most one button -->
         <Style x:Key="Notice" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource Surface}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Stroke}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="14,6"/>
+            <Setter Property="Background" Value="{DynamicResource Surface}"/>
+            <Setter Property="CornerRadius" Value="20"/>
+            <Setter Property="Padding" Value="16,6"/>
             <Setter Property="MinHeight" Value="40"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
-        <Style x:Key="NoticeIcon" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
-            <Setter Property="Text" Value="&#xE7BA;"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="Foreground" Value="{StaticResource Warning}"/>
+        <Style x:Key="NoticeIcon" TargetType="l:PhIcon">
+            <Setter Property="Kind" Value="warning"/>
+            <Setter Property="Size" Value="16"/>
+            <Setter Property="Foreground" Value="{DynamicResource Warning}"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="0,0,10,0"/>
         </Style>
@@ -37,364 +25,408 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="0,3"/>
         </Style>
+        <!-- A small label floating on the live picture -->
+        <Style x:Key="Chip" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource FloatingBar}"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="12,6"/>
+        </Style>
+        <!-- One figure of the meters strip: its name over its value -->
+        <Style x:Key="MeterName" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+            <Setter Property="TextWrapping" Value="NoWrap"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+        <Style x:Key="MeterFigure" TargetType="TextBlock" BasedOn="{StaticResource Value}">
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+        </Style>
+        <!-- A part of one button in two (Stop and Pause while recording): Ghost's look and states, rounded at its own end only
+             (Tag "end": the part at the button's end). Its fill runs to the other part's, so no gap shows between them; the
+             focus ring is drawn over it, whole. -->
+        <Style x:Key="SplitPart" TargetType="Button" BasedOn="{StaticResource Ghost}">
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <l:PressScale>
+                        <Grid x:Name="Whole">
+                            <Border x:Name="Fill" Background="{DynamicResource HoverFill}" CornerRadius="19,0,0,19" Margin="1,1,0,1"/>
+                            <Border x:Name="Bd" BorderBrush="Transparent" BorderThickness="1" CornerRadius="20,0,0,20" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                        </l:PressScale>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="end">
+                                <Setter TargetName="Fill" Property="CornerRadius" Value="0,19,19,0"/>
+                                <Setter TargetName="Fill" Property="Margin" Value="0,1,1,1"/>
+                                <Setter TargetName="Bd" Property="CornerRadius" Value="0,20,20,0"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Fill" Property="Background" Value="{DynamicResource GhostHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Fill" Property="Background" Value="{DynamicResource PressFill}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Whole" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
     <StackPanel>
-        <Grid>
-            <TextBlock Style="{StaticResource Title}" Text="{l:T nav.status}"/>
-            <!-- The camera is on (its light too): said where the recording is -->
-            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,12,0" Padding="10,5" CornerRadius="12"
-                    Background="{DynamicResource AccentSoft}" Visibility="{Binding CameraOn, Converter={StaticResource Vis}}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE714;" FontSize="12" Foreground="{DynamicResource Accent}" Margin="0,0,7,0"/>
-                    <TextBlock Text="{l:T status.cameraOn}" FontSize="12.5" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Border>
-        </Grid>
-
-        <!-- An important update: what it brings, Update now and What's new; it goes in by itself at the next start -->
-        <Border Style="{StaticResource Card}" BorderBrush="{DynamicResource Accent}" BorderThickness="1.5" Background="{DynamicResource AccentSoft}"
-                Visibility="{Binding UpdateCardVisible, Converter={StaticResource Vis}}">
-            <StackPanel>
-                <DockPanel>
-                    <Border Width="32" Height="32" CornerRadius="16" Background="{DynamicResource Accent}" Margin="0,0,12,0">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" FontSize="15" Foreground="{DynamicResource OnAccent}" HorizontalAlignment="Center"/>
-                    </Border>
-                    <Border DockPanel.Dock="Right" Background="{DynamicResource Accent}" CornerRadius="10" Padding="10,2" VerticalAlignment="Center">
-                        <TextBlock Text="{l:T update.important}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OnAccent}"/>
-                    </Border>
-                    <TextBlock Text="{Binding UpdateCardTitle}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                </DockPanel>
-                <ItemsControl ItemsSource="{Binding UpdateSummary}" Margin="44,8,0,0" Focusable="False">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Style="{StaticResource Caption}" Text="{Binding StringFormat='•  {0}'}" FontSize="13.5"/>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <StackPanel Orientation="Horizontal" Margin="44,14,0,0" Visibility="{Binding UpdateActionVisible, Converter={StaticResource Vis}}">
-                    <Button Style="{StaticResource Primary}" Content="{Binding UpdateActionText}" Command="{Binding UpdateCommand}" Padding="16,8"/>
-                    <Button Style="{StaticResource Ghost}" Content="{l:T update.notes}" Command="{Binding UpdateNotesCommand}" Padding="14,8" Margin="8,0,0,0"
-                            Visibility="{Binding UpdateNotesVisible, Converter={StaticResource Vis}}"/>
-                </StackPanel>
-                <TextBlock Style="{StaticResource Label}" Text="{Binding UpdateText}" Margin="44,14,0,0"
-                           Visibility="{Binding UpdateCardStatusVisible, Converter={StaticResource Vis}}"/>
-                <TextBlock Style="{StaticResource Caption}" Text="{l:T update.nextStart}" Margin="44,10,0,0"/>
-            </StackPanel>
-        </Border>
-
         <!-- Only when something needs attention -->
         <Border Style="{StaticResource Notice}" Visibility="{Binding FolderWarning, Converter={StaticResource Vis}}">
             <DockPanel>
-                <TextBlock Style="{StaticResource NoticeIcon}" DockPanel.Dock="Left"/>
+                <l:PhIcon Style="{StaticResource NoticeIcon}" DockPanel.Dock="Left"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{l:T status.chooseFolder}" Command="{Binding BrowseFolderCommand}"
+                        Padding="12,5" Margin="12,0,-10,0" VerticalAlignment="Center"/>
                 <TextBlock Style="{StaticResource NoticeText}" Text="{Binding FolderWarning}"/>
             </DockPanel>
         </Border>
         <Border Style="{StaticResource Notice}" Visibility="{Binding CaptureWarning, Converter={StaticResource Vis}}">
             <DockPanel>
-                <TextBlock Style="{StaticResource NoticeIcon}" DockPanel.Dock="Left"/>
+                <l:PhIcon Style="{StaticResource NoticeIcon}" DockPanel.Dock="Left"/>
                 <TextBlock Style="{StaticResource NoticeText}" Text="{Binding CaptureWarning}"/>
             </DockPanel>
         </Border>
 
-        <!-- State -->
-        <Border Style="{StaticResource Card}" Padding="22,20">
-            <Grid>
+        <!-- The stage: what Kairos records now, edge to edge and fading into the page, with the page's name, what the
+             instant replay is doing and its actions over it. Without a picture (nothing records) the same, on the player's dark. -->
+        <!-- 430 high, less in a short window so the whole page under it shows, with no space left at its foot -->
+        <Grid Margin="0,0,0,12">
+            <Grid.Height>
+                <MultiBinding Converter="{StaticResource StageHeight}">
+                    <Binding Path="ViewportHeight" RelativeSource="{RelativeSource AncestorType=ScrollViewer}"/>
+                    <Binding Path="ActualHeight" ElementName="Actions"/>
+                    <Binding Path="ActualHeight" ElementName="Below"/>
+                </MultiBinding>
+            </Grid.Height>
+            <!-- The picture, clipped to the card's shape and faded out at its foot so the window itself shows through: a two-colour
+                 page is a gradient, and corners or a fade painted in its colour would show an edge. 0D: the 5% the old page-colour fade (F2) left. -->
+            <Grid l:RoundClip.Radius="28">
+                <Grid.OpacityMask>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="Black" Offset="0.62"/>
+                        <GradientStop Color="#0D000000" Offset="1"/>
+                    </LinearGradientBrush>
+                </Grid.OpacityMask>
+                <Border x:Name="Stage" CornerRadius="28" Background="{DynamicResource Player}" FlowDirection="LeftToRight" AutomationProperties.Name="{l:T status.preview}">
+                    <Border CornerRadius="28">
+                        <Border.Background><ImageBrush ImageSource="{Binding Preview}" Stretch="UniformToFill"/></Border.Background>
+                    </Border>
+                </Border>
+                <!-- The picture on the card, as OBS Studio shows its own (every frame, nothing through memory); the one above when it cannot -->
+                <l:LiveStage FlowDirection="LeftToRight" Active="{Binding PreviewLive}" OnCard="{Binding PreviewOnCard, Mode=OneWayToSource}"/>
+                <!-- Hero at the top, under the page's name -->
+                <Border>
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="{DynamicResource HeroFadeColor}" Offset="0"/>
+                            <GradientStop Color="{DynamicResource HeroClearColor}" Offset="0.3"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+            </Grid>
+
+            <!-- The head: the page's name; the camera, the picture's size and its frames. Over the picture's dark top, so in
+                 Kairos's dark colours in every theme (OnVideo); the foot below lies on the page's fade -->
+            <DockPanel Margin="28,22,28,0" VerticalAlignment="Top" l:OnVideo.Area="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                    <Border Style="{StaticResource Chip}" Margin="0,0,8,0" Visibility="{Binding CameraOn, Converter={StaticResource Vis}}">
+                        <StackPanel Orientation="Horizontal">
+                            <l:PhIcon Kind="video-camera" Size="14" Foreground="{DynamicResource AccentText}" Margin="0,0,7,0"/>
+                            <TextBlock Text="{l:T status.cameraOn}" FontSize="12" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <!-- Only with a recorder to name (none while instant replay cannot start) -->
+                    <Border Style="{StaticResource Chip}" Visibility="{Binding QualityCodec, Converter={StaticResource Vis}}">
+                        <TextBlock FlowDirection="LeftToRight">
+                            <Run Text="{Binding QualityPicture, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding QualityCodec, Mode=OneWay}" Foreground="{DynamicResource TextSecondary}"/>
+                        </TextBlock>
+                    </Border>
+                </StackPanel>
+                <TextBlock Style="{StaticResource Title}" Text="{l:T nav.status}" Margin="0"/>
+            </DockPanel>
+
+            <!-- The foot, on the picture's lower edge: what the instant replay is doing and how full it is, its buffer as a
+                 thin line under it. The actions are the row under the picture. -->
+            <Grid VerticalAlignment="Bottom" Margin="20,0,20,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <!-- A word on the state above its line (instant replay off, or could not start: then the two steps that mend it or tell why) -->
+                <StackPanel Margin="0,0,0,10" Visibility="{Binding StateDetail, Converter={StaticResource Vis}}">
+                    <TextBlock Text="{Binding StateDetail}" Style="{StaticResource Caption}" FontSize="13" Margin="0"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding ShowErrorActions, Converter={StaticResource Vis}}">
+                        <Button Style="{StaticResource Ghost}" Content="{l:T status.restart}" Command="{Binding RestartCommand}" Padding="12,7"/>
+                        <Button Style="{StaticResource Ghost}" Content="{l:T status.report}" Command="{Binding ReportCommand}" Padding="12,7" Margin="8,0,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+                <DockPanel Grid.Row="1" VerticalAlignment="Center">
+                    <Ellipse DockPanel.Dock="Left" Width="8" Height="8" VerticalAlignment="Center" Margin="0,1,9,0">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="{DynamicResource Idle}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding State}" Value="active"><Setter Property="Fill" Value="{DynamicResource Success}"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding State}" Value="error"><Setter Property="Fill" Value="{DynamicResource Warning}"/></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding StateTitle}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,1,0,0" Visibility="{Binding SaveVisible, Converter={StaticResource Vis}}">
+                        <TextBlock Text="{l:T status.buffer}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBlock Text="{Binding BufferText}" FontFamily="{StaticResource MonoFont}" FontSize="12" Foreground="{DynamicResource TextSecondary}"
+                                   FlowDirection="LeftToRight" Margin="8,0,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+                <ProgressBar Grid.Row="2" Height="3" Margin="0,10,0,0" Minimum="0" Maximum="1" Value="{Binding BufferProgress, Mode=OneWay}"
+                             Foreground="{DynamicResource AccentText}" Background="{DynamicResource Stroke}" BorderThickness="0"
+                             Visibility="{Binding SaveVisible, Converter={StaticResource Vis}}"/>
+            </Grid>
+        </Grid>
+
+        <!-- The actions, each with its icon, its name and its key. One solid rose button: Save clip while instant replay is on,
+             Start recording while it is off. While recording, Start becomes Stop (with the time) with Pause on its end. -->
+        <l:ActionRow x:Name="Actions" Margin="0,0,0,12">
+            <l:SaveMorph Command="{Binding SaveNowCommand}" LastClip="{Binding LastClipPath}"
+                         AutomationProperties.Name="{l:T status.saveNow}" Visibility="{Binding SaveVisible, Converter={StaticResource Vis}}"/>
+            <Button Style="{StaticResource Primary}" Command="{Binding StartEngineCommand}" Height="40" AutomationProperties.Name="{l:T status.start}"
+                    Visibility="{Binding EngineOnline, Converter={StaticResource Vis}, ConverterParameter=invert}">
+                <TextBlock Text="{l:T status.start}"/>
+            </Button>
+            <!-- Instant replay off: recording is the page's main action -->
+            <Button Style="{StaticResource Primary}" Command="{Binding RecordCommand}" Height="40" AutomationProperties.Name="{l:T status.record}"
+                    Visibility="{Binding StartPrimaryVisible, Converter={StaticResource Vis}}">
+                <StackPanel Orientation="Horizontal">
+                    <l:PhIcon Kind="record" Size="16" Margin="0,0,8,0"/>
+                    <TextBlock Text="{l:T status.record}" VerticalAlignment="Center"/>
+                    <l:KeyCaps Keys="{Binding HkRecord}" CapStyle="KeyCapOnButton" Margin="8,1,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource Ghost}" Command="{Binding RecordCommand}" Height="40" Padding="12,0" AutomationProperties.Name="{l:T status.record}"
+                    Visibility="{Binding StartGhostVisible, Converter={StaticResource Vis}}">
+                <StackPanel Orientation="Horizontal">
+                    <l:PhIcon Kind="record" Size="16" Foreground="{DynamicResource AccentText}" Margin="0,0,8,0"/>
+                    <TextBlock Text="{l:T status.record}" VerticalAlignment="Center"/>
+                    <l:KeyCaps Keys="{Binding HkRecord}" CapStyle="KeyCapOnButton" Margin="8,1,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <!-- Recording: one button in two parts, one place of the row (so it never reflows when a recording starts). Stop fills
+                 it, the time and size beside its name on one line, a live dot (grey while paused); Pause, its icon alone, at its end past a thin line. -->
+            <Grid Visibility="{Binding IsRecording, Converter={StaticResource Vis}}">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Grid Width="48" Height="48" VerticalAlignment="Center">
-                    <Ellipse>
-                        <Ellipse.Style>
-                            <Style TargetType="Ellipse">
-                                <Setter Property="Fill" Value="{StaticResource IdleSoft}"/>
+                <Button Style="{StaticResource SplitPart}" Command="{Binding RecordCommand}" AutomationProperties.Name="{l:T status.stopRecord}">
+                    <StackPanel Orientation="Horizontal">
+                        <l:PhIcon Kind="stop" Size="16" Margin="0,0,8,0"/>
+                        <TextBlock Text="{l:T status.stopRecord}" VerticalAlignment="Center"/>
+                        <Grid Width="7" Height="7" VerticalAlignment="Center" Margin="8,1,0,0">
+                            <Ellipse Fill="{DynamicResource AccentText}" Visibility="{Binding IsRecordingLive, Converter={StaticResource Vis}}"/>
+                            <Ellipse Fill="{DynamicResource Idle}" Visibility="{Binding IsRecordingLive, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
+                        </Grid>
+                        <TextBlock Text="{Binding RecordDetail}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="5,1,0,0" VerticalAlignment="Center"/>
+                        <l:KeyCaps Keys="{Binding HkRecord}" CapStyle="KeyCapOnButton" Margin="8,1,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <!-- Play while paused; its name, then its key, in its tooltip -->
+                <Button Grid.Column="1" Style="{StaticResource SplitPart}" Tag="end" Command="{Binding PauseRecordCommand}" AutomationProperties.Name="{Binding RecordPauseLabel}"
+                        ToolTip="{Binding RecordPauseTip}">
+                    <l:PhIcon Size="16">
+                        <l:PhIcon.Style>
+                            <Style TargetType="l:PhIcon">
+                                <Setter Property="Kind" Value="pause"/>
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding State}" Value="active"><Setter Property="Fill" Value="{DynamicResource AccentSoft}"/></DataTrigger>
-                                    <DataTrigger Binding="{Binding State}" Value="error"><Setter Property="Fill" Value="{StaticResource WarningSoft}"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding RecordState}" Value="paused"><Setter Property="Kind" Value="play"/></DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </Ellipse.Style>
-                    </Ellipse>
-                    <Ellipse Width="16" Height="16">
-                        <Ellipse.Style>
-                            <Style TargetType="Ellipse">
-                                <Setter Property="Fill" Value="{StaticResource Idle}"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding State}" Value="active"><Setter Property="Fill" Value="{DynamicResource Accent}"/></DataTrigger>
-                                    <DataTrigger Binding="{Binding State}" Value="error"><Setter Property="Fill" Value="{StaticResource Warning}"/></DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Ellipse.Style>
-                    </Ellipse>
-                </Grid>
-                <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding StateTitle}" FontSize="19" FontWeight="SemiBold"/>
-                    <TextBlock Text="{Binding StateDetail}" Style="{StaticResource Caption}" FontSize="13"
-                               Visibility="{Binding StateDetail, Converter={StaticResource Vis}}"/>
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <!-- Instant replay's own pause, next to its Save clip -->
-                    <Button Style="{StaticResource Ghost}" Command="{Binding PauseCommand}" Padding="11,9" Margin="0,0,10,0" VerticalAlignment="Center"
-                            ToolTip="{Binding ReplayPauseTip}" AutomationProperties.Name="{Binding ReplayPauseTip}"
-                            Visibility="{Binding ReplayPauseVisible, Converter={StaticResource Vis}}">
-                        <TextBlock FontSize="14">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
-                                    <Setter Property="Text" Value="&#xE769;"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding State}" Value="paused"><Setter Property="Text" Value="&#xE768;"/></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Button>
-                    <Button Style="{StaticResource Ghost}" Command="{Binding SaveNowCommand}" VerticalAlignment="Center"
-                            Visibility="{Binding SaveVisible, Converter={StaticResource Vis}}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Icon}" Text="&#xE74E;" Margin="0,0,8,0" FontSize="13" Foreground="{DynamicResource Accent}"/>
-                            <TextBlock Text="{l:T status.saveNow}"/>
-                            <Border Style="{StaticResource KeyChip}" Visibility="{Binding HkSave, Converter={StaticResource Vis}}">
-                                <TextBlock Text="{Binding HkSave}" FontSize="11"/>
-                            </Border>
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource Primary}" Command="{Binding StartEngineCommand}" VerticalAlignment="Center"
-                            Content="{l:T status.start}" Visibility="{Binding EngineOnline, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
-                </StackPanel>
+                        </l:PhIcon.Style>
+                    </l:PhIcon>
+                </Button>
+                <!-- The line between the parts, over Pause's start -->
+                <Border Grid.Column="1" Width="1" Margin="0,10" HorizontalAlignment="Left" Background="{DynamicResource Stroke}" IsHitTestVisible="False"/>
             </Grid>
-        </Border>
+            <Button Style="{StaticResource Ghost}" Command="{Binding ScreenshotCommand}" Height="40" Padding="12,0" AutomationProperties.Name="{l:T status.shot}"
+                    Visibility="{Binding EngineOnline, Converter={StaticResource Vis}}">
+                <StackPanel Orientation="Horizontal">
+                    <l:PhIcon Kind="camera" Size="16" Margin="0,0,8,0"/>
+                    <TextBlock Text="{l:T status.shot}" VerticalAlignment="Center"/>
+                    <l:KeyCaps Keys="{Binding HkScreenshot}" CapStyle="KeyCapOnButton" Margin="8,1,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <!-- Instant replay's own pause -->
+            <Button Style="{StaticResource Ghost}" Command="{Binding PauseCommand}" Height="40" Padding="12,0" AutomationProperties.Name="{Binding ReplayPauseLabel}"
+                    Visibility="{Binding ReplayPauseVisible, Converter={StaticResource Vis}}">
+                <StackPanel Orientation="Horizontal">
+                    <l:PhIcon Size="16" Margin="0,0,8,0">
+                        <l:PhIcon.Style>
+                            <Style TargetType="l:PhIcon">
+                                <Setter Property="Kind" Value="pause"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding State}" Value="paused"><Setter Property="Kind" Value="play"/></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </l:PhIcon.Style>
+                    </l:PhIcon>
+                    <TextBlock Text="{Binding ReplayPauseLabel}" VerticalAlignment="Center"/>
+                    <l:KeyCaps Keys="{Binding HkToggle}" CapStyle="KeyCapOnButton" Margin="8,1,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+        </l:ActionRow>
 
-        <StackPanel Visibility="{Binding EngineOnline, Converter={StaticResource Vis}}">
-            <!-- Metrics -->
-            <UniformGrid Columns="3" Margin="-6,0,-6,6">
-                <Border Style="{StaticResource Card}" Margin="6,0,6,6">
-                    <StackPanel>
-                        <TextBlock Text="{l:T status.buffer}" Style="{StaticResource Caption}" Margin="0"/>
-                        <TextBlock Style="{StaticResource Value}" Text="{Binding BufferText}" Margin="0,6,0,8"/>
-                        <ProgressBar Height="4" Minimum="0" Maximum="1" Value="{Binding BufferProgress, Mode=OneWay}"
-                                     Foreground="{DynamicResource Accent}" Background="{StaticResource Stroke}" BorderThickness="0"/>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource Card}" Margin="6,0,6,6">
-                    <StackPanel>
-                        <TextBlock Text="{l:T status.memory}" Style="{StaticResource Caption}" Margin="0"/>
-                        <TextBlock Style="{StaticResource Value}" Text="{Binding MemoryText}" Margin="0,6,0,0"/>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource Card}" Margin="6,0,6,6" ToolTip="{Binding EncoderText}">
-                    <StackPanel>
-                        <TextBlock Text="{l:T status.quality}" Style="{StaticResource Caption}" Margin="0"/>
-                        <TextBlock Style="{StaticResource Value}" Text="{Binding QualityText}" Margin="0,6,0,0"/>
-                    </StackPanel>
-                </Border>
-            </UniformGrid>
-
-            <!-- Recording: started here; while it runs, stop and pause sit side by side -->
-            <Border Style="{StaticResource Card}" Padding="22,18">
+        <StackPanel x:Name="Below" Visibility="{Binding EngineOnline, Converter={StaticResource Vis}}">
+            <!-- A new install's first clip, once -->
+            <Border Style="{StaticResource Card}" Visibility="{Binding WelcomeView, Converter={StaticResource EqVis}, ConverterParameter=ready}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Grid Width="48" Height="48" VerticalAlignment="Center">
-                        <Ellipse>
-                            <Ellipse.Style>
-                                <Style TargetType="Ellipse">
-                                    <Setter Property="Fill" Value="{StaticResource IdleSoft}"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding RecordState}" Value="recording"><Setter Property="Fill" Value="{DynamicResource AccentSoft}"/></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Ellipse.Style>
-                        </Ellipse>
-                        <TextBlock FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}">
+                    <Border Width="96" Height="54" CornerRadius="10" Background="{DynamicResource FieldFill}" FlowDirection="LeftToRight">
+                        <Grid>
+                            <l:PhIcon Kind="video" Foreground="{DynamicResource StrokeStrong}" HorizontalAlignment="Center"/>
+                            <Border CornerRadius="10">
+                                <Border.Background><ImageBrush ImageSource="{Binding LastClipThumbnail}" Stretch="UniformToFill"/></Border.Background>
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource Section}" Text="{l:T welcome.ready}"/>
+                        <TextBlock Style="{StaticResource Caption}" Text="{Binding LastClipName}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
+                                   FlowDirection="LeftToRight" HorizontalAlignment="Left"/>
+                    </StackPanel>
+                    <Button Grid.Column="2" Style="{StaticResource AccentGhost}" Content="{l:T clips.play}" Command="{Binding OpenLastClipCommand}" VerticalAlignment="Center"/>
+                    <Button Grid.Column="3" Style="{StaticResource Ghost}" Command="{Binding EndWelcomeCommand}" Margin="8,0,0,0" Padding="10,9"
+                            VerticalAlignment="Center" ToolTip="{l:T viewer.close}" AutomationProperties.Name="{l:T viewer.close}">
+                        <l:PhIcon Kind="x" Size="14"/>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- What Kairos itself takes from the PC (read once a second while this page is looked at), and its frames -->
+            <Border x:Name="Meters" Background="{DynamicResource Panel}" CornerRadius="24" Padding="4,14" Margin="0,0,0,12"
+                    BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
+                <!-- The four figures spread over the line: the first at its start, the last ending at its end, equal gaps -->
+                <Grid Margin="32,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource MeterName}" Text="{l:T load.cpu}"/>
+                        <TextBlock Style="{StaticResource MeterFigure}" Text="{Binding LoadCpuText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Style="{StaticResource MeterName}" Text="{l:T load.encoder}"/>
+                        <TextBlock Style="{StaticResource MeterFigure}" Text="{Binding LoadEncoderText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Style="{StaticResource MeterName}" Text="{l:T status.memory}"/>
+                        <TextBlock Style="{StaticResource MeterFigure}" Text="{Binding LoadMemoryText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="6">
+                        <TextBlock Style="{StaticResource MeterName}" Text="{l:T quality.fps}"/>
+                        <TextBlock Text="{Binding FramesNow}">
                             <TextBlock.Style>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
-                                    <Setter Property="Text" Value="&#xE714;"/>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource MeterFigure}">
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding RecordState}" Value="recording"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-                                        <DataTrigger Binding="{Binding RecordState}" Value="paused"><Setter Property="Text" Value="&#xE769;"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding FramesLosing}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Warning}"/></DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-                        <Ellipse Width="16" Height="16" Fill="{DynamicResource Accent}" Visibility="{Binding IsRecordingLive, Converter={StaticResource Vis}}"/>
-                    </Grid>
-                    <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding RecordTitle}" FontSize="17" FontWeight="SemiBold"/>
-                        <TextBlock Text="{Binding RecordDetail}" Style="{StaticResource Caption}" FontSize="13"
-                                   Visibility="{Binding RecordDetail, Converter={StaticResource Vis}}"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource Primary}" Command="{Binding RecordCommand}"
-                                Visibility="{Binding StartPrimaryVisible, Converter={StaticResource Vis}}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE7C8;" FontSize="14" Margin="0,0,8,0"/>
-                                <TextBlock Text="{l:T status.record}"/>
-                                <Border Style="{StaticResource KeyChip}" Visibility="{Binding HkRecord, Converter={StaticResource Vis}}">
-                                    <TextBlock Text="{Binding HkRecord}" FontSize="11"/>
-                                </Border>
-                            </StackPanel>
-                        </Button>
-                        <Button Style="{StaticResource Ghost}" Command="{Binding RecordCommand}"
-                                Visibility="{Binding StartGhostVisible, Converter={StaticResource Vis}}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE7C8;" FontSize="13" Margin="0,0,8,0" Foreground="{DynamicResource Accent}"/>
-                                <TextBlock Text="{l:T status.record}"/>
-                                <Border Style="{StaticResource KeyChip}" Visibility="{Binding HkRecord, Converter={StaticResource Vis}}">
-                                    <TextBlock Text="{Binding HkRecord}" FontSize="11"/>
-                                </Border>
-                            </StackPanel>
-                        </Button>
-                        <Button Style="{StaticResource Ghost}" Command="{Binding RecordCommand}"
-                                Visibility="{Binding IsRecording, Converter={StaticResource Vis}}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE71A;" FontSize="13" Margin="0,0,8,0"/>
-                                <TextBlock Text="{l:T status.stopRecord}"/>
-                                <Border Style="{StaticResource KeyChip}" Visibility="{Binding HkRecord, Converter={StaticResource Vis}}">
-                                    <TextBlock Text="{Binding HkRecord}" FontSize="11"/>
-                                </Border>
-                            </StackPanel>
-                        </Button>
-                        <Button Style="{StaticResource Ghost}" Command="{Binding PauseRecordCommand}" Margin="10,0,0,0"
-                                Visibility="{Binding IsRecording, Converter={StaticResource Vis}}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock FontSize="13" Margin="0,0,8,0">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
-                                            <Setter Property="Text" Value="&#xE769;"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding RecordState}" Value="paused"><Setter Property="Text" Value="&#xE768;"/></DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Text="{Binding RecordPauseLabel}"/>
-                                <Border Style="{StaticResource KeyChip}" Visibility="{Binding HkPauseRecord, Converter={StaticResource Vis}}">
-                                    <TextBlock Text="{Binding HkPauseRecord}" FontSize="11"/>
-                                </Border>
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <!-- Screenshot: what is being captured, as a picture beside the clips -->
-            <Border Style="{StaticResource Card}" Padding="22,14">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <Grid Width="48" Height="48" VerticalAlignment="Center">
-                        <Ellipse Fill="{StaticResource IdleSoft}"/>
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE722;" FontSize="18" Foreground="{StaticResource TextSecondary}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Grid>
-                    <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center">
-                        <TextBlock Text="{l:T status.shotTitle}" FontSize="17" FontWeight="SemiBold"/>
-                    </StackPanel>
-                    <Button Grid.Column="2" Style="{StaticResource Ghost}" Command="{Binding ScreenshotCommand}" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Icon}" Text="&#xE722;" FontSize="13" Margin="0,0,8,0" Foreground="{DynamicResource Accent}"/>
-                            <TextBlock Text="{l:T status.shot}"/>
-                            <Border Style="{StaticResource KeyChip}" Visibility="{Binding HkScreenshot, Converter={StaticResource Vis}}">
-                                <TextBlock Text="{Binding HkScreenshot}" FontSize="11"/>
-                            </Border>
-                        </StackPanel>
-                    </Button>
-                </Grid>
-            </Border>
-
-            <!-- One-time introduction to Smart Save -->
-            <Border Style="{StaticResource Card}" Visibility="{Binding ShowVoiceHint, Converter={StaticResource Vis}}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE720;" FontSize="20" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
-                    <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
-                        <TextBlock Style="{StaticResource Section}" Text="{l:T voice.hint}"/>
-                        <TextBlock Style="{StaticResource Caption}" Text="{l:T voice.hintTip}" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                    </StackPanel>
-                    <Button Grid.Column="2" Style="{StaticResource Primary}" Content="{l:T voice.setUp}" Command="{Binding VoiceSetUpCommand}" VerticalAlignment="Center"/>
-                    <Button Grid.Column="3" Style="{StaticResource Ghost}" Command="{Binding VoiceDismissHintCommand}" Margin="8,0,0,0" Padding="10,9"
-                            VerticalAlignment="Center" ToolTip="{l:T voice.cancel}" AutomationProperties.Name="{l:T voice.cancel}">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="12"/>
-                    </Button>
                 </Grid>
             </Border>
 
             <!-- The latest clip and screenshot: play, view or share them from here -->
-            <Border Style="{StaticResource Card}">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource CardTitle}" Text="{l:T status.latest}"/>
-                    <UniformGrid Columns="2">
+            <UniformGrid Columns="2" Margin="-6,0,-6,0">
+                <Border Style="{StaticResource Card}" Margin="6,0" Padding="10">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Border Width="112" Height="63" CornerRadius="8" Background="#231D1C" ClipToBounds="True" VerticalAlignment="Top">
+                        <Border x:Name="LatestPicture" Width="148" Height="84" CornerRadius="12" Background="{DynamicResource FieldFill}" FlowDirection="LeftToRight">
                             <Grid>
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE714;" FontSize="18" Foreground="{StaticResource StrokeStrong}" HorizontalAlignment="Center"/>
-                                <Image Source="{Binding LastClipThumbnail}" Stretch="UniformToFill" FlowDirection="LeftToRight"/>
+                                <l:PhIcon Kind="video" Size="20" Foreground="{DynamicResource StrokeStrong}" HorizontalAlignment="Center"/>
+                                <Border CornerRadius="12">
+                                    <Border.Background><ImageBrush ImageSource="{Binding LastClipThumbnail}" Stretch="UniformToFill"/></Border.Background>
+                                </Border>
                             </Grid>
                         </Border>
-                        <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                        <StackPanel Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center">
                             <TextBlock Text="{l:T status.lastClip}" Style="{StaticResource Caption}" Margin="0"/>
-                            <TextBlock Text="{Binding LastClipName}" FontSize="13.5" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight"
+                            <TextBlock Text="{Binding LastClipName}" FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight"
                                        HorizontalAlignment="Left" Margin="0,1,0,0"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0" IsEnabled="{Binding HasLastClip}">
-                                <Button Style="{StaticResource Ghost}" Command="{Binding OpenLastClipCommand}" Padding="10,5" Margin="0,0,6,0">
+                            <WrapPanel Margin="0,7,0,0" IsEnabled="{Binding HasLastClip}">
+                                <Button Style="{StaticResource Ghost}" Command="{Binding OpenLastClipCommand}" Padding="12,5" Margin="0,0,6,0">
                                     <TextBlock Text="{l:T clips.play}" FontSize="13"/>
                                 </Button>
                                 <Button Style="{StaticResource Ghost}" Command="{Binding ShareLastClipCommand}" Padding="9,5" Margin="0,0,6,0"
                                         ToolTip="{l:T clips.share}" AutomationProperties.Name="{l:T clips.share}">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE72D;" FontSize="12"/>
+                                    <l:PhIcon Kind="share-fat" Size="14"/>
                                 </Button>
                                 <Button Style="{StaticResource Ghost}" Command="{Binding OpenFolderCommand}" Padding="9,5"
                                         ToolTip="{l:T status.openFolder}" AutomationProperties.Name="{l:T status.openFolder}">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE838;" FontSize="12"/>
+                                    <l:PhIcon Kind="folder-open" Size="14"/>
                                 </Button>
-                            </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
                     </Grid>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="6,0" Padding="10">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Border Width="112" Height="63" CornerRadius="8" Background="#231D1C" ClipToBounds="True" VerticalAlignment="Top">
+                        <Border Width="148" Height="84" CornerRadius="12" Background="{DynamicResource FieldFill}" FlowDirection="LeftToRight">
                             <Grid>
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE722;" FontSize="18" Foreground="{StaticResource StrokeStrong}" HorizontalAlignment="Center"/>
-                                <Image Source="{Binding LastShotThumbnail}" Stretch="UniformToFill" FlowDirection="LeftToRight"/>
+                                <l:PhIcon Kind="camera" Size="20" Foreground="{DynamicResource StrokeStrong}" HorizontalAlignment="Center"/>
+                                <Border CornerRadius="12">
+                                    <Border.Background><ImageBrush ImageSource="{Binding LastShotThumbnail}" Stretch="UniformToFill"/></Border.Background>
+                                </Border>
                             </Grid>
                         </Border>
-                        <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                        <StackPanel Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center">
                             <TextBlock Text="{l:T status.lastShot}" Style="{StaticResource Caption}" Margin="0"/>
-                            <TextBlock Text="{Binding LastShotName}" FontSize="13.5" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight"
+                            <TextBlock Text="{Binding LastShotName}" FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight"
                                        HorizontalAlignment="Left" Margin="0,1,0,0"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0" IsEnabled="{Binding HasLastShot}">
-                                <Button Style="{StaticResource Ghost}" Command="{Binding ViewLastShotCommand}" Padding="10,5" Margin="0,0,6,0">
+                            <WrapPanel Margin="0,7,0,0" IsEnabled="{Binding HasLastShot}">
+                                <Button Style="{StaticResource Ghost}" Command="{Binding ViewLastShotCommand}" Padding="12,5" Margin="0,0,6,0">
                                     <TextBlock Text="{l:T clips.view}" FontSize="13"/>
                                 </Button>
                                 <Button Style="{StaticResource Ghost}" Command="{Binding ShareLastShotCommand}" Padding="9,5" Margin="0,0,6,0"
                                         ToolTip="{l:T clips.share}" AutomationProperties.Name="{l:T clips.share}">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE72D;" FontSize="12"/>
+                                    <l:PhIcon Kind="share-fat" Size="14"/>
                                 </Button>
-                            </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
                     </Grid>
-                    </UniformGrid>
-                </StackPanel>
-            </Border>
+                </Border>
+            </UniformGrid>
         </StackPanel>
     </StackPanel>
 </UserControl>

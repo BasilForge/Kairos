@@ -28,10 +28,10 @@ public static class VoiceRoutingTests
     [Test]
     public static void Each_action_waits_out_its_own_cooldown()
     {
-        var t = new DateTime(2026, 10, 15, 22, 0, 0);
-        Assert.True(VoiceRouting.Ready(DateTime.MinValue, t), "never triggered");
-        Assert.True(!VoiceRouting.Ready(t, t.AddSeconds(3)), "3 s after: no");
-        Assert.True(VoiceRouting.Ready(t, t + VoiceTrigger.Cooldown), "after the cooldown: yes");
+        const long t = 5_000; // 5 s after the PC started: the cooldown is longer than that
+        Assert.True(VoiceRouting.Ready(null, t), "never triggered, right after a start");
+        Assert.True(!VoiceRouting.Ready(t, t + 3_000), "3 s after: no");
+        Assert.True(VoiceRouting.Ready(t, t + (long)VoiceTrigger.Cooldown.TotalMilliseconds), "after the cooldown: yes");
     }
 
     [Test]

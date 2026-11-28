@@ -16,7 +16,7 @@
   <a href="https://github.com/BasilForge/Kairos/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%2010%20%7C%2011-F48BA4?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="https://discord.gg/QgqsGEWzaF"><img src="https://img.shields.io/badge/Discord-Join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
   <img src="https://img.shields.io/badge/license-GPL--2.0-3A3130?style=for-the-badge" alt="License: GPL-2.0">
-  <img src="https://img.shields.io/badge/languages-7-3A3130?style=for-the-badge" alt="7 languages">
+  <img src="https://img.shields.io/badge/languages-8-3A3130?style=for-the-badge" alt="8 languages">
 </p>
 
 <p align="center">
@@ -26,16 +26,17 @@
   <a href="README.ru.md">Русский</a> ·
   <b>Español</b> ·
   <a href="README.pt-BR.md">Português (Brasil)</a> ·
-  <a href="README.de.md">Deutsch</a>
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.fr.md">Français</a>
 </p>
 
 https://github.com/user-attachments/assets/c7afb475-f4a2-4356-acc5-327935e879e2
 
 ## ¿Por qué Kairos?
 
-- **No te pierdas el momento.** Kairos guarda los últimos 15 segundos a 20 minutos (5 por defecto) en tu disco o en la RAM. Pulsa `Alt+F10` y se convierte en un clip.
+- **No te pierdas el momento.** Kairos guarda los últimos 15 segundos a 20 minutos (5 por defecto) en tu disco o en la RAM. Pulsa `Alt+F8` y se convierte en un clip.
 - **Guardado por voz.** Graba una frase propia, en cualquier idioma, y luego solo dila para guardar un clip o hacer una captura. Funciona sin conexión.
-- **Ligero.** Graba con tu tarjeta gráfica. Medido con un juego a 1440p60 AV1: 0,4 % de CPU y ningún fotograma perdido.
+- **Ligero.** Graba con el codificador de vídeo de tu tarjeta gráfica y apenas necesita procesador. En nuestro PC de prueba (Core i9-13900K, RTX 4070 Ti), grabar a 1440p60 usó cerca del 12 % de un núcleo del procesador; lo que use en tu PC depende de tu juego y de tu equipo.
 - **Edita al momento.** Recorta, cambia la velocidad, añade texto, dibuja, difumina y crea subtítulos automáticos en tu propio PC.
 - **Comparte con un clic.** Publica en X, TikTok e Instagram, o en los tres a la vez con un solo texto, o copia el clip y pégalo donde quieras.
 - **Privado.** Sin cuenta y sin telemetría. Tus clips se quedan en tu PC hasta que los compartes.
@@ -61,7 +62,7 @@ https://github.com/user-attachments/assets/c7afb475-f4a2-4356-acc5-327935e879e2
 
 1. Descarga **Kairos-Setup.exe** desde la [última versión](https://github.com/BasilForge/Kairos/releases/latest).
 2. Ejecútalo y sigue los pasos: elige el idioma y la carpeta (sin permisos de administrador), y si quieres un acceso directo en el escritorio y que Kairos se inicie con Windows.
-3. Juega y pulsa `Alt+F10` cuando pase algo.
+3. Juega y pulsa `Alt+F8` cuando pase algo (puedes cambiar la tecla en la página **Atajos**).
 
 Windows puede avisar de un editor desconocido (el instalador aún no está firmado): elige **Más información** y luego **Ejecutar de todas formas**.
 Las actualizaciones llegan desde la propia app y nunca durante una grabación. Al desinstalar se conservan tus clips y tu configuración.
@@ -73,7 +74,7 @@ Las actualizaciones llegan desde la propia app y nunca durante una grabación. A
 <details>
 <summary>Todo lo que hace Kairos</summary>
 
-- **Captura:** pantalla completa, hasta 5 aplicaciones (se graba la que está delante) o juegos (detectados automáticamente, también estirados y en pantalla completa exclusiva), hasta 4K de 30 a 240 fps.
+- **Captura:** **Pantalla completa** graba tu juego en cualquier pantalla (detectado automáticamente, también estirado y en pantalla completa exclusiva) y, si no, la pantalla que elijas; **Aplicaciones** graba hasta 5 aplicaciones (la que está delante). Hasta 4K de 30 a 240 fps. Activa **Grabar solo mientras juegas** en la página Captura y solo grabará durante el juego.
 - **Repetición instantánea:** hasta 20 minutos, en tu disco (SSD o HDD) o en la RAM, un clip rápido al lado y, si quieres, empezar de cero tras cada guardado.
 - **Calidad automática:** Kairos elige el codificador, el tamaño, los fotogramas y la calidad con los que mejor graba tu PC, y baja un paso por sí solo si se pierden fotogramas.
 - **Codificación:** AV1, HEVC o H.264 en NVIDIA (NVENC), AMD (AMF) o Intel (Quick Sync); si uno no arranca, graba el siguiente, hasta x264.
@@ -83,10 +84,10 @@ Las actualizaciones llegan desde la propia app y nunca durante una grabación. A
 - **Capturas** con su propio atajo, guardadas junto a tus clips.
 - **Biblioteca:** clips y capturas por día, filtrados por juego; arrastra un clip directo a Discord; un límite de tamaño para la carpeta; guarda en OneDrive, Dropbox o Google Drive y libera las copias locales.
 - **Editor:** cortar y unir, velocidad y sonido por parte (todas las pistas), zoom a una zona, textos con muchas fuentes y estilos, subtítulos automáticos, dibujo, formas, desenfoque, filtros y recorte para capturas.
-- **Subtítulos automáticos:** Whisper en tu tarjeta gráfica. El motor y el modelo se descargan una vez, después de que aceptes, y se pueden quitar en Configuración.
-- **Compartir:** X, TikTok, Instagram o todos a la vez, desde la propia página de cada sitio; Copiar ajustado a los 10, 50 o 500 MB de Discord; recorte sobre una tira de fotogramas y encuadre 9:16; las copias se guardan en la carpeta Shared de tus clips.
+- **Subtítulos automáticos:** Cada pista de voz se escucha por separado (tú, Discord, el juego), con Whisper y, para el árabe, Cohere Transcribe Arabic, en tu tarjeta gráfica. El motor y los modelos se descargan una vez, después de que aceptes, y se pueden quitar en Configuración.
+- **Compartir:** X, TikTok, Instagram o todos a la vez, desde la propia página de cada sitio; Copiar ajustado a los 20, 50 o 500 MB de Discord; recorte sobre una tira de fotogramas y encuadre 9:16; las copias se guardan en la carpeta Shared de tus clips.
 - **Ayuda:** «Guardar un informe» en la página Estado deja los registros y ajustes en un zip en tu escritorio, para enviarlo por Discord.
-- **Siete idiomas:** inglés, árabe, chino, ruso, español, portugués y alemán. La primera vez sigue el idioma de Windows.
+- **Ocho idiomas:** inglés, árabe, chino, ruso, español, portugués, alemán y francés. La primera vez sigue el idioma de Windows.
 - **Silencioso:** se inicia con Windows en la bandeja, sin ventanas emergentes ni sonidos salvo que los actives.
 
 </details>
@@ -94,10 +95,11 @@ Las actualizaciones llegan desde la propia app y nunca durante una grabación. A
 ## Privacidad
 
 - Sin telemetría, sin analíticas, sin cuenta de Kairos.
-- Kairos solo se conecta para buscar una versión nueva en GitHub una vez al día y descargarla (puedes desactivarlo), para publicar lo que compartes a través de la propia página de cada sitio y para descargar una vez los subtítulos automáticos, después de que aceptes (el motor desde GitHub, el modelo desde Hugging Face).
+- Kairos solo se conecta para buscar una versión nueva en GitHub una vez al día y descargarla (puedes desactivarlo), para publicar lo que compartes a través de la propia página de cada sitio y para descargar una vez los subtítulos automáticos, después de que aceptes (el motor desde GitHub, el modelo desde Hugging Face). Mientras la página de un sitio está abierta, Microsoft Edge WebView2 puede comprobar sus direcciones con Microsoft Defender SmartScreen, como hace Edge. **Enviar al móvil** ofrece un clip solo en tu propia red, en una dirección con una clave de un solo uso, y se detiene a los 10 minutos.
 - Tus clips se quedan en tu carpeta de clips (solo se sincronizan si eliges una carpeta de OneDrive, Dropbox o Google Drive), y tus ajustes y registros en tu PC. El guardado por voz y los subtítulos automáticos escuchan solo en tu PC, y tu frase de guardado por voz se graba solo ahí.
-- Las sesiones de los sitios se quedan en el navegador propio de Kairos en tu PC (Microsoft Edge WebView2, protegido por Windows como en Edge), nunca en los ajustes ni en los registros de Kairos. Al cerrar sesión en un sitio, también se cierra la sesión de la cuenta de Google, Apple o Facebook que usaste para entrar.
-- **Guardar un informe** incluye los registros y ajustes de Kairos sin tu nombre de usuario de Windows ni los títulos de las ventanas, y nunca sesiones ni clips.
+- La repetición instantánea que se guarda en tu disco está cifrada con una clave que solo tu cuenta de Windows puede abrir.
+- Las sesiones de los sitios se quedan en la carpeta del navegador propio de Kairos en tu PC (Microsoft Edge WebView2, en los datos locales de tu cuenta de Windows), nunca en los ajustes ni en los registros de Kairos. Después de entrar en un sitio con Google, Apple o Facebook, Kairos conserva solo la sesión de ese sitio.
+- **Guardar un informe** incluye los registros y ajustes de Kairos sin tu nombre de usuario de Windows, los títulos de las ventanas ni los nombres de tus dispositivos de sonido y cámara, y nunca sesiones ni clips.
 - ¿Encontraste un problema de seguridad? Infórmalo en privado: consulta [SECURITY.md](../SECURITY.md).
 
 ## Preguntas frecuentes
@@ -108,7 +110,7 @@ Kairos nunca lee ni cambia la memoria del juego. Para capturar un juego a pantal
 
 **¿Aparece un borde amarillo al grabar?**
 
-En Windows 11, no. En Windows 10, el propio Windows dibuja un borde amarillo alrededor de la aplicación en el modo **Aplicaciones** y no deja que los programas lo oculten; **Pantalla completa** y **Juegos** nunca lo muestran.
+En Windows 11, no. En Windows 10, el propio Windows dibuja un borde amarillo alrededor de la aplicación en el modo **Aplicaciones** y no deja que los programas lo oculten; **Pantalla completa** nunca lo muestra.
 
 **Mis clips van a tirones por encima de 60 fps.**
 
@@ -126,7 +128,7 @@ Pulsa **Guardar un informe** en la página Estado: en tu escritorio aparece un z
 Kairos es una app de .NET 10 (WPF y WinForms) que integra **libobs**, el motor de [OBS Studio](https://obsproject.com), solo con los módulos que necesita, y usa FFmpeg para editar y compartir.
 
 ```powershell
-.\tools\build-whisper.ps1               # once: the auto captions engine (needs the Vulkan SDK and VS Build Tools)
+.\tools\get-captions-engine.ps1         # once: the auto captions engine (CrispASR's own build, a checked download)
 .\tools\release.ps1                     # the Setup, update files and source zip in releases\ (needs vpk 1.2.161)
 dotnet run --project tests\Kairos.Tests # the tests
 ```

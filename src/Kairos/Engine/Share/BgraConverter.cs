@@ -10,10 +10,39 @@ namespace Kairos.Engine.Share;
 /// </summary>
 internal sealed unsafe class BgraConverter : IDisposable
 {
+    /// <summary>The best it can do: for a picture the card could not decode, on its way to the card.</summary>
+    public void ConvertBest(AVFrame* decoded, int outW, int outH, byte* dst, int dstStride) =>
+        Convert(decoded, outW, outH, SwsFlags.SWS_BICUBIC | SwsFlags.SWS_FULL_CHR_H_INT | SwsFlags.SWS_FULL_CHR_H_INP | SwsFlags.SWS_ACCURATE_RND, dst, dstStride);
+
     SwsContext* _sws;
     /// <summary>A graphics card picture's copy in memory, made on the first such picture (never before FFmpeg is loaded).</summary>
     AVFrame* _transfer;
-    (int W, int H, AVPixelFormat Format, int OutW, int OutH, SwsFlags Flags, int Matrix, bool Full) _key;
+    (int W, int H, AVPixelFormat Format, int OutW, int OutH, SwsFlags Flags, int Matrix, bool Full, bool Hdr) _key;
+
+    /// <summary>An HDR picture at 16 bits a channel (RGBA), before its tone curve.</summary>
+    ushort[] _wide = [];
+
+    /// <summary>The tone curve's ends as tables: a 12-bit PQ value's light, and SDR light's 8-bit code (<see cref="HdrVideo"/>).</summary>
+    static readonly float[] Light = [.. Enumerable.Range(0, 4096).Select(i => (float)(HdrVideo.Nits(i / 4095.0) / HdrVideo.ReferenceWhite))];
+    static readonly byte[] Coded = [.. Enumerable.Range(0, 4096).Select(i => (byte)Math.Round(HdrVideo.Srgb(i / 4095.0) * 255))];
+
+    /// <summary>An HDR picture (PQ, BT.2020, RGBA 16 bits) as SDR BGRA, as <see cref="HdrVideo.ToSdr"/> turns each colour.</summary>
+    static void ToSdr(ushort* wide, int width, int height, byte* dst, int dstStride)
+    {
+        for (int y = 0; y < height; y++)
+        {
+            ushort* p = wide + y * width * 4;
+            byte* o = dst + y * dstStride;
+            for (int x = 0; x < width; x++, p += 4, o += 4)
+            {
+                var (r, g, b) = HdrVideo.Mapped(Light[p[0] >> 4], Light[p[1] >> 4], Light[p[2] >> 4]);
+                o[0] = Coded[(int)(b * 4095 + 0.5)];
+                o[1] = Coded[(int)(g * 4095 + 0.5)];
+                o[2] = Coded[(int)(r * 4095 + 0.5)];
+                o[3] = 255;
+            }
+        }
+    }
     readonly byte*[] _srcData = new byte*[4], _dstData = new byte*[4];
     readonly int[] _srcStride = new int[4], _dstStride = new int[4];
 
@@ -32,12 +61,14 @@ internal sealed unsafe class BgraConverter : IDisposable
         {
             int matrix = Matrix(decoded->colorspace, picture->height);
             bool full = decoded->color_range == AVColorRange.AVCOL_RANGE_JPEG;
-            var key = (picture->width, picture->height, (AVPixelFormat)picture->format, outW, outH, flags, matrix, full);
+            bool hdr = HdrVideo.IsPq(decoded->color_trc);
+            var key = (picture->width, picture->height, (AVPixelFormat)picture->format, outW, outH, flags, matrix, full, hdr);
             if (_sws == null || _key != key)
             {
                 ffmpeg.sws_freeContext(_sws);
+                // An HDR picture goes through 16 bits a channel to its tone curve (8 bits of PQ would band).
                 _sws = ffmpeg.sws_getContext(picture->width, picture->height, (AVPixelFormat)picture->format, outW, outH,
-                    AVPixelFormat.AV_PIX_FMT_BGRA, (int)flags, null, null, null);
+                    hdr ? AVPixelFormat.AV_PIX_FMT_RGBA64LE : AVPixelFormat.AV_PIX_FMT_BGRA, (int)flags, null, null, null);
                 if (_sws == null)
                     throw new ShareException("Cannot convert the picture.");
                 _key = key;
@@ -52,9 +83,21 @@ internal sealed unsafe class BgraConverter : IDisposable
                 _srcData[i] = picture->data[i];
                 _srcStride[i] = picture->linesize[i];
             }
-            _dstData[0] = dst;
-            _dstStride[0] = dstStride;
-            ffmpeg.sws_scale(_sws, _srcData, _srcStride, 0, picture->height, _dstData, _dstStride);
+            if (!hdr)
+            {
+                _dstData[0] = dst;
+                _dstStride[0] = dstStride;
+                ffmpeg.sws_scale(_sws, _srcData, _srcStride, 0, picture->height, _dstData, _dstStride);
+                return;
+            }
+            _wide = _wide.Length == outW * outH * 4 ? _wide : new ushort[outW * outH * 4];
+            fixed (ushort* wide = _wide)
+            {
+                _dstData[0] = (byte*)wide;
+                _dstStride[0] = outW * 8;
+                ffmpeg.sws_scale(_sws, _srcData, _srcStride, 0, picture->height, _dstData, _dstStride);
+                ToSdr(wide, outW, outH, dst, dstStride);
+            }
         }
         finally
         {

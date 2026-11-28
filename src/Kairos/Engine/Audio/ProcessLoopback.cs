@@ -23,6 +23,7 @@ public sealed class ProcessLoopback : IDisposable
     public delegate void PacketHandler(IntPtr data, uint frames, ulong timestampNs);
 
     readonly uint _pid;
+    readonly bool _exclude;
     readonly PacketHandler _packet;
     readonly Thread _thread;
     readonly ManualResetEventSlim _stop = new();
@@ -30,9 +31,16 @@ public sealed class ProcessLoopback : IDisposable
     /// <summary>Why the capture could not start or stopped (the device went away), or null while it runs (or has not tried yet).</summary>
     public string? Error { get; private set; }
 
-    public ProcessLoopback(uint pid, PacketHandler packet)
+    /// <summary>Windows started the capture (it may have stopped since: <see cref="Error"/>).</summary>
+    public bool Started => _started;
+
+    volatile bool _started;
+
+    /// <param name="exclude">Every process's sound but <paramref name="pid"/>'s tree (Windows build <see cref="ProcessAudioSupport.ExcludeFirstBuild"/> and later).</param>
+    public ProcessLoopback(uint pid, PacketHandler packet, bool exclude = false)
     {
         _pid = pid;
+        _exclude = exclude;
         _packet = packet;
         _thread = new Thread(Run) { IsBackground = true, Name = $"Process audio {pid}", Priority = ThreadPriority.AboveNormal };
         _thread.SetApartmentState(ApartmentState.MTA);
@@ -82,7 +90,7 @@ public sealed class ProcessLoopback : IDisposable
         using var ready = new AutoResetEvent(false);
         try
         {
-            client = Activate(_pid, _stop);
+            client = Activate(_pid, _exclude, _stop);
             IntPtr format = Marshal.AllocHGlobal(40);                       // WAVEFORMATEXTENSIBLE
             try
             {
@@ -107,6 +115,7 @@ public sealed class ProcessLoopback : IDisposable
             Check(client.GetService(typeof(IAudioCaptureClient).GUID, out object service), "GetService");
             capture = (IAudioCaptureClient)service;
             Check(client.Start(), "Start");
+            _started = true;
 
             var waits = new WaitHandle[] { _stop.WaitHandle, ready };
             while (WaitHandle.WaitAny(waits, 200) != 0)
@@ -116,7 +125,7 @@ public sealed class ProcessLoopback : IDisposable
                 {
                     if ((hr = capture.GetBuffer(out IntPtr data, out uint frames, out uint bufferFlags, out _, out ulong qpc)) != 0)
                         break;
-                    ulong ts = qpc != 0 ? qpc * 100 : Native.Obs.os_gettime_ns() - (ulong)frames * 1_000_000_000UL / SampleRate;
+                    ulong ts = Timestamp(qpc, bufferFlags, frames, Native.Obs.os_gettime_ns());
                     IntPtr folded = stereo.For(frames);
                     if ((bufferFlags & 0x2 /* SILENT */) != 0)
                         NativeMemoryClear(folded, (int)frames * Channels * 4);
@@ -149,6 +158,14 @@ public sealed class ProcessLoopback : IDisposable
         }
     }
 
+    /// <summary>
+    /// A packet's time in ns: the device's (QPC, in 100 ns), unless Windows has none or flags it wrong
+    /// (AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR), which made the sound's times jump (a click): then the clock, the packet's
+    /// length before <paramref name="now"/>.
+    /// </summary>
+    internal static ulong Timestamp(ulong qpc, uint flags, uint frames, ulong now) =>
+        qpc != 0 && (flags & 0x4 /* TIMESTAMP_ERROR */) == 0 ? qpc * 100 : now - (ulong)frames * 1_000_000_000UL / SampleRate;
+
     static unsafe void Fold(IntPtr surround, IntPtr stereo, uint frames) =>
         Downmix(new ReadOnlySpan<float>((void*)surround, (int)frames * Surround), new Span<float>((void*)stereo, (int)frames * Channels));
 
@@ -175,15 +192,15 @@ public sealed class ProcessLoopback : IDisposable
             throw new InvalidOperationException($"{what} failed (0x{hr:X8})");
     }
 
-    /// <summary>The process's audio client: process loopback "include the process tree", activated asynchronously.</summary>
-    static IAudioClient Activate(uint pid, ManualResetEventSlim stop)
+    /// <summary>The process's audio client: process loopback "include (or exclude) the process tree", activated asynchronously.</summary>
+    static IAudioClient Activate(uint pid, bool exclude, ManualResetEventSlim stop)
     {
         IntPtr parameters = Marshal.AllocHGlobal(12), variant = Marshal.AllocHGlobal(24);
         try
         {
             Marshal.WriteInt32(parameters, 0, 1);         // AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK
             Marshal.WriteInt32(parameters, 4, (int)pid);
-            Marshal.WriteInt32(parameters, 8, 0);         // PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE
+            Marshal.WriteInt32(parameters, 8, exclude ? 1 : 0); // PROCESS_LOOPBACK_MODE_EXCLUDE / _INCLUDE_TARGET_PROCESS_TREE
             for (int i = 0; i < 24; i += 8)
                 Marshal.WriteInt64(variant, i, 0);
             Marshal.WriteInt16(variant, 0, 65);           // VT_BLOB

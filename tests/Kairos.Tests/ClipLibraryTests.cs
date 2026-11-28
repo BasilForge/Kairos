@@ -173,7 +173,7 @@ public static class ClipLibraryTests
         }
     }
 
-    /// <summary>Select all chooses every clip shown, also the cards not loaded yet, and the title tells their size.</summary>
+    /// <summary>Select all chooses every clip shown, also those whose cards are not on screen, and the title tells their size.</summary>
     [Test]
     public static void Select_all_chooses_every_clip_and_the_title_tells_their_size()
     {
@@ -185,16 +185,15 @@ public static class ClipLibraryTests
                 File.WriteAllBytes(Put(root, $@"Desktop\Desktop 2026-10-15 20-{i:00}-00.mp4", i), new byte[1 << 20]);
             var vm = new ClipsViewModel(() => root, () => "Alt+F10", () => "Alt+F12");
             vm.Refresh();
-            Assert.True(vm.Items.Count < 30, "only the first cards are loaded");
             Assert.Equal("", vm.SelectedSizeText, "nothing chosen: no size");
             vm.Items[0].IsSelected = true;
             Assert.Equal(Text.Ltr("1 MB"), vm.SelectedSizeText, "one clip");
             vm.SelectAllCommand.Execute(null);
-            Assert.Equal(30, vm.SelectedCount, "every clip, also those not loaded yet");
+            Assert.Equal(30, vm.SelectedCount, "every clip, also those not on screen");
             Assert.True(vm.AllSelected, "all chosen");
             Assert.Equal(Text.Ltr("30 MB"), vm.SelectedSizeText, "their size");
-            vm.LoadMore();
-            Assert.True(vm.Items.All(c => c.IsSelected), "cards loaded later show as chosen");
+            vm.Columns = 4;
+            Assert.True(vm.Rows.SelectMany(r => r.Cards).All(c => c.IsSelected), "the cards of every line show as chosen");
             vm.ClearSelectionCommand.Execute(null);
             Assert.Equal(0, vm.SelectedCount, "cleared");
             Assert.Equal("", vm.SelectedSizeText, "no size again");
@@ -257,8 +256,9 @@ public static class ClipLibraryTests
             string.Join(", ", ClipLibrary.Groups(clips).Select(g => $"{g.Group} {g.Count}")), "alphabetical, with counts");
     }
 
+    /// <summary>Every clip is listed at once, in lines of as many cards as fit (the list makes only the lines on screen).</summary>
     [Test]
-    public static void The_clips_page_loads_every_video_a_page_at_a_time()
+    public static void The_clips_page_lists_every_video_at_once()
     {
         Text.Language = "en";
         string root = TempRoot();
@@ -270,19 +270,15 @@ public static class ClipLibraryTests
                 Put(root, $@"Apex Legends\Apex {i}.mp4", -100 - i);
             var vm = new ClipsViewModel(() => root, () => "Ctrl+F8");
             vm.Refresh();
-            Assert.Equal(24, vm.Items.Count, "the first page: a screenful, quick to show");
-            Assert.True(vm.HasMore, "more to load");
+            Assert.Equal(179, vm.Items.Count, "all of them, down to the oldest");
             Assert.True(vm.CountText.StartsWith("179 clips"), vm.CountText);
             Assert.Equal("All folders (179) | Apex Legends (48) | Videos (131)", string.Join(" | ", vm.Apps.Select(a => a.Label)), "every folder, even the older ones");
-            while (vm.HasMore)
-                vm.LoadMore();
-            Assert.Equal(179, vm.Items.Count, "all of them, down to the oldest");
-            Assert.True(!vm.HasMore, "nothing left");
+            vm.Columns = 4;
+            Assert.Equal(45, vm.Rows.Count, "in lines of four (one day: 179 / 4, the last line three)");
+            Assert.Equal(179, vm.Rows.Sum(r => r.Cards.Count), "every clip in a line");
             vm.Filter = "Apex Legends";
-            Assert.Equal(24, vm.Items.Count, "one folder: its first page");
-            while (vm.HasMore)
-                vm.LoadMore();
             Assert.Equal(48, vm.Items.Count, "one folder: all of it");
+            Assert.Equal(12, vm.Rows.Count, "in its own lines");
         }
         finally
         {
@@ -301,11 +297,12 @@ public static class ClipLibraryTests
                 Put(root, $@"Desktop\Desktop {i:00}.mp4", i);
             var vm = new ClipsViewModel(() => root, () => "Ctrl+F8");
             vm.Refresh();
+            vm.Columns = 4;
             var first = vm.Items.ToList();
             first[0].Thumbnail = System.Windows.Media.Imaging.BitmapSource.Create(1, 1, 96, 96,
                 System.Windows.Media.PixelFormats.Bgra32, null, new byte[4], 4);
             var changes = 0;
-            vm.Items.CollectionChanged += (_, _) => changes++;
+            vm.Rows.CollectionChanged += (_, _) => changes++;
 
             vm.Refresh();
             Assert.Equal(0, changes, "nothing changed: the cards stay as they are");
@@ -394,6 +391,50 @@ public static class ClipLibraryTests
     }
 
     [Test]
+    public static void Edit_on_a_card_asks_for_the_editor_with_that_clip()
+    {
+        string root = TempRoot();
+        try
+        {
+            var vm = new ClipsViewModel(() => root, () => "Alt+F10", () => "Alt+F12");
+            var clip = new ClipItem { Path = Path.Combine(root, "Valorant 2026-10-20 03-00-00.mp4"), Name = "Valorant 2026-10-20 03-00-00", App = "Valorant", Time = new DateTime(2026, 10, 20, 3, 0, 0), Size = 1 };
+            var asked = new List<ClipItem>();
+            vm.EditRequested += asked.Add;
+            vm.EditCommand.Execute(clip);
+            Assert.True(asked.Count == 1 && ReferenceEquals(asked[0], clip), "the editor asked for once, with that clip (2026-11-14)");
+        }
+        finally
+        {
+            Clean(root);
+        }
+    }
+
+    [Test]
+    public static void Edit_on_a_clip_kept_online_only_opens_it_in_the_player_first()
+    {
+        string root = TempRoot();
+        string path = Put(root, @"Valorant\Valorant 2026-10-20 03-00-00.mp4", 1);
+        try
+        {
+            File.SetAttributes(path, FileAttributes.Offline); // as OneDrive leaves a clip it freed
+            var vm = new ClipsViewModel(() => root, () => "Alt+F10", () => "Alt+F12");
+            var clip = new ClipItem { Path = path, Name = "Valorant 2026-10-20 03-00-00", App = "Valorant", Time = new DateTime(2026, 10, 20, 3, 0, 0), Size = 1 };
+            var edited = new List<ClipItem>();
+            var played = new List<ClipItem>();
+            vm.EditRequested += edited.Add;
+            vm.VideoRequested += played.Add;
+            vm.EditCommand.Execute(clip);
+            Assert.True(edited.Count == 0 && played.Count == 1 && ReferenceEquals(played[0], clip),
+                "the editor reads it on the window's thread (a download froze it): the player opens it off it (review 2026-11-14)");
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+            Clean(root);
+        }
+    }
+
+    [Test]
     public static void A_clips_camera_file_is_part_of_the_clip()
     {
         string root = TempRoot();
@@ -406,7 +447,35 @@ public static class ClipLibraryTests
         Assert.Equal(Path.ChangeExtension(clip, null) + ".camera.mp4", found.Single(c => c.Path == clip).Camera, "it goes with its clip");
         Assert.Equal(null, found.Single(c => c.Path != clip).Camera, "a clip without one");
         var recycled = new List<string>();
-        ClipDeleter.Delete([clip], permanent: false, recycled.Add);
+        ClipDeleter.Delete([clip], permanent: false, recycled.AddRange);
         Assert.Equal(2, recycled.Count, "deleting the clip takes its camera file too");
+    }
+
+    /// <summary>A camera file whose clip is gone (deleted in Explorer) is a card of its own: never hidden, taking room for ever.</summary>
+    [Test]
+    public static void A_camera_file_without_its_clip_shows()
+    {
+        string root = TempRoot();
+        string lone = Path.Combine(root, "Valorant 2026-10-20 03-00-00.camera.mp4");
+        File.WriteAllText(lone, "x");
+        var found = ClipLibrary.Scan(root);
+        Assert.Equal(lone, found.Single().Path, "shown, to be watched or deleted");
+        Assert.Equal(null, found.Single().Camera, "with no camera of its own");
+    }
+
+    /// <summary>A screenshot taken in the same second as a clip has its name: the clip's camera file is never the picture's.</summary>
+    [Test]
+    public static void A_screenshot_of_the_same_second_never_takes_the_clips_camera_file()
+    {
+        string root = TempRoot();
+        string clip = Path.Combine(root, "Valorant 2026-10-20 03-00-00.mp4"), shot = Path.ChangeExtension(clip, ".png");
+        string camera = Path.ChangeExtension(clip, null) + ".camera.mp4";
+        foreach (string file in new[] { clip, shot, camera })
+            File.WriteAllText(file, "x");
+        var found = ClipLibrary.Scan(root);
+        Assert.Equal(null, found.Single(c => c.Path == shot).Camera, "the picture has none");
+        Assert.Equal(camera, found.Single(c => c.Path == clip).Camera, "the clip keeps it");
+        Assert.Equal(shot, string.Join(",", ClipLibrary.FilesOf(shot)), "deleting or freeing the picture takes only the picture");
+        Assert.True(File.Exists(ClipRenamer.Rename(shot, "Ace")) && File.Exists(camera), "renaming the picture leaves the camera file with its clip");
     }
 }

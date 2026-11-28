@@ -8,16 +8,18 @@ namespace Kairos.Ui;
 /// <summary>Video thumbnails from the Windows shell, produced on one background STA thread.</summary>
 public static class ShellThumbnail
 {
-    static readonly BlockingCollection<(string Path, Action<BitmapSource?> Done)> Queue = [];
+    static readonly BlockingCollection<(string Path, int Width, int Height, Action<BitmapSource?> Done, Func<bool>? Wanted)> Queue = [];
 
     static ShellThumbnail()
     {
         var worker = new Thread(() =>
         {
-            foreach (var (path, done) in Queue.GetConsumingEnumerable())
+            foreach (var (path, width, height, done, wanted) in Queue.GetConsumingEnumerable())
             {
+                if (wanted?.Invoke() == false)
+                    continue; // no longer wanted (a card scrolled past before its turn): nothing done, nothing called
                 BitmapSource? image = null;
-                try { image = Load(path, 320, 180); }
+                try { image = Load(path, width, height); }
                 catch (Exception) { }
                 done(image);
             }
@@ -26,8 +28,12 @@ public static class ShellThumbnail
         worker.Start();
     }
 
-    /// <summary>Queues a thumbnail; <paramref name="done"/> runs on the worker thread with a frozen image or null.</summary>
-    public static void Request(string path, Action<BitmapSource?> done) => Queue.Add((path, done));
+    /// <summary>
+    /// Queues a thumbnail (at most <paramref name="width"/> × <paramref name="height"/>); <paramref name="done"/> runs on the
+    /// worker thread with a frozen image or null, unless <paramref name="wanted"/> says false by its turn.
+    /// </summary>
+    public static void Request(string path, Action<BitmapSource?> done, int width = 320, int height = 180, Func<bool>? wanted = null) =>
+        Queue.Add((path, width, height, done, wanted));
 
     static BitmapSource? Load(string path, int width, int height)
     {

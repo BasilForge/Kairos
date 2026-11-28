@@ -30,7 +30,7 @@ public static class ViewerPlaybackTests
     }
 
     [Test]
-    public static void A_click_on_the_bar_while_playing_plays_on_from_there() => EditorUiTests.OnSta(() =>
+    public static void A_click_on_the_bar_while_playing_plays_on_from_there() => TestKit.OnSta(() =>
     {
         var (playback, session, shown) = Make();
         playback.Toggle();
@@ -53,7 +53,7 @@ public static class ViewerPlaybackTests
     });
 
     [Test]
-    public static void The_arrows_step_from_where_the_bar_shows() => EditorUiTests.OnSta(() =>
+    public static void The_arrows_step_from_where_the_bar_shows() => TestKit.OnSta(() =>
     {
         var (playback, session, _) = Make();
         playback.Toggle();
@@ -68,7 +68,7 @@ public static class ViewerPlaybackTests
     });
 
     [Test]
-    public static void A_drag_shows_where_it_is_and_plays_on_when_let_go() => EditorUiTests.OnSta(() =>
+    public static void A_drag_shows_where_it_is_and_plays_on_when_let_go() => TestKit.OnSta(() =>
     {
         var (playback, session, shown) = Make();
         playback.Toggle();
@@ -84,7 +84,7 @@ public static class ViewerPlaybackTests
     });
 
     [Test]
-    public static void Paused_it_moves_without_playing_and_plays_from_there() => EditorUiTests.OnSta(() =>
+    public static void Paused_it_moves_without_playing_and_plays_from_there() => TestKit.OnSta(() =>
     {
         var (playback, session, shown) = Make();
         playback.SeekTo(12);
@@ -101,7 +101,7 @@ public static class ViewerPlaybackTests
     });
 
     [Test]
-    public static void A_held_arrow_moves_the_picture_and_plays_on_once_when_let_go() => EditorUiTests.OnSta(() =>
+    public static void A_held_arrow_moves_the_picture_and_plays_on_once_when_let_go() => TestKit.OnSta(() =>
     {
         var (playback, session, shown) = Make();
         playback.Toggle();
@@ -120,7 +120,7 @@ public static class ViewerPlaybackTests
     });
 
     [Test]
-    public static void Stepping_past_the_end_stops_there_instead_of_starting_over() => EditorUiTests.OnSta(() =>
+    public static void Stepping_past_the_end_stops_there_instead_of_starting_over() => TestKit.OnSta(() =>
     {
         var (playback, session, _) = Make(duration: 30);
         playback.Toggle();
@@ -145,7 +145,7 @@ public static class ViewerPlaybackTests
     }
 
     [Test]
-    public static void Each_play_asks_the_size_again() => EditorUiTests.OnSta(() =>
+    public static void Each_play_asks_the_size_again() => TestKit.OnSta(() =>
     {
         var session = new EditorUiTests.FakeSession();
         var size = (W: 1280, H: 720);
@@ -154,5 +154,76 @@ public static class ViewerPlaybackTests
         size = (2400, 1350);
         playback.SeekTo(5);
         Assert.True(session.Widths.SequenceEqual([1280, 2400]), "the window grew: the next run is sharper");
+    });
+
+    [Test]
+    public static void A_new_speed_plays_on_from_where_it_is()
+    {
+        var (playback, session, _) = Make();
+        playback.Play();
+        session.Positions[^1](12);
+        playback.SetRate(0.5);
+        Assert.Equal(0.5, session.Rate, "the player runs at the new speed");
+        Assert.Equal(12.0, session.Starts[^1], "from the same place");
+        Assert.True(playback.Playing, "and goes on playing");
+    }
+
+    [Test]
+    public static void A_speed_set_while_paused_waits_for_play()
+    {
+        var (playback, session, _) = Make();
+        playback.SetRate(2);
+        Assert.Equal(0, session.Starts.Count, "nothing starts by itself");
+        playback.Play();
+        Assert.Equal(2.0, session.Rate, "it plays at that speed");
+    }
+
+    [Test]
+    public static void A_digit_goes_to_its_tenth_of_the_clip() => TestKit.OnSta(() =>
+    {
+        var (playback, session, shown) = Make(30);
+        playback.SeekToFraction(0.5);
+        Assert.Near(15, playback.Position, 1e-9, "5: the middle");
+        Assert.True(!playback.Playing && shown.Stills.SequenceEqual([15.0]), "paused: the picture there, nothing plays");
+        playback.Toggle();
+        playback.SeekToFraction(0.9);
+        Assert.Near(27, session.Starts[^1], 1e-9, "9 while playing: it plays on from nine tenths");
+        playback.SeekToFraction(0);
+        Assert.Near(0, session.Starts[^1], 1e-9, "0: from the start");
+    });
+
+    [Test]
+    public static void One_track_at_a_time_or_the_mix()
+    {
+        var (playback, session, _) = Make();
+        playback.Play();
+        Assert.True(session.Mix == null, "the first track, the full mix, by default");
+        playback.SetTrack(2);
+        Assert.Equal(2, session.Mix!.Tracks.Single(), "the chosen track alone");
+        playback.SetTrack(null);
+        Assert.True(session.Mix == null, "and back to the mix");
+    }
+
+    [Test]
+    public static void A_looping_clip_starts_again_at_its_end() => TestKit.OnSta(() =>
+    {
+        var (playback, session, _) = Make();
+        playback.Loop = true;
+        playback.Toggle();
+        session.Positions[0](29.95);
+        session.End();
+        Assert.True(playback.Playing && session.Starts is [0, 0], $"played again from the start ({string.Join(",", session.Starts)})");
+        Assert.Near(0, playback.Position, 1e-9, "the bar back at the start");
+    });
+
+    [Test]
+    public static void Without_loop_it_stops_at_its_end() => TestKit.OnSta(() =>
+    {
+        var (playback, session, _) = Make();
+        playback.Toggle();
+        session.Positions[0](29.95);
+        session.End();
+        Assert.True(!playback.Playing && session.Starts.Count == 1, "stopped");
+        Assert.Near(30, playback.Position, 1e-9, "at the end");
     });
 }

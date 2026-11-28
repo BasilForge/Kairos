@@ -31,8 +31,7 @@ public sealed class UpdateService(IUpdater? updater, string seenFile, bool local
     /// waits for it instead of starting a second one; a failed one is tried again with the next day's check.
     /// </summary>
     volatile Task<bool>? _fetch;
-    DateTime? _lastReminded;
-    /// <summary>A usual update found and not told yet: told once, when no game is in front (then kept in update-seen.txt).</summary>
+    /// <summary>An update found this run and not shown yet: the window opens on its card once, when no game is in front.</summary>
     volatile bool _notifyPending;
     /// <summary>One check at a time (the daily one and the window's "check now" could meet on Velopack's lock).</summary>
     int _checking;
@@ -57,18 +56,20 @@ public sealed class UpdateService(IUpdater? updater, string seenFile, bool local
     }
 
     /// <summary>
-    /// An update to tell about now (the engine adds: no game in front): an important one each day until it is in, a usual
-    /// one once.
+    /// An update to open the window on now (the engine adds: no game in front): once each start of Kairos until its card
+    /// is closed with X (owner, 2026-11-26: "the first time only").
     /// </summary>
-    public bool RemindDue(DateTime now) => _status is { State: UpdateState.Available } s
-        && (s.Important ? UpdateRules.RemindDue(_lastReminded, now) : _notifyPending);
+    public bool RemindDue() => _notifyPending && _status is { State: UpdateState.Available, Dismissed: false };
 
-    /// <summary>The notice showed: a usual update is never told again, an important one tomorrow.</summary>
-    public void Reminded(DateTime now)
+    /// <summary>The window opened on it: not again while Kairos runs.</summary>
+    public void Reminded() => _notifyPending = false;
+
+    /// <summary>Its card closed with X: never shown by itself again (kept in update-seen.txt); only Check now offers it again.</summary>
+    public void Dismiss()
     {
-        _lastReminded = now;
-        if (!_notifyPending || _status is not { } status)
+        if (_status is not { } status)
             return;
+        _status = status with { Dismissed = true };
         _notifyPending = false;
         try
         {
@@ -82,7 +83,29 @@ public sealed class UpdateService(IUpdater? updater, string seenFile, bool local
 
     public UpdateStatus? Status => _status;
 
-    public DateTime? LastCheck { get; private set; }
+    /// <summary>
+    /// The last look. One that said "up to date" is kept beside update-seen.txt: Kairos started again (an update, a
+    /// restart) looks once a day, not at each start. One that found an update or failed is not: the next start looks
+    /// again and brings back the offer, its reminders and an important one's download.
+    /// </summary>
+    public DateTime? LastCheck { get; private set; } = ReadChecked(Path.ChangeExtension(seenFile, ".checked"));
+
+    readonly string _checkedFile = Path.ChangeExtension(seenFile, ".checked");
+
+    static DateTime? ReadChecked(string file)
+    {
+        try
+        {
+            return File.Exists(file) && DateTime.TryParse(File.ReadAllText(file).Trim(), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
+                ? at
+                : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Off (a development build, not installed by the Setup).</summary>
     public bool Available => updater != null;
@@ -103,17 +126,20 @@ public sealed class UpdateService(IUpdater? updater, string seenFile, bool local
         : new UpdateManager(new GithubSource(UpdateRules.Repository, null, prerelease: AppInfo.Version.Contains('-')));
 
     /// <param name="language">The user's language, for the card's lines.</param>
-    public async Task Check(DateTime now, string language = "en")
+    /// <param name="asked">General's Check now: an update found is offered again even when its card was closed with X.</param>
+    public async Task Check(DateTime now, string language = "en", bool asked = false)
     {
         if (updater == null || Interlocked.Exchange(ref _checking, 1) == 1)
             return;
         LastCheck = now;
+        KeepLook(null); // until it says "up to date" (a look cut short by a crash is made again too)
         _lastLook = LookResult.None; // this look's own ending, never the last one's
         try
         {
             if (await updater.Check().ConfigureAwait(false) is not { } found)
             {
                 _lastLook = LookResult.UpToDate;
+                KeepLook(now);
                 ObsLog.Info("update check: up to date");
                 return;
             }
@@ -124,19 +150,17 @@ public sealed class UpdateService(IUpdater? updater, string seenFile, bool local
             {
                 _downloaded = false;
                 _fetch = null;
+                bool closed = !UpdateRules.ShouldNotify(version, ReadSeen());
                 _status = new UpdateStatus(version, UpdateState.Available, 0, UpdateRules.NotesUrl(version, localSource),
-                    UpdateNotes.IsImportant(found.Notes), UpdateNotes.Summary(found.Notes, language));
+                    UpdateNotes.IsImportant(found.Notes), UpdateNotes.Summary(found.Notes, language), Dismissed: closed);
+                _notifyPending = !closed;
             }
-            if (_status.Important)
-            {
-                // Downloaded quietly (the offer stays as it is) for the next start; told each day instead (RemindDue).
-                if (_fetch is not { } fetch || fetch.IsCompleted && !fetch.Result)
-                    _fetch = Fetch(version);
-                await _fetch.ConfigureAwait(false);
-                return;
-            }
-            if (UpdateRules.ShouldNotify(version, ReadSeen()))
-                _notifyPending = true;
+            if (asked && _status.Dismissed)
+                _status = _status with { Dismissed = false };
+            // Downloaded quietly (the offer stays as it is) for the next start; the look is over once it found it, the
+            // download goes on by itself (Download awaits it, Fetch throws nothing).
+            if (_status.Important && (_fetch is not { } fetch || fetch.IsCompleted && !fetch.Result))
+                _fetch = Fetch(version);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -147,6 +171,22 @@ public sealed class UpdateService(IUpdater? updater, string seenFile, bool local
         {
             Interlocked.Increment(ref _looksDone);
             Volatile.Write(ref _checking, 0);
+        }
+    }
+
+    /// <summary>The time of a look that said "up to date" kept for the next start (<see cref="LastCheck"/>); null: none kept.</summary>
+    void KeepLook(DateTime? upToDateAt)
+    {
+        try
+        {
+            if (upToDateAt is { } at)
+                File.WriteAllText(_checkedFile, at.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            else
+                File.Delete(_checkedFile);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ObsLog.Warn("update check: the time of the look was not kept: " + e.Message);
         }
     }
 

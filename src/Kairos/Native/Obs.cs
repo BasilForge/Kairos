@@ -29,6 +29,35 @@ public struct ObsAudioInfo
     public int Speakers;
 }
 
+/// <summary>The first members of struct obs_source_info (libobs 32.2.2, obs-source.h): Kairos's own source types; the rest stay zero.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe struct ObsSourceInfo
+{
+    public IntPtr Id;
+    public int Type;
+    public uint OutputFlags;
+    public delegate* unmanaged[Cdecl]<IntPtr, IntPtr> GetName;
+    public delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr> Create;
+    public delegate* unmanaged[Cdecl]<IntPtr, void> Destroy;
+    public IntPtr GetWidth, GetHeight, GetDefaults, GetProperties;
+    public delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void> Update;
+}
+
+/// <summary>struct obs_source_frame2 (libobs 32.2.2, obs.h): one picture handed to an async video source.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe struct ObsSourceFrame
+{
+    public IntPtr Data0, Data1, Data2, Data3, Data4, Data5, Data6, Data7;
+    public fixed uint Linesize[8];
+    public uint Width, Height;
+    public ulong Timestamp;
+    public int Format, Range;
+    public fixed float ColorMatrix[16];
+    public fixed float ColorRangeMin[3];
+    public fixed float ColorRangeMax[3];
+    public byte Flip, Flags, Trc;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 public struct Vec2(float x, float y)
 {
@@ -49,9 +78,21 @@ public static class ObsConst
 {
     /// <summary>win-dshow's "res_type": the camera's own default size, or the "resolution" given.</summary>
     public const long DshowResTypePreferred = 0, DshowResTypeCustom = 1;
+    /// <summary>win-dshow's "video_format" (libdshowcapture's VideoFormat): any the camera gives, or MJPEG.</summary>
+    public const long DshowFormatAny = 0, DshowFormatMjpeg = 400;
     public const int VideoFormatNv12 = 2;
     public const int VideoCs709 = 2;
-    public const int VideoRangePartial = 1;
+    /// <summary>libobs's enum video_format P010 and enum video_colorspace Rec. 2100 PQ: an HDR canvas.</summary>
+    public const int VideoFormatP010 = 18, VideoCs2100Pq = 4;
+    public const int VideoRangePartial = 1, VideoRangeFull = 2;
+    /// <summary>enum video_format BGRA: 8-bit blue, green, red and (straight) alpha.</summary>
+    public const int VideoFormatBgra = 7;
+    /// <summary>enum obs_order_movement: to the top of its scene.</summary>
+    public const int OrderMoveTop = 2;
+    /// <summary>obs_source_info output flags: a source that draws, its pictures handed to it (obs_source_output_video).</summary>
+    public const uint SourceAsyncVideo = 1u | 1u << 2;
+    /// <summary>obs_scale_type for a scene item: none (drawn bilinear, no pass of its own) or Bicubic.</summary>
+    public const int ScaleDisable = 0;
     public const int ScaleBicubic = 2;
     public const int ScaleArea = 5;
     public const int SpeakersStereo = 2;
@@ -63,8 +104,13 @@ public static class ObsConst
     public const int BoundsScaleOuter = 3;
     public const uint AlignCenter = 0;
     public const int LogError = 100, LogWarning = 200, LogInfo = 300, LogDebug = 400;
+    // graphics/graphics.h: enum gs_color_space.
+    public const int ColorSpaceSrgb = 0, ColorSpaceSrgb16F = 1, ColorSpace709Scrgb = 3;
+
     // graphics/graphics.h: enum gs_color_format, gs_zstencil_format, gs_blend_type and the clear flags.
     public const int GsBgra = 5, GsZsNone = 0, GsBlendZero = 0, GsBlendOne = 1;
+    /// <summary>gs_texture_create's flag: shared with other processes through a keyed mutex (libobs graphics.h GS_SHARED_KM_TEX).</summary>
+    public const uint GsSharedKmTex = 1 << 6;
     public const uint GsClearColor = 1;
 }
 
@@ -73,6 +119,10 @@ public delegate void ObsLogHandler(int level, IntPtr message, IntPtr args, IntPt
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 public delegate void ObsSignalCallback(IntPtr data, IntPtr calldata);
+
+/// <summary>obs_task_handler_t: <paramref name="task"/> is an obs_task_t (void (*)(void *param)).</summary>
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+public delegate void ObsTaskHandler(IntPtr task, IntPtr param, [MarshalAs(UnmanagedType.U1)] bool wait);
 
 /// <summary>obs_volmeter_updated_t: the three arrays are float[MAX_AUDIO_CHANNELS] in dBFS.</summary>
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -116,6 +166,7 @@ public static class Obs
     [DllImport(Lib, CallingConvention = Cc)] [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool obs_startup([MarshalAs(U8)] string locale, [MarshalAs(U8)] string moduleConfigPath, IntPtr store);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_shutdown();
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_set_ui_task_handler(ObsTaskHandler handler);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)]
     public delegate bool ObsEnumProc(IntPtr param, IntPtr source);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_enum_sources(ObsEnumProc proc, IntPtr param);
@@ -137,8 +188,13 @@ public static class Obs
     [DllImport(Lib, CallingConvention = Cc)] public static extern double obs_get_active_fps();
     [DllImport(Lib, CallingConvention = Cc)] public static extern uint obs_get_lagged_frames();
     [DllImport(Lib, CallingConvention = Cc)] public static extern uint obs_get_total_frames();
+    /// <summary>The graphics thread's average time a frame (render and output), in ns: for the self-test's measurement.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern ulong obs_get_average_frame_time_ns();
     [DllImport(Lib, CallingConvention = Cc)] public static extern uint video_output_get_skipped_frames(IntPtr video);
     [DllImport(Lib, CallingConvention = Cc)] public static extern uint video_output_get_total_frames(IntPtr video);
+    /// <summary>The picture format of a video output (enum video_format), and the video an encoder takes its pictures from.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern int video_output_get_format(IntPtr video);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_encoder_video(IntPtr encoder);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void base_set_log_handler(ObsLogHandler handler, IntPtr param);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void bfree(IntPtr ptr);
 
@@ -148,8 +204,15 @@ public static class Obs
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_data_set_string(IntPtr data, [MarshalAs(U8)] string name, [MarshalAs(U8)] string val);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_data_set_int(IntPtr data, [MarshalAs(U8)] string name, long val);
     [DllImport(Lib, CallingConvention = Cc)] public static extern long obs_data_get_int(IntPtr data, [MarshalAs(U8)] string name);
+    [DllImport(Lib, CallingConvention = Cc)] [return: MarshalAs(UnmanagedType.U1)] public static extern bool obs_data_get_bool(IntPtr data, [MarshalAs(U8)] string name);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_register_source_s(IntPtr info, nuint size);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_output_audio(IntPtr source, IntPtr audio);
+    /// <summary>A picture (struct obs_source_frame2) for an async source, copied by libobs.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_output_video2(IntPtr source, IntPtr frame);
+    /// <summary>Null: the source draws nothing until its next picture.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_output_video(IntPtr source, IntPtr frame);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_set_async_unbuffered(IntPtr source, [MarshalAs(UnmanagedType.U1)] bool unbuffered);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_sceneitem_set_order(IntPtr item, int movement);
     [DllImport(Lib, CallingConvention = Cc)] public static extern ulong os_gettime_ns();
     [DllImport(Lib, CallingConvention = Cc)]
     [return: MarshalAs(UnmanagedType.U1)]
@@ -167,6 +230,9 @@ public static class Obs
     [DllImport(Lib, CallingConvention = Cc)] public static extern UIntPtr obs_property_list_item_count(IntPtr p);
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_property_list_item_name(IntPtr p, UIntPtr idx);
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_property_list_item_string(IntPtr p, UIntPtr idx);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern long obs_property_list_item_int(IntPtr p, UIntPtr idx);
+    [DllImport(Lib, CallingConvention = Cc)] [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool obs_property_list_item_disabled(IntPtr p, UIntPtr idx);
 
     // Sources and scenes
     [DllImport(Lib, CallingConvention = Cc)]
@@ -181,6 +247,12 @@ public static class Obs
     [DllImport(Lib, CallingConvention = Cc)] public static extern float obs_source_get_volume(IntPtr source);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_update(IntPtr source, IntPtr settings);
     [DllImport(Lib, CallingConvention = Cc)] public static extern uint obs_source_get_width(IntPtr source);
+    /// <summary>The source's colour space among those asked for (enum gs_color_space); inside obs_enter_graphics.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern int obs_source_get_color_space(IntPtr source, nuint count, int[] preferred);
+    /// <summary>Whether the screen (an HMONITOR) is in Windows HDR now; inside obs_enter_graphics.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] [return: MarshalAs(UnmanagedType.I1)] public static extern bool gs_is_monitor_hdr(IntPtr monitor);
+    /// <summary>The white level of SDR on an HDR canvas, and HDR's nominal peak, in nits; needs the graphics to exist.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_set_video_levels(float sdrWhite, float hdrNominalPeak);
     [DllImport(Lib, CallingConvention = Cc)] [return: MarshalAs(UnmanagedType.U1)] public static extern bool obs_source_showing(IntPtr source);
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_source_get_signal_handler(IntPtr source);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_set_muted(IntPtr source, [MarshalAs(UnmanagedType.U1)] bool muted);
@@ -199,7 +271,15 @@ public static class Obs
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_sceneitem_remove(IntPtr item);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_filter_add(IntPtr source, IntPtr filter);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_filter_remove(IntPtr source, IntPtr filter);
+    /// <summary>The source's filter of that name, as a new reference (release it), or zero.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_source_get_filter_by_name(IntPtr source, [MarshalAs(U8)] string name);
     [DllImport(Lib, CallingConvention = Cc)] public static extern uint obs_source_get_height(IntPtr source);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_sceneitem_set_scale_filter(IntPtr item, int filter);
+    /// <summary>The item's source (no reference taken).</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_sceneitem_get_source(IntPtr item);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern int obs_sceneitem_get_scale_filter(IntPtr item);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_sceneitem_get_bounds(IntPtr item, out Vec2 bounds);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern int obs_sceneitem_get_bounds_type(IntPtr item);
 
     // Views: a second picture (the camera alone), with its own size, for its own encoder
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_view_create();
@@ -240,6 +320,8 @@ public static class Obs
     [DllImport(Lib, CallingConvention = Cc)] public static extern ulong obs_output_get_total_bytes(IntPtr output);
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_output_get_signal_handler(IntPtr output);
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_output_get_proc_handler(IntPtr output);
+    /// <summary>Settings merged into a running output's (a replay buffer reads its "directory" when it writes a clip).</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_output_update(IntPtr output, IntPtr settings);
 
     // ---- an output of Kairos's own (the replay on the disk: Engine/Replay/DiskReplayOutput.cs)
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_register_output_s(IntPtr info, nuint size);
@@ -294,6 +376,10 @@ public static class Obs
     public static extern void obs_source_add_audio_capture_callback(IntPtr source, ObsAudioCaptureCallback callback, IntPtr param);
     [DllImport(Lib, CallingConvention = Cc)]
     public static extern void obs_source_remove_audio_capture_callback(IntPtr source, ObsAudioCaptureCallback callback, IntPtr param);
+    /// <summary>OBS_SOURCE_FLAG_FORCE_MONO: libobs makes the source's sound mono (the mean of its channels) before anything hears it.</summary>
+    public const uint SourceFlagForceMono = 2;
+    [DllImport(Lib, CallingConvention = Cc)] public static extern uint obs_source_get_flags(IntPtr source);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_set_flags(IntPtr source, uint flags);
 
     // Graphics (obs.h, graphics/graphics.h): the screenshot's copy of the canvas
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_add_tick_callback(ObsTickCallback tick, IntPtr param);
@@ -302,9 +388,25 @@ public static class Obs
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_leave_graphics();
     /// <summary>The graphics device under libobs (an ID3D11Device on Windows); call inside obs_enter_graphics.</summary>
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr gs_get_device_obj();
+    /// <summary>The screen's (an HMONITOR) place among the outputs of libobs's graphics card, or -1; inside obs_enter_graphics.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern int gs_duplicator_get_monitor_index(IntPtr monitor);
+    /// <summary>libobs's DXGI copy of that output (shared, counted), or null when DXGI cannot copy it; inside obs_enter_graphics.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr gs_duplicator_create(int monitorIndex);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void gs_duplicator_destroy(IntPtr duplicator);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_render_main_texture();
+    [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_get_main_texture();
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr gs_texrender_create(int format, int zsformat);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void gs_texrender_destroy(IntPtr texrender);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr gs_texture_create(uint width, uint height, int colorFormat, uint levels, IntPtr data, uint flags);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void gs_texture_destroy(IntPtr texture);
+    /// <summary>A shared texture's handle another process opens (OpenSharedResource); 0: none.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern uint gs_texture_get_shared_handle(IntPtr texture);
+    /// <summary>A keyed-mutex texture taken with <paramref name="key"/> within <paramref name="ms"/>: 0 when taken.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern int gs_texture_acquire_sync(IntPtr texture, ulong key, uint ms);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern int gs_texture_release_sync(IntPtr texture, ulong key);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void gs_copy_texture(IntPtr destination, IntPtr source);
+    /// <summary>Lets a texrender drawn once be drawn again (begin refuses one already drawn).</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void gs_texrender_reset(IntPtr texrender);
     [DllImport(Lib, CallingConvention = Cc)] [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool gs_texrender_begin(IntPtr texrender, uint cx, uint cy);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void gs_texrender_end(IntPtr texrender);
@@ -320,6 +422,10 @@ public static class Obs
     [DllImport(Lib, CallingConvention = Cc)] public static extern void gs_blend_state_push();
     [DllImport(Lib, CallingConvention = Cc)] public static extern void gs_blend_state_pop();
     [DllImport(Lib, CallingConvention = Cc)] public static extern void gs_blend_function(int src, int dest);
+    /// <summary>The source with one reference more (null when it is being destroyed), until obs_source_release.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_source_get_ref(IntPtr source);
+    /// <summary>Draws the source alone at its own size (its filters too); inside a texrender, on the graphics thread.</summary>
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_video_render(IntPtr source);
 
     // Callbacks
     [DllImport(Lib, CallingConvention = Cc)] [return: MarshalAs(UnmanagedType.U1)]

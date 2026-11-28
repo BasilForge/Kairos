@@ -1,0 +1,2942 @@
+[
+  {
+    "name": "grin",
+    "group": "faces",
+    "words": {
+      "en": "Grin, happy",
+      "ar": "ابتسامة عريضة, سعيد",
+      "de": "Grinsen, froh",
+      "es": "Sonrisa amplia, feliz",
+      "fr": "Grand sourire, content",
+      "pt-BR": "Sorriso largo, feliz",
+      "ru": "Широкая улыбка, радость",
+      "zh-Hans": "咧嘴笑, 开心"
+    }
+  },
+  {
+    "name": "smile",
+    "group": "faces",
+    "words": {
+      "en": "Smile, glad",
+      "ar": "ابتسامة, فرح",
+      "de": "Lächeln, Freude",
+      "es": "Sonrisa, alegre",
+      "fr": "Sourire, joie",
+      "pt-BR": "Sorriso, alegre",
+      "ru": "Улыбка, веселье",
+      "zh-Hans": "微笑, 高兴"
+    }
+  },
+  {
+    "name": "beaming",
+    "group": "faces",
+    "words": {
+      "en": "Beaming, teeth",
+      "ar": "ابتسامة مشرقة, أسنان",
+      "de": "Strahlen, Zähne",
+      "es": "Radiante, dientes",
+      "fr": "Rayonnant, dents",
+      "pt-BR": "Radiante, dentes",
+      "ru": "Сияю, зубы",
+      "zh-Hans": "露齿笑, 牙齿"
+    }
+  },
+  {
+    "name": "laughing",
+    "group": "faces",
+    "words": {
+      "en": "Laughing, haha",
+      "ar": "ضحك, هاها",
+      "de": "Lachen, haha",
+      "es": "Risa, jaja",
+      "fr": "Rire, haha",
+      "pt-BR": "Risada, haha",
+      "ru": "Смех, ха-ха",
+      "zh-Hans": "大笑, 哈哈"
+    }
+  },
+  {
+    "name": "nervous-laugh",
+    "group": "faces",
+    "words": {
+      "en": "Nervous laugh, sweat",
+      "ar": "ضحكة متوترة, عرق",
+      "de": "Verlegenes Lachen, Schweiß",
+      "es": "Risa nerviosa, sudor",
+      "fr": "Rire gêné, sueur",
+      "pt-BR": "Riso nervoso, suor",
+      "ru": "Нервный смех, пот",
+      "zh-Hans": "苦笑, 汗"
+    }
+  },
+  {
+    "name": "rolling-laugh",
+    "group": "faces",
+    "words": {
+      "en": "Rolling laugh, lol",
+      "ar": "ضحك شديد, قهقهة",
+      "de": "Lachanfall, lol",
+      "es": "Muerto de risa, lol",
+      "fr": "Mort de rire, mdr",
+      "pt-BR": "Rolando de rir, kkk",
+      "ru": "Валяюсь от смеха, лол",
+      "zh-Hans": "笑翻了, 笑死"
+    }
+  },
+  {
+    "name": "tears-of-joy",
+    "group": "faces",
+    "words": {
+      "en": "Tears of joy, lol",
+      "ar": "دموع الفرح, ضحك",
+      "de": "Freudentränen, lol",
+      "es": "Lágrimas de risa, jaja",
+      "fr": "Larmes de joie, mdr",
+      "pt-BR": "Lágrimas de alegria, kkk",
+      "ru": "Слёзы радости, ржу",
+      "zh-Hans": "笑哭, 喜极而泣"
+    }
+  },
+  {
+    "name": "slight-smile",
+    "group": "faces",
+    "words": {
+      "en": "Slight smile, fine",
+      "ar": "ابتسامة خفيفة, بخير",
+      "de": "Leichtes Lächeln, okay",
+      "es": "Sonrisa leve, bien",
+      "fr": "Léger sourire, bien",
+      "pt-BR": "Sorriso leve, bem",
+      "ru": "Лёгкая улыбка, норм",
+      "zh-Hans": "浅笑, 还好"
+    }
+  },
+  {
+    "name": "wink",
+    "group": "faces",
+    "words": {
+      "en": "Wink, joke",
+      "ar": "غمزة, مزاح",
+      "de": "Zwinkern, Scherz",
+      "es": "Guiño, broma",
+      "fr": "Clin d'œil, blague",
+      "pt-BR": "Piscadela, brincadeira",
+      "ru": "Подмигивание, шутка",
+      "zh-Hans": "眨眼, 玩笑"
+    }
+  },
+  {
+    "name": "blush",
+    "group": "faces",
+    "words": {
+      "en": "Blush, shy",
+      "ar": "خجل, حياء",
+      "de": "Erröten, schüchtern",
+      "es": "Sonrojo, tímido",
+      "fr": "Rougir, timide",
+      "pt-BR": "Corado, tímido",
+      "ru": "Румянец, стесняюсь",
+      "zh-Hans": "脸红, 害羞"
+    }
+  },
+  {
+    "name": "angel",
+    "group": "faces",
+    "words": {
+      "en": "Angel, innocent",
+      "ar": "ملاك, بريء",
+      "de": "Engel, unschuldig",
+      "es": "Ángel, inocente",
+      "fr": "Ange, innocent",
+      "pt-BR": "Anjo, inocente",
+      "ru": "Ангел, невинный",
+      "zh-Hans": "天使, 无辜"
+    }
+  },
+  {
+    "name": "loved",
+    "group": "faces",
+    "words": {
+      "en": "Loved, hearts",
+      "ar": "محبوب, قلوب",
+      "de": "Verliebt, Herzen",
+      "es": "Enamorado, corazones",
+      "fr": "Amoureux, cœurs",
+      "pt-BR": "Apaixonado, corações",
+      "ru": "Влюблён, сердечки",
+      "zh-Hans": "喜爱, 爱心"
+    }
+  },
+  {
+    "name": "heart-eyes",
+    "group": "faces",
+    "words": {
+      "en": "Heart eyes, love it",
+      "ar": "عيون قلوب, أحببته",
+      "de": "Herzaugen, verliebt",
+      "es": "Ojos de corazón, me encanta",
+      "fr": "Yeux en cœur, j'adore",
+      "pt-BR": "Olhos de coração, amei",
+      "ru": "Глаза-сердечки, обожаю",
+      "zh-Hans": "花痴, 好喜欢"
+    }
+  },
+  {
+    "name": "star-eyes",
+    "group": "faces",
+    "words": {
+      "en": "Star eyes, wow",
+      "ar": "عيون نجوم, مذهل",
+      "de": "Sternaugen, wow",
+      "es": "Ojos de estrella, guau",
+      "fr": "Yeux étoilés, waouh",
+      "pt-BR": "Olhos de estrela, uau",
+      "ru": "Глаза-звёзды, вау",
+      "zh-Hans": "星星眼, 哇"
+    }
+  },
+  {
+    "name": "kiss",
+    "group": "faces",
+    "words": {
+      "en": "Kiss, mwah",
+      "ar": "قبلة, حب",
+      "de": "Kuss, Bussi",
+      "es": "Beso, muac",
+      "fr": "Bisou, baiser",
+      "pt-BR": "Beijo, smack",
+      "ru": "Поцелуй, чмок",
+      "zh-Hans": "飞吻, 亲亲"
+    }
+  },
+  {
+    "name": "yum",
+    "group": "faces",
+    "words": {
+      "en": "Yum, tasty",
+      "ar": "لذيذ, شهي",
+      "de": "Lecker, mmh",
+      "es": "Rico, ñam",
+      "fr": "Miam, délicieux",
+      "pt-BR": "Delícia, hmm",
+      "ru": "Вкусно, ням",
+      "zh-Hans": "好吃, 美味"
+    }
+  },
+  {
+    "name": "tongue-out",
+    "group": "faces",
+    "words": {
+      "en": "Tongue out, kidding",
+      "ar": "لسان, أمزح",
+      "de": "Zunge raus, Spaß",
+      "es": "Lengua fuera, broma",
+      "fr": "Langue tirée, blague",
+      "pt-BR": "Língua de fora, zoeira",
+      "ru": "Язык, шучу",
+      "zh-Hans": "吐舌, 调皮"
+    }
+  },
+  {
+    "name": "goofy",
+    "group": "faces",
+    "words": {
+      "en": "Goofy, crazy",
+      "ar": "مجنون, مضحك",
+      "de": "Albern, verrückt",
+      "es": "Loco, payaso",
+      "fr": "Dingue, fou",
+      "pt-BR": "Maluco, doido",
+      "ru": "Чокнутый, дурачусь",
+      "zh-Hans": "搞怪, 疯狂"
+    }
+  },
+  {
+    "name": "money-face",
+    "group": "faces",
+    "words": {
+      "en": "Money face, rich",
+      "ar": "وجه المال, ثري",
+      "de": "Geldgesicht, reich",
+      "es": "Cara de dinero, rico",
+      "fr": "Tête à fric, riche",
+      "pt-BR": "Cara de dinheiro, rico",
+      "ru": "Деньги в глазах, богач",
+      "zh-Hans": "财迷, 有钱"
+    }
+  },
+  {
+    "name": "hug",
+    "group": "faces",
+    "words": {
+      "en": "Hug, thanks",
+      "ar": "عناق, شكرا",
+      "de": "Umarmung, danke",
+      "es": "Abrazo, gracias",
+      "fr": "Câlin, merci",
+      "pt-BR": "Abraço, obrigado",
+      "ru": "Обнимаю, спасибо",
+      "zh-Hans": "拥抱, 谢谢"
+    }
+  },
+  {
+    "name": "shush",
+    "group": "faces",
+    "words": {
+      "en": "Shush, quiet",
+      "ar": "صه, هدوء",
+      "de": "Pst, leise",
+      "es": "Chitón, silencio",
+      "fr": "Chut, silence",
+      "pt-BR": "Psiu, silêncio",
+      "ru": "Тсс, тихо",
+      "zh-Hans": "嘘, 安静"
+    }
+  },
+  {
+    "name": "thinking",
+    "group": "faces",
+    "words": {
+      "en": "Thinking, hmm",
+      "ar": "تفكير, همم",
+      "de": "Nachdenken, hmm",
+      "es": "Pensando, mmm",
+      "fr": "Réflexion, hum",
+      "pt-BR": "Pensando, hmm",
+      "ru": "Думаю, хм",
+      "zh-Hans": "思考, 嗯"
+    }
+  },
+  {
+    "name": "neutral",
+    "group": "faces",
+    "words": {
+      "en": "Neutral, meh",
+      "ar": "محايد, عادي",
+      "de": "Neutral, naja",
+      "es": "Neutral, bah",
+      "fr": "Neutre, bof",
+      "pt-BR": "Neutro, tanto faz",
+      "ru": "Нейтрально, ну такое",
+      "zh-Hans": "无语, 平淡"
+    }
+  },
+  {
+    "name": "smirk",
+    "group": "faces",
+    "words": {
+      "en": "Smirk, sly",
+      "ar": "ابتسامة ماكرة, دهاء",
+      "de": "Schmunzeln, schlau",
+      "es": "Sonrisa pícara, astuto",
+      "fr": "Sourire en coin, malin",
+      "pt-BR": "Sorriso maroto, esperto",
+      "ru": "Ухмылка, хитро",
+      "zh-Hans": "得意, 坏笑"
+    }
+  },
+  {
+    "name": "eye-roll",
+    "group": "faces",
+    "words": {
+      "en": "Eye roll, whatever",
+      "ar": "تدوير العينين, ملل",
+      "de": "Augenrollen, egal",
+      "es": "Ojos en blanco, da igual",
+      "fr": "Yeux au ciel, peu importe",
+      "pt-BR": "Revirar os olhos, tanto faz",
+      "ru": "Закатил глаза, ну да",
+      "zh-Hans": "翻白眼, 随便"
+    }
+  },
+  {
+    "name": "grimace",
+    "group": "faces",
+    "words": {
+      "en": "Grimace, awkward",
+      "ar": "تكشيرة, محرج",
+      "de": "Grimasse, peinlich",
+      "es": "Mueca, incómodo",
+      "fr": "Grimace, gênant",
+      "pt-BR": "Careta, constrangido",
+      "ru": "Гримаса, неловко",
+      "zh-Hans": "龇牙, 尴尬"
+    }
+  },
+  {
+    "name": "sleeping",
+    "group": "faces",
+    "words": {
+      "en": "Sleeping, tired",
+      "ar": "نائم, متعب",
+      "de": "Schlafen, müde",
+      "es": "Dormido, cansado",
+      "fr": "Endormi, fatigué",
+      "pt-BR": "Dormindo, cansado",
+      "ru": "Сплю, устал",
+      "zh-Hans": "睡觉, 困"
+    }
+  },
+  {
+    "name": "sick",
+    "group": "faces",
+    "words": {
+      "en": "Sick, gross",
+      "ar": "مريض, مقرف",
+      "de": "Übel, eklig",
+      "es": "Mareado, asco",
+      "fr": "Malade, beurk",
+      "pt-BR": "Enjoado, nojo",
+      "ru": "Тошнит, фу",
+      "zh-Hans": "恶心, 想吐"
+    }
+  },
+  {
+    "name": "hot-face",
+    "group": "faces",
+    "words": {
+      "en": "Hot, sweating",
+      "ar": "حر, تعرق",
+      "de": "Heiß, schwitzen",
+      "es": "Calor, sudando",
+      "fr": "Chaud, en sueur",
+      "pt-BR": "Calor, suando",
+      "ru": "Жарко, потею",
+      "zh-Hans": "好热, 流汗"
+    }
+  },
+  {
+    "name": "cold-face",
+    "group": "faces",
+    "words": {
+      "en": "Cold, freezing",
+      "ar": "برد, تجمد",
+      "de": "Kalt, frieren",
+      "es": "Frío, congelado",
+      "fr": "Froid, gelé",
+      "pt-BR": "Frio, congelando",
+      "ru": "Холодно, замёрз",
+      "zh-Hans": "好冷, 冻僵"
+    }
+  },
+  {
+    "name": "mind-blown",
+    "group": "faces",
+    "words": {
+      "en": "Mind blown, shock",
+      "ar": "ذهول, صدمة",
+      "de": "Umgehauen, Schock",
+      "es": "Alucinado, impacto",
+      "fr": "Époustouflé, choc",
+      "pt-BR": "Mente explodida, choque",
+      "ru": "Взрыв мозга, шок",
+      "zh-Hans": "震惊, 脑洞大开"
+    }
+  },
+  {
+    "name": "cowboy",
+    "group": "faces",
+    "words": {
+      "en": "Cowboy, yeehaw",
+      "ar": "راعي بقر, قبعة",
+      "de": "Cowboy, Hut",
+      "es": "Vaquero, sombrero",
+      "fr": "Cow-boy, chapeau",
+      "pt-BR": "Caubói, chapéu",
+      "ru": "Ковбой, шляпа",
+      "zh-Hans": "牛仔, 帽子"
+    }
+  },
+  {
+    "name": "party-face",
+    "group": "faces",
+    "words": {
+      "en": "Party face, celebrate",
+      "ar": "وجه الاحتفال, حفلة",
+      "de": "Partygesicht, feiern",
+      "es": "Cara de fiesta, celebrar",
+      "fr": "Tête de fête, fêter",
+      "pt-BR": "Cara de festa, comemorar",
+      "ru": "Праздник, отмечаем",
+      "zh-Hans": "庆祝, 派对"
+    }
+  },
+  {
+    "name": "cool",
+    "group": "faces",
+    "words": {
+      "en": "Cool, sunglasses",
+      "ar": "رائع, نظارة شمسية",
+      "de": "Cool, Sonnenbrille",
+      "es": "Genial, gafas de sol",
+      "fr": "Cool, lunettes de soleil",
+      "pt-BR": "Maneiro, óculos escuros",
+      "ru": "Круто, тёмные очки",
+      "zh-Hans": "酷, 墨镜"
+    }
+  },
+  {
+    "name": "nerd",
+    "group": "faces",
+    "words": {
+      "en": "Nerd, glasses",
+      "ar": "مهووس, نظارة",
+      "de": "Nerd, Brille",
+      "es": "Empollón, gafas",
+      "fr": "Intello, lunettes",
+      "pt-BR": "Nerd, óculos",
+      "ru": "Ботан, очки",
+      "zh-Hans": "书呆子, 眼镜"
+    }
+  },
+  {
+    "name": "surprised",
+    "group": "faces",
+    "words": {
+      "en": "Surprised, oh",
+      "ar": "متفاجئ, أوه",
+      "de": "Überrascht, oh",
+      "es": "Sorprendido, oh",
+      "fr": "Surpris, oh",
+      "pt-BR": "Surpreso, oh",
+      "ru": "Удивлён, ого",
+      "zh-Hans": "惊讶, 哦"
+    }
+  },
+  {
+    "name": "embarrassed",
+    "group": "faces",
+    "words": {
+      "en": "Embarrassed, oops",
+      "ar": "محرج, عذرا",
+      "de": "Verlegen, ups",
+      "es": "Avergonzado, ups",
+      "fr": "Gêné, oups",
+      "pt-BR": "Envergonhado, ops",
+      "ru": "Смущён, упс",
+      "zh-Hans": "尴尬, 哎呀"
+    }
+  },
+  {
+    "name": "pleading",
+    "group": "faces",
+    "words": {
+      "en": "Pleading, please",
+      "ar": "توسل, من فضلك",
+      "de": "Flehen, bitte",
+      "es": "Súplica, porfa",
+      "fr": "Supplier, s'il te plaît",
+      "pt-BR": "Súplica, por favor",
+      "ru": "Умоляю, пожалуйста",
+      "zh-Hans": "恳求, 拜托"
+    }
+  },
+  {
+    "name": "crying",
+    "group": "faces",
+    "words": {
+      "en": "Crying, sad",
+      "ar": "بكاء, حزين",
+      "de": "Weinen, traurig",
+      "es": "Llorando, triste",
+      "fr": "Pleurer, triste",
+      "pt-BR": "Chorando, triste",
+      "ru": "Плачу, грустно",
+      "zh-Hans": "哭, 难过"
+    }
+  },
+  {
+    "name": "sobbing",
+    "group": "faces",
+    "words": {
+      "en": "Sobbing, tears",
+      "ar": "نحيب, دموع",
+      "de": "Schluchzen, Tränen",
+      "es": "Llanto, lágrimas",
+      "fr": "Sanglots, larmes",
+      "pt-BR": "Aos prantos, lágrimas",
+      "ru": "Рыдаю, слёзы",
+      "zh-Hans": "大哭, 眼泪"
+    }
+  },
+  {
+    "name": "scream",
+    "group": "faces",
+    "words": {
+      "en": "Scream, scared",
+      "ar": "صرخة, خائف",
+      "de": "Schrei, Angst",
+      "es": "Grito, miedo",
+      "fr": "Cri, peur",
+      "pt-BR": "Grito, medo",
+      "ru": "Крик, страшно",
+      "zh-Hans": "尖叫, 害怕"
+    }
+  },
+  {
+    "name": "rage",
+    "group": "faces",
+    "words": {
+      "en": "Rage, angry",
+      "ar": "غضب, غاضب",
+      "de": "Wut, wütend",
+      "es": "Rabia, enfadado",
+      "fr": "Rage, en colère",
+      "pt-BR": "Raiva, bravo",
+      "ru": "Ярость, злой",
+      "zh-Hans": "愤怒, 生气"
+    }
+  },
+  {
+    "name": "cursing",
+    "group": "faces",
+    "words": {
+      "en": "Cursing, furious",
+      "ar": "شتم, حانق",
+      "de": "Fluchen, rasend",
+      "es": "Insultos, furioso",
+      "fr": "Jurons, furieux",
+      "pt-BR": "Xingando, furioso",
+      "ru": "Ругаюсь, в бешенстве",
+      "zh-Hans": "骂人, 暴怒"
+    }
+  },
+  {
+    "name": "devil",
+    "group": "faces",
+    "words": {
+      "en": "Devil, evil",
+      "ar": "شيطان, شرير",
+      "de": "Teufel, böse",
+      "es": "Diablo, malo",
+      "fr": "Diable, méchant",
+      "pt-BR": "Diabo, malvado",
+      "ru": "Чёрт, злодей",
+      "zh-Hans": "恶魔, 坏"
+    }
+  },
+  {
+    "name": "skull",
+    "group": "faces",
+    "words": {
+      "en": "Skull, dead",
+      "ar": "جمجمة, ميت",
+      "de": "Schädel, tot",
+      "es": "Calavera, muerto",
+      "fr": "Crâne, mort",
+      "pt-BR": "Caveira, morto",
+      "ru": "Череп, мёртв",
+      "zh-Hans": "骷髅, 死了"
+    }
+  },
+  {
+    "name": "poop",
+    "group": "faces",
+    "words": {
+      "en": "Poop, oops",
+      "ar": "براز, قذارة",
+      "de": "Haufen, Mist",
+      "es": "Caca, mierda",
+      "fr": "Caca, crotte",
+      "pt-BR": "Cocô, droga",
+      "ru": "Какашка, отстой",
+      "zh-Hans": "便便, 糟糕"
+    }
+  },
+  {
+    "name": "clown",
+    "group": "faces",
+    "words": {
+      "en": "Clown, fool",
+      "ar": "مهرج, أحمق",
+      "de": "Clown, Narr",
+      "es": "Payaso, tonto",
+      "fr": "Clown, idiot",
+      "pt-BR": "Palhaço, bobo",
+      "ru": "Клоун, дурак",
+      "zh-Hans": "小丑, 傻瓜"
+    }
+  },
+  {
+    "name": "ghost",
+    "group": "faces",
+    "words": {
+      "en": "Ghost, boo",
+      "ar": "شبح, رعب",
+      "de": "Geist, buh",
+      "es": "Fantasma, bu",
+      "fr": "Fantôme, bouh",
+      "pt-BR": "Fantasma, bu",
+      "ru": "Призрак, бу",
+      "zh-Hans": "幽灵, 鬼"
+    }
+  },
+  {
+    "name": "alien",
+    "group": "faces",
+    "words": {
+      "en": "Alien, space",
+      "ar": "فضائي, فضاء",
+      "de": "Alien, Weltall",
+      "es": "Alienígena, espacio",
+      "fr": "Extraterrestre, espace",
+      "pt-BR": "Alienígena, espaço",
+      "ru": "Пришелец, космос",
+      "zh-Hans": "外星人, 太空"
+    }
+  },
+  {
+    "name": "robot",
+    "group": "faces",
+    "words": {
+      "en": "Robot, bot",
+      "ar": "روبوت, آلي",
+      "de": "Roboter, Bot",
+      "es": "Robot, bot",
+      "fr": "Robot, bot",
+      "pt-BR": "Robô, bot",
+      "ru": "Робот, бот",
+      "zh-Hans": "机器人, 机器"
+    }
+  },
+  {
+    "name": "see-no-evil",
+    "group": "faces",
+    "words": {
+      "en": "See no evil, monkey",
+      "ar": "لا أرى, قرد",
+      "de": "Nichts sehen, Affe",
+      "es": "No veo, mono",
+      "fr": "Ne rien voir, singe",
+      "pt-BR": "Não vejo, macaco",
+      "ru": "Не вижу, обезьяна",
+      "zh-Hans": "非礼勿视, 猴子"
+    }
+  },
+  {
+    "name": "waving-hand",
+    "group": "hands",
+    "words": {
+      "en": "Wave, hello",
+      "ar": "تلويح, مرحبا",
+      "de": "Winken, hallo",
+      "es": "Saludo, hola",
+      "fr": "Salut, coucou",
+      "pt-BR": "Aceno, olá",
+      "ru": "Машу, привет",
+      "zh-Hans": "挥手, 你好"
+    }
+  },
+  {
+    "name": "ok-hand",
+    "group": "hands",
+    "words": {
+      "en": "OK, perfect",
+      "ar": "موافق, ممتاز",
+      "de": "OK, perfekt",
+      "es": "OK, perfecto",
+      "fr": "OK, parfait",
+      "pt-BR": "OK, perfeito",
+      "ru": "Окей, отлично",
+      "zh-Hans": "好的, 完美"
+    }
+  },
+  {
+    "name": "peace",
+    "group": "hands",
+    "words": {
+      "en": "Peace, victory",
+      "ar": "سلام, نصر",
+      "de": "Peace, Sieg",
+      "es": "Paz, victoria",
+      "fr": "Paix, victoire",
+      "pt-BR": "Paz, vitória",
+      "ru": "Мир, победа",
+      "zh-Hans": "胜利, 耶"
+    }
+  },
+  {
+    "name": "fingers-crossed",
+    "group": "hands",
+    "words": {
+      "en": "Fingers crossed, luck",
+      "ar": "أصابع متقاطعة, حظ",
+      "de": "Daumen drücken, Glück",
+      "es": "Dedos cruzados, suerte",
+      "fr": "Doigts croisés, chance",
+      "pt-BR": "Dedos cruzados, sorte",
+      "ru": "Скрестил пальцы, удача",
+      "zh-Hans": "祈祷好运, 运气"
+    }
+  },
+  {
+    "name": "love-you",
+    "group": "hands",
+    "words": {
+      "en": "Love you, sign",
+      "ar": "أحبك, إشارة",
+      "de": "Hab dich lieb, Zeichen",
+      "es": "Te quiero, gesto",
+      "fr": "Je t'aime, signe",
+      "pt-BR": "Te amo, gesto",
+      "ru": "Люблю тебя, жест",
+      "zh-Hans": "爱你, 手势"
+    }
+  },
+  {
+    "name": "rock-on",
+    "group": "hands",
+    "words": {
+      "en": "Rock on, metal",
+      "ar": "روك, حماس",
+      "de": "Rock, Metal",
+      "es": "Rock, cuernos",
+      "fr": "Rock, métal",
+      "pt-BR": "Rock, metal",
+      "ru": "Рок, коза",
+      "zh-Hans": "摇滚, 金属"
+    }
+  },
+  {
+    "name": "call-me",
+    "group": "hands",
+    "words": {
+      "en": "Call me, shaka",
+      "ar": "اتصل بي, هاتف",
+      "de": "Ruf mich an, Shaka",
+      "es": "Llámame, shaka",
+      "fr": "Appelle-moi, shaka",
+      "pt-BR": "Me liga, hang loose",
+      "ru": "Позвони, шака",
+      "zh-Hans": "打给我, 电话"
+    }
+  },
+  {
+    "name": "point-left",
+    "group": "hands",
+    "words": {
+      "en": "Point left, this",
+      "ar": "إشارة لليسار, هذا",
+      "de": "Nach links, das",
+      "es": "Señalar izquierda, esto",
+      "fr": "Pointer à gauche, ça",
+      "pt-BR": "Apontar à esquerda, isso",
+      "ru": "Влево, это",
+      "zh-Hans": "指左, 这个"
+    }
+  },
+  {
+    "name": "point-right",
+    "group": "hands",
+    "words": {
+      "en": "Point right, that",
+      "ar": "إشارة لليمين, ذاك",
+      "de": "Nach rechts, dort",
+      "es": "Señalar derecha, eso",
+      "fr": "Pointer à droite, là",
+      "pt-BR": "Apontar à direita, aquilo",
+      "ru": "Вправо, то",
+      "zh-Hans": "指右, 那个"
+    }
+  },
+  {
+    "name": "point-up",
+    "group": "hands",
+    "words": {
+      "en": "Point up, above",
+      "ar": "إشارة للأعلى, فوق",
+      "de": "Nach oben, drüber",
+      "es": "Señalar arriba, encima",
+      "fr": "Pointer en haut, dessus",
+      "pt-BR": "Apontar para cima, acima",
+      "ru": "Вверх, выше",
+      "zh-Hans": "指上, 上面"
+    }
+  },
+  {
+    "name": "point-down",
+    "group": "hands",
+    "words": {
+      "en": "Point down, below",
+      "ar": "إشارة للأسفل, تحت",
+      "de": "Nach unten, drunter",
+      "es": "Señalar abajo, debajo",
+      "fr": "Pointer en bas, dessous",
+      "pt-BR": "Apontar para baixo, abaixo",
+      "ru": "Вниз, ниже",
+      "zh-Hans": "指下, 下面"
+    }
+  },
+  {
+    "name": "thumbs-up",
+    "group": "hands",
+    "words": {
+      "en": "Thumbs up, like",
+      "ar": "إعجاب, جيد",
+      "de": "Daumen hoch, gut",
+      "es": "Pulgar arriba, me gusta",
+      "fr": "Pouce levé, j'aime",
+      "pt-BR": "Joinha, curti",
+      "ru": "Палец вверх, лайк",
+      "zh-Hans": "点赞, 好"
+    }
+  },
+  {
+    "name": "thumbs-down",
+    "group": "hands",
+    "words": {
+      "en": "Thumbs down, dislike",
+      "ar": "عدم إعجاب, سيئ",
+      "de": "Daumen runter, schlecht",
+      "es": "Pulgar abajo, no me gusta",
+      "fr": "Pouce baissé, je n'aime pas",
+      "pt-BR": "Polegar para baixo, não curti",
+      "ru": "Палец вниз, дизлайк",
+      "zh-Hans": "踩, 差"
+    }
+  },
+  {
+    "name": "raised-fist",
+    "group": "hands",
+    "words": {
+      "en": "Raised fist, power",
+      "ar": "قبضة مرفوعة, قوة",
+      "de": "Erhobene Faust, Kraft",
+      "es": "Puño en alto, fuerza",
+      "fr": "Poing levé, force",
+      "pt-BR": "Punho erguido, força",
+      "ru": "Кулак вверх, сила",
+      "zh-Hans": "举拳, 力量"
+    }
+  },
+  {
+    "name": "fist-bump",
+    "group": "hands",
+    "words": {
+      "en": "Fist bump, punch",
+      "ar": "تحية بالقبضة, لكمة",
+      "de": "Faustgruß, Schlag",
+      "es": "Choque de puños, golpe",
+      "fr": "Check du poing, coup",
+      "pt-BR": "Soquinho, soco",
+      "ru": "Кулачок, удар",
+      "zh-Hans": "碰拳, 出拳"
+    }
+  },
+  {
+    "name": "clap",
+    "group": "hands",
+    "words": {
+      "en": "Clap, bravo",
+      "ar": "تصفيق, أحسنت",
+      "de": "Klatschen, bravo",
+      "es": "Aplauso, bravo",
+      "fr": "Applaudir, bravo",
+      "pt-BR": "Palmas, bravo",
+      "ru": "Аплодисменты, браво",
+      "zh-Hans": "鼓掌, 棒"
+    }
+  },
+  {
+    "name": "raised-hands",
+    "group": "hands",
+    "words": {
+      "en": "Hands up, hooray",
+      "ar": "رفع اليدين, مرحى",
+      "de": "Hände hoch, hurra",
+      "es": "Manos arriba, hurra",
+      "fr": "Mains levées, hourra",
+      "pt-BR": "Mãos para cima, viva",
+      "ru": "Руки вверх, ура",
+      "zh-Hans": "举手, 万岁"
+    }
+  },
+  {
+    "name": "folded-hands",
+    "group": "hands",
+    "words": {
+      "en": "Please, thanks",
+      "ar": "رجاء, شكرا",
+      "de": "Bitte, danke",
+      "es": "Por favor, gracias",
+      "fr": "S'il te plaît, merci",
+      "pt-BR": "Por favor, obrigado",
+      "ru": "Пожалуйста, спасибо",
+      "zh-Hans": "拜托, 感谢"
+    }
+  },
+  {
+    "name": "handshake",
+    "group": "hands",
+    "words": {
+      "en": "Handshake, deal",
+      "ar": "مصافحة, اتفاق",
+      "de": "Handschlag, Deal",
+      "es": "Apretón de manos, trato",
+      "fr": "Poignée de main, accord",
+      "pt-BR": "Aperto de mão, fechado",
+      "ru": "Рукопожатие, договор",
+      "zh-Hans": "握手, 成交"
+    }
+  },
+  {
+    "name": "muscle",
+    "group": "hands",
+    "words": {
+      "en": "Muscle, strong",
+      "ar": "عضلة, قوي",
+      "de": "Muskel, stark",
+      "es": "Músculo, fuerte",
+      "fr": "Muscle, fort",
+      "pt-BR": "Músculo, forte",
+      "ru": "Бицепс, сильный",
+      "zh-Hans": "肌肉, 强"
+    }
+  },
+  {
+    "name": "eyes",
+    "group": "hands",
+    "words": {
+      "en": "Eyes, look",
+      "ar": "عيون, انظر",
+      "de": "Augen, schau",
+      "es": "Ojos, mira",
+      "fr": "Yeux, regarde",
+      "pt-BR": "Olhos, olha",
+      "ru": "Глаза, смотри",
+      "zh-Hans": "眼睛, 看"
+    }
+  },
+  {
+    "name": "brain",
+    "group": "hands",
+    "words": {
+      "en": "Brain, smart",
+      "ar": "دماغ, ذكي",
+      "de": "Gehirn, schlau",
+      "es": "Cerebro, listo",
+      "fr": "Cerveau, malin",
+      "pt-BR": "Cérebro, esperto",
+      "ru": "Мозг, умный",
+      "zh-Hans": "大脑, 聪明"
+    }
+  },
+  {
+    "name": "shrug",
+    "group": "hands",
+    "words": {
+      "en": "Shrug, no idea",
+      "ar": "لا أدري, هز الكتفين",
+      "de": "Achselzucken, keine Ahnung",
+      "es": "Encogerse, ni idea",
+      "fr": "Haussement, aucune idée",
+      "pt-BR": "Dar de ombros, sei lá",
+      "ru": "Пожал плечами, не знаю",
+      "zh-Hans": "耸肩, 不知道"
+    }
+  },
+  {
+    "name": "facepalm",
+    "group": "hands",
+    "words": {
+      "en": "Facepalm, oh no",
+      "ar": "يد على الوجه, يا إلهي",
+      "de": "Facepalm, oh nein",
+      "es": "Facepalm, ay no",
+      "fr": "Facepalm, oh non",
+      "pt-BR": "Facepalm, ai não",
+      "ru": "Фейспалм, о нет",
+      "zh-Hans": "捂脸, 无语"
+    }
+  },
+  {
+    "name": "dog",
+    "group": "nature",
+    "words": {
+      "en": "Dog, puppy",
+      "ar": "كلب, جرو",
+      "de": "Hund, Welpe",
+      "es": "Perro, cachorro",
+      "fr": "Chien, chiot",
+      "pt-BR": "Cachorro, filhote",
+      "ru": "Собака, щенок",
+      "zh-Hans": "狗, 小狗"
+    }
+  },
+  {
+    "name": "cat",
+    "group": "nature",
+    "words": {
+      "en": "Cat, kitten",
+      "ar": "قطة, هرة",
+      "de": "Katze, Kätzchen",
+      "es": "Gato, gatito",
+      "fr": "Chat, chaton",
+      "pt-BR": "Gato, gatinho",
+      "ru": "Кошка, котёнок",
+      "zh-Hans": "猫, 小猫"
+    }
+  },
+  {
+    "name": "mouse",
+    "group": "nature",
+    "words": {
+      "en": "Mouse, squeak",
+      "ar": "فأر, قارض",
+      "de": "Maus, piep",
+      "es": "Ratón, roedor",
+      "fr": "Souris, rongeur",
+      "pt-BR": "Rato, roedor",
+      "ru": "Мышь, пи-пи",
+      "zh-Hans": "老鼠, 鼠"
+    }
+  },
+  {
+    "name": "rabbit",
+    "group": "nature",
+    "words": {
+      "en": "Rabbit, bunny",
+      "ar": "أرنب, أرنوب",
+      "de": "Hase, Häschen",
+      "es": "Conejo, conejito",
+      "fr": "Lapin, lapinou",
+      "pt-BR": "Coelho, coelhinho",
+      "ru": "Кролик, зайчик",
+      "zh-Hans": "兔子, 小兔"
+    }
+  },
+  {
+    "name": "fox",
+    "group": "nature",
+    "words": {
+      "en": "Fox, sly",
+      "ar": "ثعلب, ماكر",
+      "de": "Fuchs, schlau",
+      "es": "Zorro, astuto",
+      "fr": "Renard, rusé",
+      "pt-BR": "Raposa, esperta",
+      "ru": "Лиса, хитрая",
+      "zh-Hans": "狐狸, 狡猾"
+    }
+  },
+  {
+    "name": "bear",
+    "group": "nature",
+    "words": {
+      "en": "Bear, teddy",
+      "ar": "دب, دبدوب",
+      "de": "Bär, Teddy",
+      "es": "Oso, osito",
+      "fr": "Ours, nounours",
+      "pt-BR": "Urso, ursinho",
+      "ru": "Медведь, мишка",
+      "zh-Hans": "熊, 小熊"
+    }
+  },
+  {
+    "name": "panda",
+    "group": "nature",
+    "words": {
+      "en": "Panda, bamboo",
+      "ar": "باندا, خيزران",
+      "de": "Panda, Bambus",
+      "es": "Panda, bambú",
+      "fr": "Panda, bambou",
+      "pt-BR": "Panda, bambu",
+      "ru": "Панда, бамбук",
+      "zh-Hans": "熊猫, 竹子"
+    }
+  },
+  {
+    "name": "tiger",
+    "group": "nature",
+    "words": {
+      "en": "Tiger, roar",
+      "ar": "نمر, زئير",
+      "de": "Tiger, Gebrüll",
+      "es": "Tigre, rugido",
+      "fr": "Tigre, rugissement",
+      "pt-BR": "Tigre, rugido",
+      "ru": "Тигр, рык",
+      "zh-Hans": "老虎, 吼"
+    }
+  },
+  {
+    "name": "lion",
+    "group": "nature",
+    "words": {
+      "en": "Lion, king",
+      "ar": "أسد, ملك",
+      "de": "Löwe, König",
+      "es": "León, rey",
+      "fr": "Lion, roi",
+      "pt-BR": "Leão, rei",
+      "ru": "Лев, царь",
+      "zh-Hans": "狮子, 王"
+    }
+  },
+  {
+    "name": "cow",
+    "group": "nature",
+    "words": {
+      "en": "Cow, moo",
+      "ar": "بقرة, خوار",
+      "de": "Kuh, muh",
+      "es": "Vaca, mu",
+      "fr": "Vache, meuh",
+      "pt-BR": "Vaca, mu",
+      "ru": "Корова, му",
+      "zh-Hans": "奶牛, 哞"
+    }
+  },
+  {
+    "name": "frog",
+    "group": "nature",
+    "words": {
+      "en": "Frog, ribbit",
+      "ar": "ضفدع, نقيق",
+      "de": "Frosch, quak",
+      "es": "Rana, croac",
+      "fr": "Grenouille, coâ",
+      "pt-BR": "Sapo, croac",
+      "ru": "Лягушка, ква",
+      "zh-Hans": "青蛙, 呱"
+    }
+  },
+  {
+    "name": "monkey",
+    "group": "nature",
+    "words": {
+      "en": "Monkey, ape",
+      "ar": "قرد, سعدان",
+      "de": "Affe, Äffchen",
+      "es": "Mono, simio",
+      "fr": "Singe, ouistiti",
+      "pt-BR": "Macaco, mico",
+      "ru": "Обезьяна, мартышка",
+      "zh-Hans": "猴子, 猴"
+    }
+  },
+  {
+    "name": "chicken",
+    "group": "nature",
+    "words": {
+      "en": "Chicken, hen",
+      "ar": "دجاجة, فرخة",
+      "de": "Huhn, Henne",
+      "es": "Gallina, pollo",
+      "fr": "Poule, poulet",
+      "pt-BR": "Galinha, frango",
+      "ru": "Курица, цыплёнок",
+      "zh-Hans": "鸡, 母鸡"
+    }
+  },
+  {
+    "name": "penguin",
+    "group": "nature",
+    "words": {
+      "en": "Penguin, ice",
+      "ar": "بطريق, جليد",
+      "de": "Pinguin, Eis",
+      "es": "Pingüino, hielo",
+      "fr": "Manchot, glace",
+      "pt-BR": "Pinguim, gelo",
+      "ru": "Пингвин, лёд",
+      "zh-Hans": "企鹅, 冰"
+    }
+  },
+  {
+    "name": "eagle",
+    "group": "nature",
+    "words": {
+      "en": "Eagle, bird",
+      "ar": "نسر, طائر",
+      "de": "Adler, Vogel",
+      "es": "Águila, ave",
+      "fr": "Aigle, oiseau",
+      "pt-BR": "Águia, ave",
+      "ru": "Орёл, птица",
+      "zh-Hans": "老鹰, 鸟"
+    }
+  },
+  {
+    "name": "owl",
+    "group": "nature",
+    "words": {
+      "en": "Owl, wise",
+      "ar": "بومة, حكيم",
+      "de": "Eule, weise",
+      "es": "Búho, sabio",
+      "fr": "Hibou, sage",
+      "pt-BR": "Coruja, sábia",
+      "ru": "Сова, мудрая",
+      "zh-Hans": "猫头鹰, 智慧"
+    }
+  },
+  {
+    "name": "unicorn",
+    "group": "nature",
+    "words": {
+      "en": "Unicorn, magic",
+      "ar": "وحيد القرن, سحر",
+      "de": "Einhorn, Magie",
+      "es": "Unicornio, magia",
+      "fr": "Licorne, magie",
+      "pt-BR": "Unicórnio, magia",
+      "ru": "Единорог, магия",
+      "zh-Hans": "独角兽, 魔法"
+    }
+  },
+  {
+    "name": "bee",
+    "group": "nature",
+    "words": {
+      "en": "Bee, honey",
+      "ar": "نحلة, عسل",
+      "de": "Biene, Honig",
+      "es": "Abeja, miel",
+      "fr": "Abeille, miel",
+      "pt-BR": "Abelha, mel",
+      "ru": "Пчела, мёд",
+      "zh-Hans": "蜜蜂, 蜂蜜"
+    }
+  },
+  {
+    "name": "butterfly",
+    "group": "nature",
+    "words": {
+      "en": "Butterfly, pretty",
+      "ar": "فراشة, جميلة",
+      "de": "Schmetterling, hübsch",
+      "es": "Mariposa, bonita",
+      "fr": "Papillon, joli",
+      "pt-BR": "Borboleta, bonita",
+      "ru": "Бабочка, красивая",
+      "zh-Hans": "蝴蝶, 漂亮"
+    }
+  },
+  {
+    "name": "turtle",
+    "group": "nature",
+    "words": {
+      "en": "Turtle, slow",
+      "ar": "سلحفاة, بطيء",
+      "de": "Schildkröte, langsam",
+      "es": "Tortuga, lenta",
+      "fr": "Tortue, lente",
+      "pt-BR": "Tartaruga, lenta",
+      "ru": "Черепаха, медленно",
+      "zh-Hans": "乌龟, 慢"
+    }
+  },
+  {
+    "name": "snake",
+    "group": "nature",
+    "words": {
+      "en": "Snake, hiss",
+      "ar": "ثعبان, أفعى",
+      "de": "Schlange, zisch",
+      "es": "Serpiente, víbora",
+      "fr": "Serpent, vipère",
+      "pt-BR": "Cobra, serpente",
+      "ru": "Змея, шипит",
+      "zh-Hans": "蛇, 嘶"
+    }
+  },
+  {
+    "name": "octopus",
+    "group": "nature",
+    "words": {
+      "en": "Octopus, sea",
+      "ar": "أخطبوط, بحر",
+      "de": "Krake, Meer",
+      "es": "Pulpo, mar",
+      "fr": "Pieuvre, mer",
+      "pt-BR": "Polvo, mar",
+      "ru": "Осьминог, море",
+      "zh-Hans": "章鱼, 海"
+    }
+  },
+  {
+    "name": "dolphin",
+    "group": "nature",
+    "words": {
+      "en": "Dolphin, sea",
+      "ar": "دلفين, محيط",
+      "de": "Delfin, Ozean",
+      "es": "Delfín, océano",
+      "fr": "Dauphin, océan",
+      "pt-BR": "Golfinho, oceano",
+      "ru": "Дельфин, океан",
+      "zh-Hans": "海豚, 海洋"
+    }
+  },
+  {
+    "name": "shark",
+    "group": "nature",
+    "words": {
+      "en": "Shark, danger",
+      "ar": "قرش, خطر",
+      "de": "Hai, Gefahr",
+      "es": "Tiburón, peligro",
+      "fr": "Requin, danger",
+      "pt-BR": "Tubarão, perigo",
+      "ru": "Акула, опасность",
+      "zh-Hans": "鲨鱼, 危险"
+    }
+  },
+  {
+    "name": "dinosaur",
+    "group": "nature",
+    "words": {
+      "en": "Dinosaur, T-Rex",
+      "ar": "ديناصور, تي ركس",
+      "de": "Dinosaurier, T-Rex",
+      "es": "Dinosaurio, T-Rex",
+      "fr": "Dinosaure, T-Rex",
+      "pt-BR": "Dinossauro, T-Rex",
+      "ru": "Динозавр, тираннозавр",
+      "zh-Hans": "恐龙, 霸王龙"
+    }
+  },
+  {
+    "name": "dragon",
+    "group": "nature",
+    "words": {
+      "en": "Dragon, myth",
+      "ar": "تنين, أسطورة",
+      "de": "Drache, Sage",
+      "es": "Dragón, mito",
+      "fr": "Dragon, mythe",
+      "pt-BR": "Dragão, mito",
+      "ru": "Дракон, миф",
+      "zh-Hans": "龙, 神话"
+    }
+  },
+  {
+    "name": "cactus",
+    "group": "nature",
+    "words": {
+      "en": "Cactus, desert",
+      "ar": "صبار, صحراء",
+      "de": "Kaktus, Wüste",
+      "es": "Cactus, desierto",
+      "fr": "Cactus, désert",
+      "pt-BR": "Cacto, deserto",
+      "ru": "Кактус, пустыня",
+      "zh-Hans": "仙人掌, 沙漠"
+    }
+  },
+  {
+    "name": "tree",
+    "group": "nature",
+    "words": {
+      "en": "Tree, forest",
+      "ar": "شجرة, غابة",
+      "de": "Baum, Wald",
+      "es": "Árbol, bosque",
+      "fr": "Arbre, forêt",
+      "pt-BR": "Árvore, floresta",
+      "ru": "Дерево, лес",
+      "zh-Hans": "树, 森林"
+    }
+  },
+  {
+    "name": "palm-tree",
+    "group": "nature",
+    "words": {
+      "en": "Palm tree, beach",
+      "ar": "نخلة, شاطئ",
+      "de": "Palme, Strand",
+      "es": "Palmera, playa",
+      "fr": "Palmier, plage",
+      "pt-BR": "Palmeira, praia",
+      "ru": "Пальма, пляж",
+      "zh-Hans": "棕榈树, 海滩"
+    }
+  },
+  {
+    "name": "clover",
+    "group": "nature",
+    "words": {
+      "en": "Clover, luck",
+      "ar": "برسيم, حظ",
+      "de": "Kleeblatt, Glück",
+      "es": "Trébol, suerte",
+      "fr": "Trèfle, chance",
+      "pt-BR": "Trevo, sorte",
+      "ru": "Клевер, удача",
+      "zh-Hans": "四叶草, 幸运"
+    }
+  },
+  {
+    "name": "rose",
+    "group": "nature",
+    "words": {
+      "en": "Rose, flower",
+      "ar": "وردة, زهرة",
+      "de": "Rose, Blume",
+      "es": "Rosa, flor",
+      "fr": "Rose, fleur",
+      "pt-BR": "Rosa, flor",
+      "ru": "Роза, цветок",
+      "zh-Hans": "玫瑰, 花"
+    }
+  },
+  {
+    "name": "sunflower",
+    "group": "nature",
+    "words": {
+      "en": "Sunflower, summer",
+      "ar": "دوار الشمس, صيف",
+      "de": "Sonnenblume, Sommer",
+      "es": "Girasol, verano",
+      "fr": "Tournesol, été",
+      "pt-BR": "Girassol, verão",
+      "ru": "Подсолнух, лето",
+      "zh-Hans": "向日葵, 夏天"
+    }
+  },
+  {
+    "name": "blossom",
+    "group": "nature",
+    "words": {
+      "en": "Blossom, spring",
+      "ar": "زهر الكرز, ربيع",
+      "de": "Blüte, Frühling",
+      "es": "Flor de cerezo, primavera",
+      "fr": "Fleur de cerisier, printemps",
+      "pt-BR": "Flor de cerejeira, primavera",
+      "ru": "Сакура, весна",
+      "zh-Hans": "樱花, 春天"
+    }
+  },
+  {
+    "name": "leaf",
+    "group": "nature",
+    "words": {
+      "en": "Leaf, autumn",
+      "ar": "ورقة شجر, خريف",
+      "de": "Blatt, Herbst",
+      "es": "Hoja, otoño",
+      "fr": "Feuille, automne",
+      "pt-BR": "Folha, outono",
+      "ru": "Лист, осень",
+      "zh-Hans": "枫叶, 秋天"
+    }
+  },
+  {
+    "name": "sun",
+    "group": "nature",
+    "words": {
+      "en": "Sun, sunny",
+      "ar": "شمس, مشمس",
+      "de": "Sonne, sonnig",
+      "es": "Sol, soleado",
+      "fr": "Soleil, ensoleillé",
+      "pt-BR": "Sol, ensolarado",
+      "ru": "Солнце, ясно",
+      "zh-Hans": "太阳, 晴"
+    }
+  },
+  {
+    "name": "moon",
+    "group": "nature",
+    "words": {
+      "en": "Moon, night",
+      "ar": "قمر, ليل",
+      "de": "Mond, Nacht",
+      "es": "Luna, noche",
+      "fr": "Lune, nuit",
+      "pt-BR": "Lua, noite",
+      "ru": "Луна, ночь",
+      "zh-Hans": "月亮, 夜晚"
+    }
+  },
+  {
+    "name": "star",
+    "group": "nature",
+    "words": {
+      "en": "Star, favourite",
+      "ar": "نجمة, مفضل",
+      "de": "Stern, Favorit",
+      "es": "Estrella, favorito",
+      "fr": "Étoile, favori",
+      "pt-BR": "Estrela, favorito",
+      "ru": "Звезда, избранное",
+      "zh-Hans": "星星, 收藏"
+    }
+  },
+  {
+    "name": "lightning",
+    "group": "nature",
+    "words": {
+      "en": "Lightning, fast",
+      "ar": "برق, سريع",
+      "de": "Blitz, schnell",
+      "es": "Rayo, rápido",
+      "fr": "Éclair, rapide",
+      "pt-BR": "Raio, rápido",
+      "ru": "Молния, быстро",
+      "zh-Hans": "闪电, 快"
+    }
+  },
+  {
+    "name": "fire",
+    "group": "nature",
+    "words": {
+      "en": "Fire, flame",
+      "ar": "نار, لهب",
+      "de": "Feuer, Flamme",
+      "es": "Fuego, llama",
+      "fr": "Feu, flamme",
+      "pt-BR": "Fogo, chama",
+      "ru": "Огонь, пламя",
+      "zh-Hans": "火, 火焰"
+    }
+  },
+  {
+    "name": "droplet",
+    "group": "nature",
+    "words": {
+      "en": "Droplet, water",
+      "ar": "قطرة, ماء",
+      "de": "Tropfen, Wasser",
+      "es": "Gota, agua",
+      "fr": "Goutte, eau",
+      "pt-BR": "Gota, água",
+      "ru": "Капля, вода",
+      "zh-Hans": "水滴, 水"
+    }
+  },
+  {
+    "name": "water-wave",
+    "group": "nature",
+    "words": {
+      "en": "Water wave, ocean",
+      "ar": "موجة, محيط",
+      "de": "Welle, Ozean",
+      "es": "Ola, océano",
+      "fr": "Vague, océan",
+      "pt-BR": "Onda, oceano",
+      "ru": "Волна, океан",
+      "zh-Hans": "海浪, 大海"
+    }
+  },
+  {
+    "name": "rainbow",
+    "group": "nature",
+    "words": {
+      "en": "Rainbow, colours",
+      "ar": "قوس قزح, ألوان",
+      "de": "Regenbogen, Farben",
+      "es": "Arcoíris, colores",
+      "fr": "Arc-en-ciel, couleurs",
+      "pt-BR": "Arco-íris, cores",
+      "ru": "Радуга, цвета",
+      "zh-Hans": "彩虹, 颜色"
+    }
+  },
+  {
+    "name": "snowflake",
+    "group": "nature",
+    "words": {
+      "en": "Snowflake, winter",
+      "ar": "ندفة ثلج, شتاء",
+      "de": "Schneeflocke, Winter",
+      "es": "Copo de nieve, invierno",
+      "fr": "Flocon, hiver",
+      "pt-BR": "Floco de neve, inverno",
+      "ru": "Снежинка, зима",
+      "zh-Hans": "雪花, 冬天"
+    }
+  },
+  {
+    "name": "cloud",
+    "group": "nature",
+    "words": {
+      "en": "Cloud, sky",
+      "ar": "سحابة, سماء",
+      "de": "Wolke, Himmel",
+      "es": "Nube, cielo",
+      "fr": "Nuage, ciel",
+      "pt-BR": "Nuvem, céu",
+      "ru": "Облако, небо",
+      "zh-Hans": "云, 天空"
+    }
+  },
+  {
+    "name": "earth",
+    "group": "nature",
+    "words": {
+      "en": "Earth, world",
+      "ar": "الأرض, عالم",
+      "de": "Erde, Welt",
+      "es": "Tierra, mundo",
+      "fr": "Terre, monde",
+      "pt-BR": "Terra, mundo",
+      "ru": "Земля, мир",
+      "zh-Hans": "地球, 世界"
+    }
+  },
+  {
+    "name": "apple",
+    "group": "food",
+    "words": {
+      "en": "Apple, fruit",
+      "ar": "تفاحة, فاكهة",
+      "de": "Apfel, Obst",
+      "es": "Manzana, fruta",
+      "fr": "Pomme, fruit",
+      "pt-BR": "Maçã, fruta",
+      "ru": "Яблоко, фрукт",
+      "zh-Hans": "苹果, 水果"
+    }
+  },
+  {
+    "name": "banana",
+    "group": "food",
+    "words": {
+      "en": "Banana, fruit",
+      "ar": "موزة, فاكهة",
+      "de": "Banane, Obst",
+      "es": "Plátano, fruta",
+      "fr": "Banane, fruit",
+      "pt-BR": "Banana, fruta",
+      "ru": "Банан, фрукт",
+      "zh-Hans": "香蕉, 水果"
+    }
+  },
+  {
+    "name": "watermelon",
+    "group": "food",
+    "words": {
+      "en": "Watermelon, summer",
+      "ar": "بطيخ, صيف",
+      "de": "Wassermelone, Sommer",
+      "es": "Sandía, verano",
+      "fr": "Pastèque, été",
+      "pt-BR": "Melancia, verão",
+      "ru": "Арбуз, лето",
+      "zh-Hans": "西瓜, 夏天"
+    }
+  },
+  {
+    "name": "grapes",
+    "group": "food",
+    "words": {
+      "en": "Grapes, fruit",
+      "ar": "عنب, فاكهة",
+      "de": "Trauben, Obst",
+      "es": "Uvas, fruta",
+      "fr": "Raisin, fruit",
+      "pt-BR": "Uvas, fruta",
+      "ru": "Виноград, фрукт",
+      "zh-Hans": "葡萄, 水果"
+    }
+  },
+  {
+    "name": "strawberry",
+    "group": "food",
+    "words": {
+      "en": "Strawberry, berry",
+      "ar": "فراولة, توت",
+      "de": "Erdbeere, Beere",
+      "es": "Fresa, baya",
+      "fr": "Fraise, baie",
+      "pt-BR": "Morango, fruta",
+      "ru": "Клубника, ягода",
+      "zh-Hans": "草莓, 莓"
+    }
+  },
+  {
+    "name": "cherries",
+    "group": "food",
+    "words": {
+      "en": "Cherries, fruit",
+      "ar": "كرز, فاكهة",
+      "de": "Kirschen, Obst",
+      "es": "Cerezas, fruta",
+      "fr": "Cerises, fruit",
+      "pt-BR": "Cerejas, fruta",
+      "ru": "Вишня, ягода",
+      "zh-Hans": "樱桃, 水果"
+    }
+  },
+  {
+    "name": "pineapple",
+    "group": "food",
+    "words": {
+      "en": "Pineapple, tropical",
+      "ar": "أناناس, استوائي",
+      "de": "Ananas, tropisch",
+      "es": "Piña, tropical",
+      "fr": "Ananas, tropical",
+      "pt-BR": "Abacaxi, tropical",
+      "ru": "Ананас, тропики",
+      "zh-Hans": "菠萝, 热带"
+    }
+  },
+  {
+    "name": "chili",
+    "group": "food",
+    "words": {
+      "en": "Chili, spicy",
+      "ar": "فلفل حار, حار",
+      "de": "Chili, scharf",
+      "es": "Chile, picante",
+      "fr": "Piment, épicé",
+      "pt-BR": "Pimenta, picante",
+      "ru": "Перец чили, остро",
+      "zh-Hans": "辣椒, 辣"
+    }
+  },
+  {
+    "name": "corn",
+    "group": "food",
+    "words": {
+      "en": "Corn, maize",
+      "ar": "ذرة, حبوب",
+      "de": "Mais, Kolben",
+      "es": "Maíz, mazorca",
+      "fr": "Maïs, épi",
+      "pt-BR": "Milho, espiga",
+      "ru": "Кукуруза, початок",
+      "zh-Hans": "玉米, 粟米"
+    }
+  },
+  {
+    "name": "carrot",
+    "group": "food",
+    "words": {
+      "en": "Carrot, vegetable",
+      "ar": "جزرة, خضار",
+      "de": "Karotte, Gemüse",
+      "es": "Zanahoria, verdura",
+      "fr": "Carotte, légume",
+      "pt-BR": "Cenoura, legume",
+      "ru": "Морковь, овощ",
+      "zh-Hans": "胡萝卜, 蔬菜"
+    }
+  },
+  {
+    "name": "bread",
+    "group": "food",
+    "words": {
+      "en": "Bread, loaf",
+      "ar": "خبز, رغيف",
+      "de": "Brot, Laib",
+      "es": "Pan, hogaza",
+      "fr": "Pain, miche",
+      "pt-BR": "Pão, forma",
+      "ru": "Хлеб, батон",
+      "zh-Hans": "面包, 吐司"
+    }
+  },
+  {
+    "name": "cheese",
+    "group": "food",
+    "words": {
+      "en": "Cheese, cheesy",
+      "ar": "جبن, جبنة",
+      "de": "Käse, käsig",
+      "es": "Queso, cursi",
+      "fr": "Fromage, cliché",
+      "pt-BR": "Queijo, brega",
+      "ru": "Сыр, сырный",
+      "zh-Hans": "奶酪, 芝士"
+    }
+  },
+  {
+    "name": "burger",
+    "group": "food",
+    "words": {
+      "en": "Burger, fast food",
+      "ar": "برغر, وجبة سريعة",
+      "de": "Burger, Fast Food",
+      "es": "Hamburguesa, comida rápida",
+      "fr": "Burger, fast-food",
+      "pt-BR": "Hambúrguer, lanche",
+      "ru": "Бургер, фастфуд",
+      "zh-Hans": "汉堡, 快餐"
+    }
+  },
+  {
+    "name": "fries",
+    "group": "food",
+    "words": {
+      "en": "Fries, chips",
+      "ar": "بطاطا مقلية, مقرمشات",
+      "de": "Pommes, Fritten",
+      "es": "Papas fritas, patatas",
+      "fr": "Frites, patates",
+      "pt-BR": "Batata frita, fritas",
+      "ru": "Картошка фри, фри",
+      "zh-Hans": "薯条, 炸薯条"
+    }
+  },
+  {
+    "name": "pizza",
+    "group": "food",
+    "words": {
+      "en": "Pizza, slice",
+      "ar": "بيتزا, شريحة",
+      "de": "Pizza, Stück",
+      "es": "Pizza, porción",
+      "fr": "Pizza, part",
+      "pt-BR": "Pizza, fatia",
+      "ru": "Пицца, кусок",
+      "zh-Hans": "披萨, 一片"
+    }
+  },
+  {
+    "name": "taco",
+    "group": "food",
+    "words": {
+      "en": "Taco, Mexican",
+      "ar": "تاكو, مكسيكي",
+      "de": "Taco, mexikanisch",
+      "es": "Taco, mexicano",
+      "fr": "Taco, mexicain",
+      "pt-BR": "Taco, mexicano",
+      "ru": "Тако, мексиканское",
+      "zh-Hans": "塔可, 墨西哥"
+    }
+  },
+  {
+    "name": "popcorn",
+    "group": "food",
+    "words": {
+      "en": "Popcorn, movie",
+      "ar": "فشار, فيلم",
+      "de": "Popcorn, Kino",
+      "es": "Palomitas, cine",
+      "fr": "Pop-corn, cinéma",
+      "pt-BR": "Pipoca, cinema",
+      "ru": "Попкорн, кино",
+      "zh-Hans": "爆米花, 电影"
+    }
+  },
+  {
+    "name": "fried-egg",
+    "group": "food",
+    "words": {
+      "en": "Fried egg, breakfast",
+      "ar": "بيض مقلي, فطور",
+      "de": "Spiegelei, Frühstück",
+      "es": "Huevo frito, desayuno",
+      "fr": "Œuf au plat, petit-déjeuner",
+      "pt-BR": "Ovo frito, café da manhã",
+      "ru": "Яичница, завтрак",
+      "zh-Hans": "煎蛋, 早餐"
+    }
+  },
+  {
+    "name": "sushi",
+    "group": "food",
+    "words": {
+      "en": "Sushi, Japanese",
+      "ar": "سوشي, ياباني",
+      "de": "Sushi, japanisch",
+      "es": "Sushi, japonés",
+      "fr": "Sushi, japonais",
+      "pt-BR": "Sushi, japonês",
+      "ru": "Суши, японское",
+      "zh-Hans": "寿司, 日本"
+    }
+  },
+  {
+    "name": "ice-cream",
+    "group": "food",
+    "words": {
+      "en": "Ice cream, sweet",
+      "ar": "مثلجات, حلو",
+      "de": "Eis, süß",
+      "es": "Helado, dulce",
+      "fr": "Glace, sucré",
+      "pt-BR": "Sorvete, doce",
+      "ru": "Мороженое, сладкое",
+      "zh-Hans": "冰淇淋, 甜"
+    }
+  },
+  {
+    "name": "donut",
+    "group": "food",
+    "words": {
+      "en": "Donut, sweet",
+      "ar": "دونات, حلوى",
+      "de": "Donut, süß",
+      "es": "Dónut, dulce",
+      "fr": "Donut, beignet",
+      "pt-BR": "Rosquinha, doce",
+      "ru": "Пончик, сладкое",
+      "zh-Hans": "甜甜圈, 甜点"
+    }
+  },
+  {
+    "name": "cookie",
+    "group": "food",
+    "words": {
+      "en": "Cookie, biscuit",
+      "ar": "كعكة, بسكويت",
+      "de": "Keks, Cookie",
+      "es": "Galleta, cookie",
+      "fr": "Cookie, biscuit",
+      "pt-BR": "Biscoito, cookie",
+      "ru": "Печенье, кукис",
+      "zh-Hans": "曲奇, 饼干"
+    }
+  },
+  {
+    "name": "cake",
+    "group": "food",
+    "words": {
+      "en": "Cake, birthday",
+      "ar": "كعكة عيد, عيد ميلاد",
+      "de": "Torte, Geburtstag",
+      "es": "Tarta, cumpleaños",
+      "fr": "Gâteau, anniversaire",
+      "pt-BR": "Bolo, aniversário",
+      "ru": "Торт, день рождения",
+      "zh-Hans": "蛋糕, 生日"
+    }
+  },
+  {
+    "name": "chocolate",
+    "group": "food",
+    "words": {
+      "en": "Chocolate, sweet",
+      "ar": "شوكولاتة, حلو",
+      "de": "Schokolade, süß",
+      "es": "Chocolate, dulce",
+      "fr": "Chocolat, sucré",
+      "pt-BR": "Chocolate, doce",
+      "ru": "Шоколад, сладкое",
+      "zh-Hans": "巧克力, 甜"
+    }
+  },
+  {
+    "name": "coffee",
+    "group": "food",
+    "words": {
+      "en": "Coffee, tea",
+      "ar": "قهوة, شاي",
+      "de": "Kaffee, Tee",
+      "es": "Café, té",
+      "fr": "Café, thé",
+      "pt-BR": "Café, chá",
+      "ru": "Кофе, чай",
+      "zh-Hans": "咖啡, 茶"
+    }
+  },
+  {
+    "name": "soft-drink",
+    "group": "food",
+    "words": {
+      "en": "Soft drink, cola",
+      "ar": "مشروب غازي, كولا",
+      "de": "Limo, Cola",
+      "es": "Refresco, cola",
+      "fr": "Soda, cola",
+      "pt-BR": "Refrigerante, cola",
+      "ru": "Газировка, кола",
+      "zh-Hans": "汽水, 可乐"
+    }
+  },
+  {
+    "name": "soccer-ball",
+    "group": "things",
+    "words": {
+      "en": "Football, soccer",
+      "ar": "كرة قدم, هدف",
+      "de": "Fußball, Tor",
+      "es": "Fútbol, gol",
+      "fr": "Football, but",
+      "pt-BR": "Futebol, gol",
+      "ru": "Футбол, гол",
+      "zh-Hans": "足球, 进球"
+    }
+  },
+  {
+    "name": "basketball",
+    "group": "things",
+    "words": {
+      "en": "Basketball, hoop",
+      "ar": "كرة سلة, سلة",
+      "de": "Basketball, Korb",
+      "es": "Baloncesto, canasta",
+      "fr": "Basket, panier",
+      "pt-BR": "Basquete, cesta",
+      "ru": "Баскетбол, кольцо",
+      "zh-Hans": "篮球, 投篮"
+    }
+  },
+  {
+    "name": "tennis",
+    "group": "things",
+    "words": {
+      "en": "Tennis, racket",
+      "ar": "تنس, مضرب",
+      "de": "Tennis, Schläger",
+      "es": "Tenis, raqueta",
+      "fr": "Tennis, raquette",
+      "pt-BR": "Tênis, raquete",
+      "ru": "Теннис, ракетка",
+      "zh-Hans": "网球, 球拍"
+    }
+  },
+  {
+    "name": "boxing-glove",
+    "group": "things",
+    "words": {
+      "en": "Boxing glove, fight",
+      "ar": "قفاز ملاكمة, قتال",
+      "de": "Boxhandschuh, Kampf",
+      "es": "Guante de boxeo, pelea",
+      "fr": "Gant de boxe, combat",
+      "pt-BR": "Luva de boxe, luta",
+      "ru": "Боксёрская перчатка, бой",
+      "zh-Hans": "拳击手套, 打架"
+    }
+  },
+  {
+    "name": "trophy",
+    "group": "things",
+    "words": {
+      "en": "Trophy, winner",
+      "ar": "كأس, فائز",
+      "de": "Pokal, Sieger",
+      "es": "Trofeo, ganador",
+      "fr": "Trophée, gagnant",
+      "pt-BR": "Troféu, vencedor",
+      "ru": "Кубок, победитель",
+      "zh-Hans": "奖杯, 冠军"
+    }
+  },
+  {
+    "name": "gold-medal",
+    "group": "things",
+    "words": {
+      "en": "Gold medal, first",
+      "ar": "ميدالية ذهبية, الأول",
+      "de": "Goldmedaille, Erster",
+      "es": "Medalla de oro, primero",
+      "fr": "Médaille d'or, premier",
+      "pt-BR": "Medalha de ouro, primeiro",
+      "ru": "Золотая медаль, первый",
+      "zh-Hans": "金牌, 第一"
+    }
+  },
+  {
+    "name": "target",
+    "group": "things",
+    "words": {
+      "en": "Target, bullseye",
+      "ar": "هدف, إصابة",
+      "de": "Ziel, Volltreffer",
+      "es": "Diana, blanco",
+      "fr": "Cible, dans le mille",
+      "pt-BR": "Alvo, na mosca",
+      "ru": "Мишень, в яблочко",
+      "zh-Hans": "靶心, 命中"
+    }
+  },
+  {
+    "name": "gamepad",
+    "group": "things",
+    "words": {
+      "en": "Gamepad, gaming",
+      "ar": "يد تحكم, ألعاب",
+      "de": "Gamepad, Gaming",
+      "es": "Mando, videojuegos",
+      "fr": "Manette, jeux vidéo",
+      "pt-BR": "Controle, games",
+      "ru": "Геймпад, игры",
+      "zh-Hans": "手柄, 游戏"
+    }
+  },
+  {
+    "name": "dice",
+    "group": "things",
+    "words": {
+      "en": "Dice, luck",
+      "ar": "نرد, حظ",
+      "de": "Würfel, Glück",
+      "es": "Dado, suerte",
+      "fr": "Dé, chance",
+      "pt-BR": "Dado, sorte",
+      "ru": "Кубик, удача",
+      "zh-Hans": "骰子, 运气"
+    }
+  },
+  {
+    "name": "headphones",
+    "group": "things",
+    "words": {
+      "en": "Headphones, music",
+      "ar": "سماعات, موسيقى",
+      "de": "Kopfhörer, Musik",
+      "es": "Auriculares, música",
+      "fr": "Casque, musique",
+      "pt-BR": "Fones, música",
+      "ru": "Наушники, музыка",
+      "zh-Hans": "耳机, 音乐"
+    }
+  },
+  {
+    "name": "microphone",
+    "group": "things",
+    "words": {
+      "en": "Microphone, sing",
+      "ar": "ميكروفون, غناء",
+      "de": "Mikrofon, singen",
+      "es": "Micrófono, cantar",
+      "fr": "Micro, chanter",
+      "pt-BR": "Microfone, cantar",
+      "ru": "Микрофон, петь",
+      "zh-Hans": "麦克风, 唱歌"
+    }
+  },
+  {
+    "name": "guitar",
+    "group": "things",
+    "words": {
+      "en": "Guitar, rock",
+      "ar": "غيتار, روك",
+      "de": "Gitarre, Rock",
+      "es": "Guitarra, rock",
+      "fr": "Guitare, rock",
+      "pt-BR": "Guitarra, rock",
+      "ru": "Гитара, рок",
+      "zh-Hans": "吉他, 摇滚"
+    }
+  },
+  {
+    "name": "clapperboard",
+    "group": "things",
+    "words": {
+      "en": "Clapperboard, action",
+      "ar": "لوح التصوير, أكشن",
+      "de": "Filmklappe, Action",
+      "es": "Claqueta, acción",
+      "fr": "Clap, action",
+      "pt-BR": "Claquete, ação",
+      "ru": "Хлопушка, мотор",
+      "zh-Hans": "场记板, 开拍"
+    }
+  },
+  {
+    "name": "camera",
+    "group": "things",
+    "words": {
+      "en": "Camera, photo",
+      "ar": "كاميرا, صورة",
+      "de": "Kamera, Foto",
+      "es": "Cámara, foto",
+      "fr": "Appareil photo, photo",
+      "pt-BR": "Câmera, foto",
+      "ru": "Камера, фото",
+      "zh-Hans": "相机, 照片"
+    }
+  },
+  {
+    "name": "phone",
+    "group": "things",
+    "words": {
+      "en": "Phone, mobile",
+      "ar": "هاتف, جوال",
+      "de": "Handy, Telefon",
+      "es": "Móvil, teléfono",
+      "fr": "Téléphone, portable",
+      "pt-BR": "Celular, telefone",
+      "ru": "Телефон, мобильный",
+      "zh-Hans": "手机, 电话"
+    }
+  },
+  {
+    "name": "laptop",
+    "group": "things",
+    "words": {
+      "en": "Laptop, computer",
+      "ar": "حاسوب محمول, حاسوب",
+      "de": "Laptop, Computer",
+      "es": "Portátil, ordenador",
+      "fr": "Portable, ordinateur",
+      "pt-BR": "Notebook, computador",
+      "ru": "Ноутбук, компьютер",
+      "zh-Hans": "笔记本电脑, 电脑"
+    }
+  },
+  {
+    "name": "computer-mouse",
+    "group": "things",
+    "words": {
+      "en": "Computer mouse, click",
+      "ar": "فأرة الحاسوب, نقرة",
+      "de": "Computermaus, Klick",
+      "es": "Ratón de PC, clic",
+      "fr": "Souris de PC, clic",
+      "pt-BR": "Mouse, clique",
+      "ru": "Компьютерная мышь, клик",
+      "zh-Hans": "鼠标, 点击"
+    }
+  },
+  {
+    "name": "light-bulb",
+    "group": "things",
+    "words": {
+      "en": "Light bulb, idea",
+      "ar": "مصباح, فكرة",
+      "de": "Glühbirne, Idee",
+      "es": "Bombilla, idea",
+      "fr": "Ampoule, idée",
+      "pt-BR": "Lâmpada, ideia",
+      "ru": "Лампочка, идея",
+      "zh-Hans": "灯泡, 主意"
+    }
+  },
+  {
+    "name": "battery",
+    "group": "things",
+    "words": {
+      "en": "Battery, energy",
+      "ar": "بطارية, طاقة",
+      "de": "Batterie, Energie",
+      "es": "Batería, energía",
+      "fr": "Batterie, énergie",
+      "pt-BR": "Bateria, energia",
+      "ru": "Батарея, энергия",
+      "zh-Hans": "电池, 能量"
+    }
+  },
+  {
+    "name": "money-bag",
+    "group": "things",
+    "words": {
+      "en": "Money bag, cash",
+      "ar": "كيس نقود, مال",
+      "de": "Geldsack, Bargeld",
+      "es": "Bolsa de dinero, pasta",
+      "fr": "Sac d'argent, fric",
+      "pt-BR": "Saco de dinheiro, grana",
+      "ru": "Мешок денег, наличные",
+      "zh-Hans": "钱袋, 钱"
+    }
+  },
+  {
+    "name": "gem",
+    "group": "things",
+    "words": {
+      "en": "Gem, diamond",
+      "ar": "جوهرة, ألماس",
+      "de": "Edelstein, Diamant",
+      "es": "Gema, diamante",
+      "fr": "Gemme, diamant",
+      "pt-BR": "Gema, diamante",
+      "ru": "Самоцвет, алмаз",
+      "zh-Hans": "宝石, 钻石"
+    }
+  },
+  {
+    "name": "crown",
+    "group": "things",
+    "words": {
+      "en": "Crown, king",
+      "ar": "تاج, ملك",
+      "de": "Krone, König",
+      "es": "Corona, rey",
+      "fr": "Couronne, roi",
+      "pt-BR": "Coroa, rei",
+      "ru": "Корона, король",
+      "zh-Hans": "皇冠, 国王"
+    }
+  },
+  {
+    "name": "gift",
+    "group": "things",
+    "words": {
+      "en": "Gift, present",
+      "ar": "هدية, مفاجأة",
+      "de": "Geschenk, Präsent",
+      "es": "Regalo, sorpresa",
+      "fr": "Cadeau, surprise",
+      "pt-BR": "Presente, surpresa",
+      "ru": "Подарок, сюрприз",
+      "zh-Hans": "礼物, 惊喜"
+    }
+  },
+  {
+    "name": "balloon",
+    "group": "things",
+    "words": {
+      "en": "Balloon, party",
+      "ar": "بالون, حفلة",
+      "de": "Luftballon, Party",
+      "es": "Globo, fiesta",
+      "fr": "Ballon, fête",
+      "pt-BR": "Balão, festa",
+      "ru": "Шарик, вечеринка",
+      "zh-Hans": "气球, 派对"
+    }
+  },
+  {
+    "name": "party-popper",
+    "group": "things",
+    "words": {
+      "en": "Party popper, congrats",
+      "ar": "مفرقعة الحفلات, تهانينا",
+      "de": "Konfetti, Glückwunsch",
+      "es": "Confeti, felicidades",
+      "fr": "Cotillons, bravo",
+      "pt-BR": "Confete, parabéns",
+      "ru": "Хлопушка-конфетти, поздравляю",
+      "zh-Hans": "礼花, 恭喜"
+    }
+  },
+  {
+    "name": "bell",
+    "group": "things",
+    "words": {
+      "en": "Bell, notify",
+      "ar": "جرس, تنبيه",
+      "de": "Glocke, Hinweis",
+      "es": "Campana, aviso",
+      "fr": "Cloche, notification",
+      "pt-BR": "Sino, aviso",
+      "ru": "Колокольчик, уведомление",
+      "zh-Hans": "铃铛, 提醒"
+    }
+  },
+  {
+    "name": "bomb",
+    "group": "things",
+    "words": {
+      "en": "Bomb, boom",
+      "ar": "قنبلة, انفجار",
+      "de": "Bombe, bumm",
+      "es": "Bomba, bum",
+      "fr": "Bombe, boum",
+      "pt-BR": "Bomba, bum",
+      "ru": "Бомба, бум",
+      "zh-Hans": "炸弹, 轰"
+    }
+  },
+  {
+    "name": "swords",
+    "group": "things",
+    "words": {
+      "en": "Swords, battle",
+      "ar": "سيفان, معركة",
+      "de": "Schwerter, Kampf",
+      "es": "Espadas, batalla",
+      "fr": "Épées, bataille",
+      "pt-BR": "Espadas, batalha",
+      "ru": "Мечи, битва",
+      "zh-Hans": "双剑, 战斗"
+    }
+  },
+  {
+    "name": "shield",
+    "group": "things",
+    "words": {
+      "en": "Shield, defence",
+      "ar": "درع, دفاع",
+      "de": "Schild, Abwehr",
+      "es": "Escudo, defensa",
+      "fr": "Bouclier, défense",
+      "pt-BR": "Escudo, defesa",
+      "ru": "Щит, защита",
+      "zh-Hans": "盾牌, 防御"
+    }
+  },
+  {
+    "name": "key",
+    "group": "things",
+    "words": {
+      "en": "Key, unlock",
+      "ar": "مفتاح, فتح",
+      "de": "Schlüssel, öffnen",
+      "es": "Llave, abrir",
+      "fr": "Clé, ouvrir",
+      "pt-BR": "Chave, abrir",
+      "ru": "Ключ, открыть",
+      "zh-Hans": "钥匙, 解锁"
+    }
+  },
+  {
+    "name": "alarm-clock",
+    "group": "things",
+    "words": {
+      "en": "Alarm clock, time",
+      "ar": "منبه, وقت",
+      "de": "Wecker, Zeit",
+      "es": "Despertador, hora",
+      "fr": "Réveil, heure",
+      "pt-BR": "Despertador, hora",
+      "ru": "Будильник, время",
+      "zh-Hans": "闹钟, 时间"
+    }
+  },
+  {
+    "name": "rocket",
+    "group": "things",
+    "words": {
+      "en": "Rocket, launch",
+      "ar": "صاروخ, انطلاق",
+      "de": "Rakete, Start",
+      "es": "Cohete, despegue",
+      "fr": "Fusée, décollage",
+      "pt-BR": "Foguete, decolar",
+      "ru": "Ракета, запуск",
+      "zh-Hans": "火箭, 发射"
+    }
+  },
+  {
+    "name": "airplane",
+    "group": "things",
+    "words": {
+      "en": "Airplane, travel",
+      "ar": "طائرة, سفر",
+      "de": "Flugzeug, Reise",
+      "es": "Avión, viaje",
+      "fr": "Avion, voyage",
+      "pt-BR": "Avião, viagem",
+      "ru": "Самолёт, путешествие",
+      "zh-Hans": "飞机, 旅行"
+    }
+  },
+  {
+    "name": "car",
+    "group": "things",
+    "words": {
+      "en": "Car, drive",
+      "ar": "سيارة, قيادة",
+      "de": "Auto, fahren",
+      "es": "Coche, conducir",
+      "fr": "Voiture, conduire",
+      "pt-BR": "Carro, dirigir",
+      "ru": "Машина, ехать",
+      "zh-Hans": "汽车, 开车"
+    }
+  },
+  {
+    "name": "ufo",
+    "group": "things",
+    "words": {
+      "en": "UFO, saucer",
+      "ar": "طبق طائر, فضاء",
+      "de": "UFO, Untertasse",
+      "es": "OVNI, platillo",
+      "fr": "OVNI, soucoupe",
+      "pt-BR": "OVNI, disco voador",
+      "ru": "НЛО, тарелка",
+      "zh-Hans": "飞碟, 不明飞行物"
+    }
+  },
+  {
+    "name": "pin",
+    "group": "things",
+    "words": {
+      "en": "Pin, note",
+      "ar": "دبوس, ملاحظة",
+      "de": "Pinnnadel, Notiz",
+      "es": "Chincheta, nota",
+      "fr": "Punaise, note",
+      "pt-BR": "Alfinete, nota",
+      "ru": "Кнопка, заметка",
+      "zh-Hans": "图钉, 标记"
+    }
+  },
+  {
+    "name": "red-heart",
+    "group": "symbols",
+    "words": {
+      "en": "Red heart, love",
+      "ar": "قلب أحمر, حب",
+      "de": "Rotes Herz, Liebe",
+      "es": "Corazón rojo, amor",
+      "fr": "Cœur rouge, amour",
+      "pt-BR": "Coração vermelho, amor",
+      "ru": "Красное сердце, любовь",
+      "zh-Hans": "红心, 爱"
+    }
+  },
+  {
+    "name": "yellow-heart",
+    "group": "symbols",
+    "words": {
+      "en": "Yellow heart, friend",
+      "ar": "قلب أصفر, صداقة",
+      "de": "Gelbes Herz, Freundschaft",
+      "es": "Corazón amarillo, amistad",
+      "fr": "Cœur jaune, amitié",
+      "pt-BR": "Coração amarelo, amizade",
+      "ru": "Жёлтое сердце, дружба",
+      "zh-Hans": "黄心, 友情"
+    }
+  },
+  {
+    "name": "green-heart",
+    "group": "symbols",
+    "words": {
+      "en": "Green heart, nature",
+      "ar": "قلب أخضر, طبيعة",
+      "de": "Grünes Herz, Natur",
+      "es": "Corazón verde, naturaleza",
+      "fr": "Cœur vert, nature",
+      "pt-BR": "Coração verde, natureza",
+      "ru": "Зелёное сердце, природа",
+      "zh-Hans": "绿心, 自然"
+    }
+  },
+  {
+    "name": "blue-heart",
+    "group": "symbols",
+    "words": {
+      "en": "Blue heart, trust",
+      "ar": "قلب أزرق, ثقة",
+      "de": "Blaues Herz, Vertrauen",
+      "es": "Corazón azul, confianza",
+      "fr": "Cœur bleu, confiance",
+      "pt-BR": "Coração azul, confiança",
+      "ru": "Синее сердце, доверие",
+      "zh-Hans": "蓝心, 信任"
+    }
+  },
+  {
+    "name": "purple-heart",
+    "group": "symbols",
+    "words": {
+      "en": "Purple heart, care",
+      "ar": "قلب بنفسجي, اهتمام",
+      "de": "Lila Herz, Zuneigung",
+      "es": "Corazón morado, cariño",
+      "fr": "Cœur violet, tendresse",
+      "pt-BR": "Coração roxo, carinho",
+      "ru": "Фиолетовое сердце, забота",
+      "zh-Hans": "紫心, 关爱"
+    }
+  },
+  {
+    "name": "black-heart",
+    "group": "symbols",
+    "words": {
+      "en": "Black heart, dark",
+      "ar": "قلب أسود, ظلام",
+      "de": "Schwarzes Herz, dunkel",
+      "es": "Corazón negro, oscuro",
+      "fr": "Cœur noir, sombre",
+      "pt-BR": "Coração preto, sombrio",
+      "ru": "Чёрное сердце, тьма",
+      "zh-Hans": "黑心, 黑暗"
+    }
+  },
+  {
+    "name": "broken-heart",
+    "group": "symbols",
+    "words": {
+      "en": "Broken heart, sad",
+      "ar": "قلب مكسور, حزن",
+      "de": "Gebrochenes Herz, traurig",
+      "es": "Corazón roto, triste",
+      "fr": "Cœur brisé, triste",
+      "pt-BR": "Coração partido, triste",
+      "ru": "Разбитое сердце, грусть",
+      "zh-Hans": "心碎, 伤心"
+    }
+  },
+  {
+    "name": "two-hearts",
+    "group": "symbols",
+    "words": {
+      "en": "Two hearts, romance",
+      "ar": "قلبان, غرام",
+      "de": "Zwei Herzen, Romanze",
+      "es": "Dos corazones, romance",
+      "fr": "Deux cœurs, romance",
+      "pt-BR": "Dois corações, romance",
+      "ru": "Два сердца, романтика",
+      "zh-Hans": "两颗心, 浪漫"
+    }
+  },
+  {
+    "name": "hundred",
+    "group": "symbols",
+    "words": {
+      "en": "Hundred, perfect",
+      "ar": "مئة, مثالي",
+      "de": "Hundert, perfekt",
+      "es": "Cien, perfecto",
+      "fr": "Cent, parfait",
+      "pt-BR": "Cem, perfeito",
+      "ru": "Сто, идеально",
+      "zh-Hans": "满分, 一百"
+    }
+  },
+  {
+    "name": "boom",
+    "group": "symbols",
+    "words": {
+      "en": "Boom, bang",
+      "ar": "انفجار, دوي",
+      "de": "Bumm, Knall",
+      "es": "Bum, explosión",
+      "fr": "Boum, explosion",
+      "pt-BR": "Bum, explosão",
+      "ru": "Бум, взрыв",
+      "zh-Hans": "爆炸, 砰"
+    }
+  },
+  {
+    "name": "anger",
+    "group": "symbols",
+    "words": {
+      "en": "Anger, mad",
+      "ar": "غضب, انزعاج",
+      "de": "Ärger, sauer",
+      "es": "Enfado, rabia",
+      "fr": "Colère, énervé",
+      "pt-BR": "Raiva, irritado",
+      "ru": "Злость, бесит",
+      "zh-Hans": "怒, 生气"
+    }
+  },
+  {
+    "name": "zzz",
+    "group": "symbols",
+    "words": {
+      "en": "Zzz, sleep",
+      "ar": "نوم, نعاس",
+      "de": "Zzz, Schlaf",
+      "es": "Zzz, sueño",
+      "fr": "Zzz, dodo",
+      "pt-BR": "Zzz, sono",
+      "ru": "Zzz, сон",
+      "zh-Hans": "睡觉, 困了"
+    }
+  },
+  {
+    "name": "dash",
+    "group": "symbols",
+    "words": {
+      "en": "Dash, speed",
+      "ar": "اندفاع, سرعة",
+      "de": "Düsen, Tempo",
+      "es": "Carrera, velocidad",
+      "fr": "Fonce, vitesse",
+      "pt-BR": "Disparada, velocidade",
+      "ru": "Рывок, скорость",
+      "zh-Hans": "冲, 速度"
+    }
+  },
+  {
+    "name": "speech-bubble",
+    "group": "symbols",
+    "words": {
+      "en": "Speech bubble, chat",
+      "ar": "فقاعة كلام, دردشة",
+      "de": "Sprechblase, Chat",
+      "es": "Bocadillo, chat",
+      "fr": "Bulle, discussion",
+      "pt-BR": "Balão de fala, chat",
+      "ru": "Реплика, чат",
+      "zh-Hans": "对话框, 聊天"
+    }
+  },
+  {
+    "name": "sparkles",
+    "group": "symbols",
+    "words": {
+      "en": "Sparkles, shine",
+      "ar": "بريق, لمعان",
+      "de": "Funkeln, Glanz",
+      "es": "Destellos, brillo",
+      "fr": "Étincelles, éclat",
+      "pt-BR": "Brilhos, brilho",
+      "ru": "Блёстки, сияние",
+      "zh-Hans": "闪亮, 闪闪"
+    }
+  },
+  {
+    "name": "check",
+    "group": "symbols",
+    "words": {
+      "en": "Check, done",
+      "ar": "صح, تم",
+      "de": "Haken, erledigt",
+      "es": "Listo, hecho",
+      "fr": "Coche, fait",
+      "pt-BR": "Certo, feito",
+      "ru": "Галочка, готово",
+      "zh-Hans": "对勾, 完成"
+    }
+  },
+  {
+    "name": "cross",
+    "group": "symbols",
+    "words": {
+      "en": "Cross, wrong",
+      "ar": "خطأ, لا",
+      "de": "Kreuz, falsch",
+      "es": "Cruz, mal",
+      "fr": "Croix, faux",
+      "pt-BR": "Xis, errado",
+      "ru": "Крестик, неверно",
+      "zh-Hans": "叉, 错"
+    }
+  },
+  {
+    "name": "exclamation",
+    "group": "symbols",
+    "words": {
+      "en": "Exclamation, important",
+      "ar": "تعجب, مهم",
+      "de": "Ausrufezeichen, wichtig",
+      "es": "Exclamación, importante",
+      "fr": "Exclamation, important",
+      "pt-BR": "Exclamação, importante",
+      "ru": "Восклицание, важно",
+      "zh-Hans": "感叹号, 重要"
+    }
+  },
+  {
+    "name": "question",
+    "group": "symbols",
+    "words": {
+      "en": "Question, what",
+      "ar": "استفهام, ماذا",
+      "de": "Fragezeichen, was",
+      "es": "Pregunta, qué",
+      "fr": "Question, quoi",
+      "pt-BR": "Pergunta, o quê",
+      "ru": "Вопрос, что",
+      "zh-Hans": "问号, 什么"
+    }
+  },
+  {
+    "name": "warning",
+    "group": "symbols",
+    "words": {
+      "en": "Warning, caution",
+      "ar": "تحذير, انتباه",
+      "de": "Warnung, Achtung",
+      "es": "Advertencia, cuidado",
+      "fr": "Avertissement, attention",
+      "pt-BR": "Aviso, cuidado",
+      "ru": "Предупреждение, осторожно",
+      "zh-Hans": "警告, 小心"
+    }
+  },
+  {
+    "name": "forbidden",
+    "group": "symbols",
+    "words": {
+      "en": "Forbidden, no",
+      "ar": "ممنوع, لا",
+      "de": "Verboten, nein",
+      "es": "Prohibido, no",
+      "fr": "Interdit, non",
+      "pt-BR": "Proibido, não",
+      "ru": "Запрещено, нет",
+      "zh-Hans": "禁止, 不行"
+    }
+  },
+  {
+    "name": "arrow-up",
+    "group": "symbols",
+    "words": {
+      "en": "Arrow up, above",
+      "ar": "سهم للأعلى, أعلى",
+      "de": "Pfeil hoch, oben",
+      "es": "Flecha arriba, sube",
+      "fr": "Flèche haut, monter",
+      "pt-BR": "Seta para cima, subir",
+      "ru": "Стрелка вверх, выше",
+      "zh-Hans": "上箭头, 向上"
+    }
+  },
+  {
+    "name": "arrow-down",
+    "group": "symbols",
+    "words": {
+      "en": "Arrow down, below",
+      "ar": "سهم للأسفل, أسفل",
+      "de": "Pfeil runter, unten",
+      "es": "Flecha abajo, baja",
+      "fr": "Flèche bas, descendre",
+      "pt-BR": "Seta para baixo, descer",
+      "ru": "Стрелка вниз, ниже",
+      "zh-Hans": "下箭头, 向下"
+    }
+  },
+  {
+    "name": "arrow-left",
+    "group": "symbols",
+    "words": {
+      "en": "Arrow left, back",
+      "ar": "سهم لليسار, رجوع",
+      "de": "Pfeil links, zurück",
+      "es": "Flecha izquierda, atrás",
+      "fr": "Flèche gauche, retour",
+      "pt-BR": "Seta à esquerda, voltar",
+      "ru": "Стрелка влево, назад",
+      "zh-Hans": "左箭头, 返回"
+    }
+  },
+  {
+    "name": "arrow-right",
+    "group": "symbols",
+    "words": {
+      "en": "Arrow right, next",
+      "ar": "سهم لليمين, التالي",
+      "de": "Pfeil rechts, weiter",
+      "es": "Flecha derecha, siguiente",
+      "fr": "Flèche droite, suivant",
+      "pt-BR": "Seta à direita, próximo",
+      "ru": "Стрелка вправо, далее",
+      "zh-Hans": "右箭头, 下一个"
+    }
+  },
+  {
+    "name": "new",
+    "group": "symbols",
+    "words": {
+      "en": "New, fresh",
+      "ar": "جديد, حديث",
+      "de": "Neu, frisch",
+      "es": "Nuevo, novedad",
+      "fr": "Nouveau, neuf",
+      "pt-BR": "Novo, novidade",
+      "ru": "Новое, свежее",
+      "zh-Hans": "新, 全新"
+    }
+  },
+  {
+    "name": "versus",
+    "group": "symbols",
+    "words": {
+      "en": "Versus, VS",
+      "ar": "ضد, مواجهة",
+      "de": "Gegen, VS",
+      "es": "Contra, VS",
+      "fr": "Contre, VS",
+      "pt-BR": "Contra, VS",
+      "ru": "Против, VS",
+      "zh-Hans": "对决, VS"
+    }
+  },
+  {
+    "name": "music-note",
+    "group": "symbols",
+    "words": {
+      "en": "Music note, song",
+      "ar": "نوتة موسيقية, أغنية",
+      "de": "Musiknote, Lied",
+      "es": "Nota musical, canción",
+      "fr": "Note de musique, chanson",
+      "pt-BR": "Nota musical, canção",
+      "ru": "Нота, песня",
+      "zh-Hans": "音符, 歌曲"
+    }
+  }
+]

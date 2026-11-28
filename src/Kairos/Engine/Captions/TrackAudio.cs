@@ -11,49 +11,26 @@ public static class TrackAudio
 {
     public const int Rate = 16000;
 
-    /// <summary>Several streams heard together (Discord and the mic): their sum, each in its place in the clip.</summary>
-    public static TrackSound Read(string clip, IReadOnlyList<int> streams, IProgress<double>? progress, CancellationToken ct)
-    {
-        if (streams.Count == 1)
-            return Read(clip, streams[0], progress, ct);
-        TrackSound? sum = null;
-        for (int t = 0; t < streams.Count; t++)
-        {
-            var sound = Read(clip, streams[t], progress == null ? null : new ScaledProgress(progress, t / (double)streams.Count, (t + 1) / (double)streams.Count), ct);
-            sum = sum == null ? sound : Add(sum, sound, last: t == streams.Count - 1);
-        }
-        return sum!;
-    }
-
-    /// <summary>
-    /// Two tracks as one, each in its place in the clip (the last add keeps the sum within -1..1): into the first's own
-    /// samples when the second fits in them (Kairos's tracks start and end together), so an hour is not held three times.
-    /// </summary>
-    static TrackSound Add(TrackSound a, TrackSound b, bool last)
-    {
-        double start = Math.Min(a.Start, b.Start);
-        int atA = (int)Math.Round((a.Start - start) * Rate), atB = (int)Math.Round((b.Start - start) * Rate);
-        float[] sum = a.Samples;
-        if (atA != 0 || atB + b.Samples.Length > a.Samples.Length)
-        {
-            sum = new float[Math.Max(atA + a.Samples.Length, atB + b.Samples.Length)];
-            a.Samples.CopyTo(sum, atA);
-        }
-        for (int i = 0; i < b.Samples.Length; i++)
-            sum[atB + i] += b.Samples[i];
-        if (last)
-            for (int i = 0; i < sum.Length; i++)
-                sum[i] = Math.Clamp(sum[i], -1f, 1f);
-        return new TrackSound(sum, start);
-    }
-
     /// <param name="stream">Which audio stream (0 = the first, the full mix in Kairos's clips).</param>
     public static TrackSound Read(string clip, int stream, IProgress<double>? progress, CancellationToken ct)
     {
         if (!File.Exists(clip))
-            throw new ShareException($"The clip was not found: {clip}");
+            throw new CaptionException("The clip was not found.", CaptionException.Clip); // no path: it holds the Windows user name
         using var reader = new Reader(clip, stream);
         return reader.Read(progress, ct);
+    }
+
+    /// <summary>
+    /// Parts of one audio stream at <paramref name="rate"/> (mono): each window's sound (source seconds), without ever
+    /// holding the rest of the track (an hour at 48 kHz would be 690 MB).
+    /// </summary>
+    public static IReadOnlyList<float[]> ReadPieces(string clip, int stream, IReadOnlyList<(double Start, double End)> windows, int rate, CancellationToken ct)
+    {
+        if (!File.Exists(clip))
+            throw new CaptionException("The clip was not found.", CaptionException.Clip);
+        using var reader = new Reader(clip, stream, rate, windows);
+        reader.Read(null, ct);
+        return reader.Kept;
     }
 
     /// <summary>Owns every native object it creates.</summary>
@@ -62,6 +39,7 @@ public static class TrackAudio
         AVFormatContext* _format;
         AVCodecContext* _decoder;
         SwrContext* _swr;
+        (int Channels, int Format, int Rate) _swrInput; // what _swr was built for
         AVPacket* _packet;
         AVFrame* _frame;
         readonly AVStream* _audio;
@@ -70,19 +48,32 @@ public static class TrackAudio
         readonly double _duration;
         double _start = double.NaN;
         float[] _chunk = new float[Rate];
-        readonly List<float> _samples;
+        /// <summary>The whole track's sound, one array the clip's length (handed out as it is), and how much of it is read.</summary>
+        float[] _all = [];
+        int _count;
+        readonly int _rate;
+        /// <summary>With windows only their sound is kept, each in its own list; how many samples have gone by.</summary>
+        readonly IReadOnlyList<(double Start, double End)>? _windows;
+        readonly List<float>[] _kept;
+        long _at;
 
-        public Reader(string clip, int stream)
+        /// <summary>The windows' sound, in their order.</summary>
+        public IReadOnlyList<float[]> Kept => [.. _kept.Select(k => k.ToArray())];
+
+        public Reader(string clip, int stream, int rate = Rate, IReadOnlyList<(double Start, double End)>? windows = null)
         {
+            _rate = rate;
+            _windows = windows;
+            _kept = [.. (windows ?? []).Select(_ => new List<float>())];
             ClipTranscoder.RequireLoaded();
             _packet = ffmpeg.av_packet_alloc();
             _frame = ffmpeg.av_frame_alloc();
             try
             {
                 AVFormatContext* format = null;
-                ClipTranscoder.Check(ffmpeg.avformat_open_input(&format, clip, null, null), "Opening the clip");
+                ClipTranscoder.Check(ClipTranscoder.OpenInput(&format, clip), "Opening the clip");
                 _format = format;
-                ClipTranscoder.Check(ffmpeg.avformat_find_stream_info(format, null), "Reading the clip");
+                ClipTranscoder.Check(ClipTranscoder.ReadStreams(format), "Reading the clip");
                 AVStream* video = null;
                 int seen = 0;
                 for (int i = 0; i < format->nb_streams; i++)
@@ -98,14 +89,15 @@ public static class TrackAudio
                         s->discard = AVDiscard.AVDISCARD_ALL;
                 }
                 if (_audio == null)
-                    throw new ShareException("The clip has no such sound track.");
+                    throw new CaptionException("The clip has no such sound track.", CaptionException.Clip);
 
                 _decoder = SoundCodecs.OpenDecoder(_audio);
 
                 AVStream* clock = video != null ? video : _audio;
                 _origin = (clock->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : clock->start_time) * ffmpeg.av_q2d(clock->time_base);
                 _duration = format->duration > 0 ? format->duration / (double)ffmpeg.AV_TIME_BASE : 0;
-                _samples = new List<float>(_duration > 0 ? (int)Math.Min(int.MaxValue / 2, _duration * Rate + Rate) : Rate * 60);
+                if (windows == null)
+                    _all = new float[_duration > 0 ? (int)Math.Min(int.MaxValue / 2, Math.Ceiling(_duration * _rate)) : _rate * 60];
             }
             catch
             {
@@ -143,7 +135,8 @@ public static class TrackAudio
             if (_swr != null)
                 Convert(null); // what the resampler still holds
             progress?.Report(1);
-            return new TrackSound([.. _samples], double.IsNaN(_start) ? 0 : _start);
+            // Up to a second short of the clip's length (its sound ends early): silence to its end, no second copy; else cut to it
+            return new TrackSound(_all.Length - _count <= _rate ? _all : _all[.._count], double.IsNaN(_start) ? 0 : _start);
         }
 
         void Drain()
@@ -158,12 +151,25 @@ public static class TrackAudio
         /// <param name="frame">null: flush the resampler.</param>
         void Convert(AVFrame* frame)
         {
+            // Sound that changes in the middle of a file (another channel count, rate or sample format) gets a converter of
+            // its own: the first frames' one reads past this frame's buffers
+            if (frame != null)
+            {
+                var input = (frame->ch_layout.nb_channels, frame->format, frame->sample_rate);
+                if (_swr != null && input != _swrInput)
+                {
+                    SwrContext* old = _swr;
+                    ffmpeg.swr_free(&old);
+                    _swr = null;
+                }
+                _swrInput = input;
+            }
             if (_swr == null)
             {
                 AVChannelLayout mono;
                 ffmpeg.av_channel_layout_default(&mono, 1);
                 SwrContext* swr = null;
-                ClipTranscoder.Check(ffmpeg.swr_alloc_set_opts2(&swr, &mono, AVSampleFormat.AV_SAMPLE_FMT_FLT, Rate,
+                ClipTranscoder.Check(ffmpeg.swr_alloc_set_opts2(&swr, &mono, AVSampleFormat.AV_SAMPLE_FMT_FLT, _rate,
                     &frame->ch_layout, (AVSampleFormat)frame->format, frame->sample_rate, 0, null), "Preparing the sound");
                 _swr = swr;
                 ClipTranscoder.Check(ffmpeg.swr_init(_swr), "Preparing the sound");
@@ -186,8 +192,24 @@ public static class TrackAudio
                     ? ffmpeg.swr_convert(_swr, &outPtr, room, null, 0)
                     : ffmpeg.swr_convert(_swr, &outPtr, room, frame->extended_data, frame->nb_samples);
             }
-            for (int i = 0; i < got; i++)
-                _samples.Add(_chunk[i]);
+            if (_windows == null)
+            {
+                if (_count + got > _all.Length) // longer than the clip said
+                    Array.Resize(ref _all, Math.Max(_all.Length * 2, _count + got));
+                _chunk.AsSpan(0, got).CopyTo(_all.AsSpan(_count));
+                _count += got;
+                return;
+            }
+            // Only what falls inside a window is kept: this chunk is samples _at.._at + got of the track, which starts at _start.
+            double start = double.IsNaN(_start) ? 0 : _start;
+            for (int w = 0; w < _windows.Count; w++)
+            {
+                long first = Math.Max(_at, (long)Math.Round((_windows[w].Start - start) * _rate));
+                long last = Math.Min(_at + got, (long)Math.Round((_windows[w].End - start) * _rate));
+                for (long i = first; i < last; i++)
+                    _kept[w].Add(_chunk[i - _at]);
+            }
+            _at += got;
         }
 
         public void Dispose()

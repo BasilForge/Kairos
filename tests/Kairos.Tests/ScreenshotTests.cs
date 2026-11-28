@@ -7,9 +7,6 @@ namespace Kairos.Tests;
 /// <summary>Screenshots: the key, where and how they are saved, and how they count toward the folder size limit.</summary>
 public static class ScreenshotTests
 {
-    static string TempDir() =>
-        Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kairos-tests", Guid.NewGuid().ToString("N"))).FullName;
-
     static string MakeFile(string dir, string name, int kb, DateTime time)
     {
         Directory.CreateDirectory(dir);
@@ -58,7 +55,7 @@ public static class ScreenshotTests
     [Test]
     public static void The_writer_saves_an_opaque_png_of_the_frame()
     {
-        string dir = TempDir();
+        string dir = Folder();
         try
         {
             // 4x2 BGRA: red, green, blue, white / then see-through black (the canvas where nothing is drawn).
@@ -86,7 +83,7 @@ public static class ScreenshotTests
     [Test]
     public static void A_half_written_screenshot_left_by_a_crash_is_cleared_away()
     {
-        string dir = TempDir();
+        string dir = Folder();
         try
         {
             string stale = Path.Combine(dir, ".Game 2026-10-15 20-00-00.png.part");
@@ -109,10 +106,35 @@ public static class ScreenshotTests
         }
     }
 
+    /// <summary>A cover is written into whatever folder the user picked: another program's part file there is not Kairos's to sweep.</summary>
+    [Test]
+    public static void Another_programs_part_file_is_left_alone()
+    {
+        string dir = Folder();
+        try
+        {
+            string foreign = Path.Combine(dir, "picture.png.part"), own = Path.Combine(dir, ".picture.png.part");
+            foreach (string file in new[] { foreign, own })
+            {
+                File.WriteAllBytes(file, [1, 2, 3]);
+                File.SetLastWriteTime(file, DateTime.Now.AddMinutes(-10));
+            }
+
+            ScreenshotWriter.Write(Path.Combine(dir, "a cover.png"), new ScreenshotFrame(new byte[2 * 2 * 4], 2, 2));
+
+            Assert.True(File.Exists(foreign), "another program's old part file (a paused download) stays");
+            Assert.True(!File.Exists(own), "Kairos's own old leftover (a dot file) is still swept");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Test]
     public static void A_second_screenshot_in_the_same_second_gets_a_number()
     {
-        string dir = TempDir();
+        string dir = Folder();
         try
         {
             string first = Path.Combine(dir, "Game 2026-10-15 21-30-00.png");
@@ -129,7 +151,7 @@ public static class ScreenshotTests
     [Test]
     public static void Copying_a_picture_offers_the_image_and_the_file()
     {
-        string dir = TempDir();
+        string dir = Folder();
         string? error = null;
         var thread = new Thread(() =>
         {
@@ -157,7 +179,7 @@ public static class ScreenshotTests
     [Test]
     public static void A_jpeg_copy_fits_under_the_sites_limit()
     {
-        string dir = TempDir();
+        string dir = Folder();
         try
         {
             // Noise: the worst case for size (a busy game scene), about 2.7 MB as a PNG.
@@ -177,26 +199,6 @@ public static class ScreenshotTests
         {
             Directory.Delete(dir, recursive: true);
         }
-    }
-
-    static void OnSta(Action test)
-    {
-        string? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                test();
-            }
-            catch (Exception e)
-            {
-                error = e.ToString();
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        Assert.True(error == null, error ?? "");
     }
 
     static StatusDto Status(Kairos.Engine.Voice.VoiceStatus? voice = null, string? lastShot = null) =>
@@ -232,7 +234,7 @@ public static class ScreenshotTests
     [Test]
     public static void A_broken_picture_is_read_as_nothing_instead_of_failing() => OnSta(() =>
     {
-        string dir = TempDir();
+        string dir = Folder();
         try
         {
             string broken = Path.Combine(dir, "Game 2026-10-15 21-30-00.png");
@@ -267,7 +269,7 @@ public static class ScreenshotTests
     [Test]
     public static void The_size_limit_counts_kairos_screenshots_but_never_other_pictures()
     {
-        string dir = TempDir();
+        string dir = Folder();
         try
         {
             var index = new ClipIndex(Path.Combine(dir, "clips.txt"));
@@ -289,5 +291,51 @@ public static class ScreenshotTests
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// A screenshot is the capture that gives the picture, alone at its own size: never the camera's box or the 9:16 band.
+    /// With nothing recording a screen or a window is made to show for it, a game's capture never (it would hook the game
+    /// outside the looks that count its tries).
+    /// </summary>
+    [Test]
+    public static void A_screenshot_takes_the_capture_that_gives_the_picture()
+    {
+        Assert.Equal(ShotFrom.Game, SceneRules.ShotPick(gameShowing: true, gamePicture: true, hasWindow: false, screenShown: false), "a hooked game");
+        Assert.Equal(ShotFrom.Game, SceneRules.ShotPick(true, true, hasWindow: true, screenShown: false), "One app's game in full screen");
+        Assert.Equal(ShotFrom.Screen, SceneRules.ShotPick(true, gamePicture: false, false, false), "a game not giving its picture yet: the screen");
+        Assert.Equal(ShotFrom.Screen, SceneRules.ShotPick(gameShowing: false, gamePicture: true, false, false),
+            "nothing records (the game capture is not shown): the screen, the game never hooked for a picture");
+        Assert.Equal(ShotFrom.Window, SceneRules.ShotPick(false, true, hasWindow: true, screenShown: false), "nothing records in One app: its window");
+        Assert.Equal(ShotFrom.Window, SceneRules.ShotPick(true, false, hasWindow: true, screenShown: false), "One app's window");
+        Assert.Equal(ShotFrom.Screen, SceneRules.ShotPick(true, false, hasWindow: true, screenShown: true), "its app closed: the screen it records");
+    }
+
+    [Test]
+    public static void A_picture_from_a_clip_is_saved_as_a_screenshot_is()
+    {
+        TestFfmpeg.Load();
+        string dir = Folder(), fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Share", "clip-h264.mp4");
+        try
+        {
+            string clip = Path.Combine(dir, "Apex Legends", "Apex Legends 2026-11-10 21-03-05.mp4");
+            Directory.CreateDirectory(Path.GetDirectoryName(clip)!);
+            File.Copy(fixture, clip);
+            var now = new DateTime(2026, 11, 10, 22, 0, 0);
+            string png = ScreenshotWriter.FromClip(clip, 1.5, dir, perAppFolders: true, now);
+            Assert.Equal(Path.Combine(dir, "Apex Legends", "Apex Legends 2026-11-10 22-00-00.png"), png, "named and placed as a screenshot of that game");
+            using (var image = System.Drawing.Image.FromFile(png))
+                Assert.Equal(Kairos.Engine.Share.ClipTranscoder.Probe(clip).Width, image.Width, "at the clip's full size");
+            Assert.Equal(Path.Combine(dir, "Apex Legends 2026-11-10 22-00-00.png"), ScreenshotWriter.FromClip(clip, 1.5, dir, perAppFolders: false, now), "in the clips folder itself without game folders");
+            Assert.Equal(Path.Combine(dir, "Apex Legends", "Apex Legends 2026-11-10 22-00-00 (2).png"), ScreenshotWriter.FromClip(clip, 0, dir, perAppFolders: true, now), "never over another");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+        Assert.Equal("Valorant", ScreenshotWriter.AppOf(@"D:\Clips", @"D:\Clips\Valorant\My best round.mp4"), "a renamed clip: its game's folder");
+        Assert.Equal("Desktop", ScreenshotWriter.AppOf(@"D:\Clips", @"D:\Clips\Desktop 2026-10-14 23-17-00.mp4"), "in the folder itself: its name's game");
+        Assert.Equal("Valorant", ScreenshotWriter.AppOf(@"D:\Clips", @"E:\Other\Valorant 2026-10-14 23-17-00.mp4"), "outside it: what its name says");
+        Assert.Equal(ClipOrganizer.AppFolderName(null, null, null), ScreenshotWriter.AppOf(@"D:\Clips", @"E:\Other\holiday.mp4"), "else the desktop's");
     }
 }

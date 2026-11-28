@@ -33,6 +33,20 @@ public static class ProcessList
         return true;
     }
 
+    /// <summary>The first process named <paramref name="name"/> (without ".exe") from a snapshot; 0 when none is.</summary>
+    public static uint IdOf(string? name)
+    {
+        uint id = 0;
+        Any((pid, exe) =>
+        {
+            if (!exe.Equals(name, StringComparison.OrdinalIgnoreCase))
+                return false;
+            id = pid;
+            return true;
+        });
+        return id;
+    }
+
     /// <summary>Process <paramref name="pid"/>'s name (without ".exe") from a snapshot, which needs no rights on it; null when gone.</summary>
     public static string? NameOf(uint pid)
     {

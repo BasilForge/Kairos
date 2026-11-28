@@ -41,6 +41,12 @@ public static class ShareSites
         }
     }
 
+    /// <summary>
+    /// The sites whose page asked to sign in again during a post and were not signed in since (this session only, never
+    /// saved): their kept sign-in no longer works, which the Connections page says.
+    /// </summary>
+    public static readonly HashSet<SharePlatform> AskedToSignIn = [];
+
     static readonly Dictionary<SharePlatform, ShareSiteWindow> Windows = [];
     static Task<CoreWebView2Environment>? _environment;
     static Task? _signingOut;
@@ -63,18 +69,52 @@ public static class ShareSites
 
     /// <summary>
     /// The limits of Kairos's site browser: no developer tools and nothing a page can reach in Kairos, no downloads, no
-    /// camera, microphone, location or notifications, and no other app opened from a page (an ms-settings: or other
-    /// app link). Signing in and posting need none of them.
+    /// camera, microphone, location or notifications, no other app opened from a page (an ms-settings: or other app
+    /// link), and nothing typed kept for autofill or saved as a password. Signing in and posting need none of them. A
+    /// page's popup (a "Continue with Google" window) opens in a <see cref="SitePopup"/> with the same limits.
     /// </summary>
-    public static void Lock(CoreWebView2 core)
+    /// <param name="onScreen">Whether the window is on screen now: a popup opens on screen too, or off screen with it.</param>
+    /// <param name="owner">The window the popups belong to (they close with it).</param>
+    public static void Lock(CoreWebView2 core, Func<bool>? onScreen = null, System.Windows.Window? owner = null)
     {
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsWebMessageEnabled = false;
         core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.IsGeneralAutofillEnabled = false;
+        core.Settings.IsPasswordAutosaveEnabled = false;
         core.DownloadStarting += (_, e) => e.Cancel = true;
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
+        core.NewWindowRequested += async (sender, e) =>
+        {
+            var deferral = e.GetDeferral();
+            var size = e.WindowFeatures.HasSize ? new System.Windows.Size(e.WindowFeatures.Width, e.WindowFeatures.Height) : (System.Windows.Size?)null;
+            var popup = new SitePopup(onScreen?.Invoke() == true, size, owner);
+            try
+            {
+                popup.Show();
+                // The opener's own browser (never a new one): same profile, and a test's throwaway one stays throwaway.
+                await popup.Web.EnsureCoreWebView2Async(((CoreWebView2)sender!).Environment);
+                var child = popup.Web.CoreWebView2;
+                Lock(child, () => popup.OnScreen, popup);
+                popup.Opened(child);
+                PopupOpened?.Invoke(popup);
+                e.NewWindow = child;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+            {
+                popup.Close(); // the opener went meanwhile: no popup at all rather than an unlocked one
+            }
+            finally
+            {
+                e.Handled = true;
+                deferral.Complete();
+            }
+        };
     }
+
+    /// <summary>A page's popup opened in Kairos's window (for the self-test).</summary>
+    internal static event Action<SitePopup>? PopupOpened;
 
     /// <summary>
     /// The pages are asked for in English: the publishing steps read a few button labels, and a site that
@@ -84,8 +124,18 @@ public static class ShareSites
     {
         if (_signingOut != null)
             await _signingOut;
-        return await (_environment ??= CoreWebView2Environment.CreateAsync(null, ProfileFolder,
-            new CoreWebView2EnvironmentOptions { Language = "en-US", AdditionalBrowserArguments = SiteCaches.BrowserArguments }));
+        var environment = _environment ??= CoreWebView2Environment.CreateAsync(null, ProfileFolder,
+            new CoreWebView2EnvironmentOptions { Language = "en-US", AdditionalBrowserArguments = SiteCaches.BrowserArguments });
+        try
+        {
+            return await environment;
+        }
+        catch
+        {
+            if (_environment == environment)
+                _environment = null; // a browser that failed to start (its profile held a moment) is started again next time
+            throw;
+        }
     }
 
     /// <summary>
@@ -97,7 +147,16 @@ public static class ShareSites
     {
         var window = Open(platform);
         window.Show();
-        var outcome = await window.Publish(file, caption, status, ct);
+        PublishOutcome outcome;
+        try
+        {
+            outcome = await window.Publish(file, caption, status, ct);
+        }
+        catch
+        {
+            window.Close(); // a post that failed leaves no hidden window behind (the settings window waits for each one)
+            throw;
+        }
         if (outcome.Result != PublishResult.NeedsUser)
         {
             // The sites' caches go (sign-ins stay), once no other post is still running in the same profile.
@@ -119,9 +178,13 @@ public static class ShareSites
         return await WithBrowser(host, async core =>
         {
             var state = await SiteSessions.SignedIn(core);
-            // Each look also clears the sites' caches (sign-ins stay), unless a post is running in the profile.
+            // Each look also clears the sites' caches (sign-ins stay) and forgets the sign-in services used for them,
+            // unless a post or a sign-in is running in the profile.
             if (Windows.Count == 0)
+            {
                 await SiteCaches.Clear(core.Profile);
+                await SiteSessions.ForgetSignInServices(core);
+            }
             return state;
         });
     }
@@ -129,6 +192,11 @@ public static class ShareSites
     /// <summary>Shows the site's sign-in page in Kairos's window; true once signed in, false when closed first.</summary>
     public static async Task<bool> SignIn(SharePlatform platform)
     {
+        if (Windows.TryGetValue(platform, out var open))
+        {
+            open.Reveal(); // a post still running there (or left for the user) is shown, never closed for a sign-in
+            return false;
+        }
         var window = Open(platform);
         window.Show();
         return await window.SignIn();
@@ -174,9 +242,17 @@ public static class ShareSites
         {
             if (Windows.TryGetValue(platform, out var w) && w == window)
                 Windows.Remove(platform);
+            WindowsChanged?.Invoke();
         };
+        WindowsChanged?.Invoke();
         return window;
     }
+
+    /// <summary>A site window is open (a post, one left for the user to finish, a sign-in): the settings window waits for it.</summary>
+    public static bool HasWindows => Windows.Count > 0;
+
+    /// <summary>A site window opened or closed.</summary>
+    public static event Action? WindowsChanged;
 
     /// <summary>Shows the site window left open for the user (after a hand-over).</summary>
     public static void Reveal(SharePlatform platform)

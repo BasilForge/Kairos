@@ -8,6 +8,41 @@ namespace Kairos.Engine.Edit;
 /// </summary>
 public static class ColourLooks
 {
+    /// <summary>How far a full slider goes: warmth and tint, the bright and the dark quarter of the curve, the sharpening.</summary>
+    internal const double WarmReach = 0.25, TintReach = 0.2, EndsReach = 0.15, SharpReach = 1.2;
+
+    /// <summary>
+    /// The colours moved by hand; null: as recorded. A slider left alone writes nothing, so an edit made before the
+    /// later sliders reads as it always did. Warmer is more red and less blue, a tint goes from green to magenta, both
+    /// on all but the darkest tones (black stays black); highlights and shadows bend the curve at its bright and its dark
+    /// quarter, with black, the middle and white where they were.
+    /// </summary>
+    public static string? Filter(ColourAdjust a)
+    {
+        if (a.IsPlain)
+            return null;
+        var steps = new List<string>();
+        if (a.Brightness != 0 || a.Contrast != 0 || a.Saturation != 0)
+            steps.Add($"eq=brightness={N(a.Brightness * 0.3)}:contrast={N(1 + a.Contrast * 0.5)}:saturation={N(1 + a.Saturation)}");
+        var balance = new List<string>();
+        void Band(char band, double r, double g, double b)
+        {
+            foreach (var (name, value) in new[] { ('r', r), ('g', g), ('b', b) })
+                if (value != 0)
+                    balance.Add($"{name}{band}={N(value)}");
+        }
+        // FFmpeg's "mid-tones" end at a dark grey and its "highlights" start there: the two together are every tone but the darkest.
+        Band('m', a.Temperature * WarmReach, -a.Tint * TintReach, -a.Temperature * WarmReach);
+        Band('h', a.Temperature * WarmReach, -a.Tint * TintReach, -a.Temperature * WarmReach);
+        if (balance.Count > 0)
+            steps.Add("colorbalance=" + string.Join(':', balance));
+        if (a.Shadows != 0 || a.Highlights != 0)
+            steps.Add($"curves=all='0/0 0.25/{N(0.25 + a.Shadows * EndsReach)} 0.5/0.5 0.75/{N(0.75 + a.Highlights * EndsReach)} 1/1'");
+        if (a.Sharpness != 0)
+            steps.Add($"unsharp=5:5:{N(a.Sharpness * SharpReach)}:5:5:0");
+        return string.Join(',', steps);
+    }
+
     public static string? Filter(ColourLook look, double strength)
     {
         if (look == ColourLook.None || strength <= 0)

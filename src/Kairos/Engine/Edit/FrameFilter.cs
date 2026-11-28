@@ -19,11 +19,32 @@ public sealed unsafe class FrameFilter : IDisposable
     AVFrame* _in;
     AVFrame* _out;
     long _pts;
+    FrameFilter? _after;
+
+    /// <summary>
+    /// A second filter kept with this one, for what comes after something done between the two (the preview's effects come
+    /// after its blurred boxes, which come after its look). It does nothing until it is given a filter.
+    /// </summary>
+    public FrameFilter After
+    {
+        get
+        {
+            if (_after is { } after && (after._width, after._height) != (_givenWidth, _givenHeight))
+            {
+                after.Dispose(); // this one's pictures have another shape now (a quarter turn came or went)
+                _after = null;
+            }
+            return _after ??= new FrameFilter(_givenWidth, _givenHeight, null);
+        }
+    }
+
+    /// <summary>The size of the picture it last gave: its own, or as tall as it is wide after a quarter turn.</summary>
+    int _givenWidth, _givenHeight;
 
     public FrameFilter(int width, int height, string? filter)
     {
-        _width = width;
-        _height = height;
+        _width = _givenWidth = width;
+        _height = _givenHeight = height;
         _filter = filter;
     }
 
@@ -35,9 +56,13 @@ public sealed unsafe class FrameFilter : IDisposable
         FreeGraph();
     }
 
-    /// <summary>Filters the picture in place (rows top-down, no padding); nothing to do without a filter.</summary>
+    /// <summary>
+    /// Filters the picture in place (rows top-down, no padding); nothing to do without a filter. A filter that turns it by a
+    /// quarter gives it as tall as it was wide: the same bytes, read from then on with width and height changed over.
+    /// </summary>
     public void Apply(Span<byte> bgra)
     {
+        (_givenWidth, _givenHeight) = (_width, _height);
         if (_filter == null)
             return;
         ClipTranscoder.RequireLoaded();
@@ -52,7 +77,9 @@ public sealed unsafe class FrameFilter : IDisposable
         int got = ffmpeg.av_buffersink_get_frame(_sink, _out);
         if (got < 0)
             return; // a filter that holds pictures back (none of the looks do): leave this one as it was
-        for (int y = 0; y < _height; y++)
+        (_givenWidth, _givenHeight) = (_out->width, _out->height);
+        row = _givenWidth * 4;
+        for (int y = 0; y < _givenHeight; y++)
             new ReadOnlySpan<byte>(_out->data[0] + y * _out->linesize[0], row).CopyTo(bgra.Slice(y * row, row));
         ffmpeg.av_frame_unref(_out);
     }
@@ -87,6 +114,7 @@ public sealed unsafe class FrameFilter : IDisposable
 
     public void Dispose()
     {
+        _after?.Dispose();
         // Nothing was built (FFmpeg may not even be loaded): nothing to free.
         if (_graph != null || _in != null || _out != null)
             FreeGraph();

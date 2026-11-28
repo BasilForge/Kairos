@@ -44,6 +44,44 @@ public static class VoiceModelTests
         var back = WavFile.Read(path);
         Assert.Equal(audio.Length, back.Length, "length");
         Assert.True(audio.Zip(back).All(p => Math.Abs(p.First - p.Second) < 1e-3f), "samples");
+        Assert.True(!File.Exists(path + ".part"), "written beside, then put in its place");
+    }
+
+    /// <summary>A damaged header is refused as damaged: never looped over, divided by, or taken at its word for a size.</summary>
+    [Test]
+    public static void A_damaged_wav_header_is_refused()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "kairos-tests", Guid.NewGuid().ToString("N") + ".wav");
+        WavFile.Write(path, Load("pos_en_v1_r2"));
+        byte[] good = File.ReadAllBytes(path);
+        // Our header: "fmt " size at 16, channels at 22, "data" size at 40.
+        foreach (var (what, at, value) in new[] { ("a data size past the end", 40, 0x7FFFFFF0), ("a negative chunk size", 16, -8), ("no channels", 22, 0) })
+        {
+            byte[] bad = (byte[])good.Clone();
+            if (at == 22)
+                System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(bad.AsSpan(at), (short)value);
+            else
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bad.AsSpan(at), value);
+            File.WriteAllBytes(path, bad);
+            var read = Task.Run(() =>
+            {
+                try
+                {
+                    WavFile.Read(path);
+                    return "read";
+                }
+                catch (InvalidDataException)
+                {
+                    return "refused";
+                }
+                catch (Exception e)
+                {
+                    return e.GetType().Name;
+                }
+            });
+            Assert.Equal("refused", read.Wait(5000) ? read.Result : "still reading after 5 s", what);
+        }
+        File.Delete(path);
     }
 
     [Test]

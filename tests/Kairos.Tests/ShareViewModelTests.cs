@@ -11,7 +11,7 @@ public static class ShareViewModelTests
 
     sealed class FakeHost : IShareHost
     {
-        public MediaInfo Info = new(300, 2560, 1440, 60, "av1", "aac", 192_000, 3, Bytes: 333_000_000);
+        public MediaInfo Info = new(300, 2560, 1440, 60, "h264", "aac", 192_000, 3, Bytes: 333_000_000);
         public readonly List<(string Source, string Target, double Start, double End)> Cuts = [];
         public Func<SharePlan, ShareResult?>? OnTranscode;
         public readonly List<(string Source, string Target, SharePlan Plan, long MaxBytes)> Transcodes = [];
@@ -42,7 +42,13 @@ public static class ShareViewModelTests
         }
         public int Jobs() => Jpegs.Count;
         public readonly List<string> CopiedPictures = [];
-        public void CopyPicture(string path) => CopiedPictures.Add(path);
+        /// <summary>Another app holds the clipboard: nothing is copied.</summary>
+        public bool ClipboardHeld;
+        public bool CopyPicture(string path)
+        {
+            CopiedPictures.Add(path);
+            return !ClipboardHeld;
+        }
 
         public ShareResult Transcode(string source, string target, SharePlan plan, long maxBytes, IProgress<double> progress, CancellationToken ct)
         {
@@ -60,7 +66,13 @@ public static class ShareViewModelTests
             return new ShareResult(target, 33_000_000, "copy");
         }
 
-        public void CopyToClipboard(string? file, string? text) => Clipboard = (file, text);
+        public bool CopyToClipboard(string? file, string? text)
+        {
+            if (ClipboardHeld)
+                return false;
+            Clipboard = (file, text);
+            return true;
+        }
         public void Launch(string target) => Launched.Add(target);
         public Task<PublishOutcome> Publish(SharePlatform platform, string file, string caption, Action<string> status, CancellationToken ct)
         {
@@ -109,12 +121,40 @@ public static class ShareViewModelTests
         public void ShowInFolder(string path) { }
         public void Remember(ShareSettings prefs) => Remembered = prefs;
         public void Post(Action action) => action();
-        public void Run(Action work) => work();
+        public void Run(Action work)
+        {
+            if (DeferRuns)
+                Deferred.Add(work);
+            else
+                work();
+        }
+        /// <summary>Background work waits in <see cref="Deferred"/> until the test runs it.</summary>
+        public bool DeferRuns;
+        public readonly List<Action> Deferred = [];
         public string Folder => @"C:\Share";
         public string Shared = @"D:\Clips\Shared";
         public string SharedFolder => Shared;
         /// <summary>Transcodes write their target (a copy's file on disk, for what reads it back).</summary>
         public bool WriteTargets;
+        /// <summary>On this PC's own loopback: no firewall question, nothing on the network.</summary>
+        public PhoneServer? StartPhone(IReadOnlyList<PhoneFile> files, string title, string saveWord, string saveAllWord, TimeSpan life)
+        {
+            var server = PhoneServer.StartOn(System.Net.IPAddress.Loopback, files, title, saveWord, saveAllWord, life);
+            Phones.Add(server);
+            return server;
+        }
+        /// <summary>Every phone server started, the newest last.</summary>
+        public readonly List<PhoneServer> Phones = [];
+        /// <summary>False: the clip is kept online only.</summary>
+        public bool Local = true;
+        public bool IsLocal(string path) => Local;
+        /// <summary>The links kept, in memory.</summary>
+        public IReadOnlyList<SharedLink> Links = [];
+        public IReadOnlyList<SharedLink> ReadLinks() => Links;
+        public void SaveLinks(IReadOnlyList<SharedLink> links) => Links = links;
+        /// <summary>True: every cut starts on a key frame (a post that fits goes as it is).</summary>
+        public bool KeyFrames;
+        public bool StartsOnKeyFrame(string clip, double start, double fps) => KeyFrames;
     }
 
     /// <summary>Presses Copy on a video and picks <paramref name="mb"/> (the size kept from last time if none).</summary>
@@ -193,10 +233,10 @@ public static class ShareViewModelTests
     {
         var (vm, host) = Open(platform: SharePlatform.All);
         host.OutcomeFor = p => p == SharePlatform.Instagram ? new PublishOutcome(PublishResult.NeedsUser, Detail: "share") : host.Outcome;
-        host.OnTranscode = plan => plan.Width == 1920 ? throw new ShareException("No H.264 encoder could be started.") : null;
+        host.OnTranscode = plan => plan.Width == 1920 ? throw new ShareException("No H.264 encoder could be started.", "share.err.encoder") : null;
         vm.PrepareCommand.Execute(null);
         var (x, tiktok, instagram) = (vm.Jobs[0], vm.Jobs[1], vm.Jobs[2]);
-        Assert.True(x.IsFailed && x.Detail.Contains("H.264"), "X failed: " + x.Detail);
+        Assert.True(x.IsFailed && x.Detail == Text.Get("share.err.encoder"), "X failed, in the user's words: " + x.Detail);
         Assert.True(tiktok.IsPosted, "TikTok posted anyway");
         Assert.True(instagram.NeedsUser && instagram.CanOpen, "Instagram waits for the user");
         instagram.OpenCommand.Execute(null);
@@ -282,6 +322,23 @@ public static class ShareViewModelTests
         Assert.True(!vm.IsCopied, "the check goes away after a moment");
     }
 
+    /// <summary>Another app holds the clipboard the whole time: nothing was copied, so no "Copied" shows (Copy works again).</summary>
+    [Test]
+    public static void Copy_says_nothing_when_another_app_holds_the_clipboard()
+    {
+        var (vm, host) = Open(platform: SharePlatform.X);
+        vm.TrimStart = 0;
+        host.ClipboardHeld = true;
+        Copy(vm);
+        Assert.True(!vm.IsCopied && host.Clipboard == null, "nothing copied, no check");
+        Assert.True(vm.CopyCommand.CanExecute(null), "Copy can be pressed again");
+        vm.CopyCaptionCommand.Execute(null);
+        Assert.True(!vm.CopiedVisible, "the caption: no check either");
+        host.ClipboardHeld = false;
+        Copy(vm);
+        Assert.True(vm.IsCopied, "the clipboard free again: copied");
+    }
+
     [Test]
     public static void Copy_of_a_cut_is_cut_without_converting()
     {
@@ -313,6 +370,7 @@ public static class ShareViewModelTests
         vm.PrepareCommand.Execute(null);
         var plan = host.Transcodes.Single().Plan;
         Assert.True(plan.Crop != null && plan.Height > plan.Width, $"vertical {plan.Width}x{plan.Height}");
+        Assert.Equal((1080, 1920), (plan.Width, plan.Height), "the sites' own 1080x1920");
         Assert.Equal((SharePlatform.TikTok, host.Transcodes[0].Target, "Insane #EldenRing #fromsoft"), host.Sites.Single(), "published by Kairos");
         Assert.Equal(0, host.Launched.Count, "not the outside browser");
         Assert.Equal(null, host.Clipboard, "nothing to paste");
@@ -333,12 +391,41 @@ public static class ShareViewModelTests
     public static void A_failure_explains_itself_and_try_again_returns_to_the_choices()
     {
         var (vm, host) = Open(platform: SharePlatform.X);
-        host.OnTranscode = _ => throw new ShareException("No H.264 encoder could be started.");
+        host.OnTranscode = _ => throw new ShareException("No H.264 encoder could be started.", "share.err.encoder");
         vm.PrepareCommand.Execute(null);
-        Assert.True(vm.IsFailed && vm.ErrorDetail.Contains("H.264"), vm.ErrorDetail);
+        Assert.True(vm.IsFailed && vm.ErrorDetail == "This PC couldn't make the copy: restart it and try again", vm.ErrorDetail);
+        Assert.Equal("Couldn't prepare the clip", vm.FailedTitle, "preparing failed");
         Assert.Equal(null, host.Clipboard, "clipboard untouched");
         vm.RetryCommand.Execute(null);
         Assert.True(vm.IsChoosing, "back to choosing");
+    }
+
+    /// <summary>The clip was ready and the site's post failed: the card says so, never the English exception.</summary>
+    [Test]
+    public static void A_post_that_failed_says_post_not_prepare()
+    {
+        var (vm, host) = Open(platform: SharePlatform.X);
+        host.OnPublish = _ => throw new System.Net.Http.HttpRequestException("No such host is known. (upload.x.com:443)");
+        vm.PrepareCommand.Execute(null);
+        Assert.True(vm.IsFailed, "failed");
+        Assert.Equal(Text.Get("share.failedPost"), vm.FailedTitle, "the post failed, not the preparing");
+        Assert.Equal(Text.Get("share.err.offline"), vm.ErrorDetail, "what to check");
+        Assert.True(!vm.ErrorDetail.Contains("host"), vm.ErrorDetail);
+    }
+
+    /// <summary>A clip too long for the size even at low quality: the one button trims it to what fits and goes back to choosing.</summary>
+    [Test]
+    public static void A_too_long_clip_offers_trim_to_fit()
+    {
+        var (vm, host) = Open(platform: SharePlatform.X);
+        host.OnTranscode = _ => throw new ShareException("The clip does not fit in 512 MB, even at a low quality.", "share.err.tooLong");
+        vm.PrepareCommand.Execute(null);
+        Assert.Equal(Text.Get("share.err.tooLong"), vm.ErrorDetail, "the line");
+        Assert.Equal(Text.Get("share.trimToFit"), vm.RetryLabel, "the button trims");
+        double before = vm.TrimEnd - vm.TrimStart;
+        vm.RetryCommand.Execute(null);
+        Assert.True(vm.IsChoosing, "back to choosing");
+        Assert.True(vm.TrimEnd - vm.TrimStart < before && vm.TrimEnd == 300, $"shorter, its end kept: {vm.TrimStart}-{vm.TrimEnd}");
     }
 
     [Test]
@@ -371,7 +458,7 @@ public static class ShareViewModelTests
         vm.Open(Clip);
         Assert.True(vm.IsFailed && !vm.HasClip, "failed without a clip");
         Assert.Equal("Try again", vm.RetryLabel, "label");
-        Assert.True(vm.ErrorDetail.Contains("not found"), vm.ErrorDetail);
+        Assert.Equal("The clip is no longer there: it was moved or deleted", vm.ErrorDetail, "what happened, in the user's words");
     }
 
     const string Shot = @"D:\Clips\ELDEN RING\ELDEN RING 2026-10-15 21-30-00.png";
@@ -397,6 +484,24 @@ public static class ShareViewModelTests
         Assert.True(!vm.PlayCommand.CanExecute(null), "nothing to play");
         Assert.True(vm.IsChoosing, "ready to choose where");
         Assert.Equal("Share screenshot", vm.Title, "the panel says what it shares");
+    }
+
+    [Test]
+    public static void A_screenshot_goes_to_the_phone_as_it_is()
+    {
+        var (vm, host) = OpenShot();
+        Assert.True(vm.SendToPhoneCommand.CanExecute(null), "a picture has Send to phone too");
+        vm.SendToPhoneCommand.Execute(null);
+        try
+        {
+            Assert.True(vm.ShowingPhone && vm.HasPhoneCode && host.Jobs() == 0 && !vm.ShowPhoneLink, "its code at once, nothing converted, no link (that is for a video)");
+            using var http = new System.Net.Http.HttpClient();
+            Assert.True(http.GetStringAsync(host.Phones.Single().Url).GetAwaiter().GetResult().Contains("<img"), "the phone's page shows the picture");
+        }
+        finally
+        {
+            vm.ClosePhoneCommand.Execute(null);
+        }
     }
 
     [Test]
@@ -448,15 +553,15 @@ public static class ShareViewModelTests
     sealed class ThrowingProbe(FakeHost inner) : IShareHost
     {
         public string SharedFolder => inner.SharedFolder;
-        public MediaInfo Probe(string clip) => throw new ShareException("The clip was not found: " + clip);
+        public MediaInfo Probe(string clip) => throw new ShareException("The clip was not found: " + clip, "share.err.gone");
         public SharePicture? ReadPicture(string path) => inner.ReadPicture(path);
         public ShareResult MakeJpeg(string source, string target, long maxBytes) => inner.MakeJpeg(source, target, maxBytes);
-        public void CopyPicture(string path) => inner.CopyPicture(path);
+        public bool CopyPicture(string path) => inner.CopyPicture(path);
         public ShareResult Transcode(string source, string target, SharePlan plan, long maxBytes, IProgress<double> progress, CancellationToken ct) =>
             inner.Transcode(source, target, plan, maxBytes, progress, ct);
         public ShareResult Cut(string source, string target, double start, double end, IProgress<double> progress, CancellationToken ct) =>
             inner.Cut(source, target, start, end, progress, ct);
-        public void CopyToClipboard(string? file, string? text) => inner.CopyToClipboard(file, text);
+        public bool CopyToClipboard(string? file, string? text) => inner.CopyToClipboard(file, text);
         public void Launch(string target) => inner.Launch(target);
         public Task<PublishOutcome> Publish(SharePlatform platform, string file, string caption, Action<string> status, CancellationToken ct) =>
             inner.Publish(platform, file, caption, status, ct);
@@ -473,6 +578,11 @@ public static class ShareViewModelTests
         public void Post(Action action) => action();
         public void Run(Action work) => work();
         public string Folder => inner.Folder;
+        public PhoneServer? StartPhone(IReadOnlyList<PhoneFile> files, string title, string saveWord, string saveAllWord, TimeSpan life) => null;
+        public bool IsLocal(string path) => inner.IsLocal(path);
+        public IReadOnlyList<SharedLink> ReadLinks() => inner.ReadLinks();
+        public void SaveLinks(IReadOnlyList<SharedLink> links) => inner.SaveLinks(links);
+        public bool StartsOnKeyFrame(string clip, double start, double fps) => inner.StartsOnKeyFrame(clip, start, fps);
     }
 
     [Test]
@@ -545,6 +655,20 @@ public static class ShareViewModelTests
         var plan = host.Transcodes.Single().Plan;
         Assert.True(plan.Crop != null && plan.Height > plan.Width, $"X vertical {plan.Width}x{plan.Height}");
         Assert.Equal("X", string.Join(" ", host.Remembered!.VerticalFor), "remembered for X only");
+    }
+
+    [Test]
+    public static void The_blurred_background_shows_on_the_picture_as_it_will_be_posted()
+    {
+        var (vm, _) = Open(platform: SharePlatform.X);
+        vm.Vertical = true;
+        vm.VerticalBackground = true;
+        Assert.True(vm.ShowBlur && !vm.ShowCrop, "the tall frame with its blurred fill, no frame to drag");
+        Assert.True(Math.Abs(vm.BlurSide.Value - (1 - vm.CropFraction) / 2) < 1e-9, "in the middle, 9:16 wide");
+        vm.VerticalCrop = true;
+        Assert.True(vm.ShowCrop && !vm.ShowBlur, "crop: the frame to drag");
+        vm.Vertical = false;
+        Assert.True(!vm.ShowCrop && !vm.ShowBlur, "neither when not vertical");
     }
 
     static (int Width, int Height) PreparedSize(SharePlatform platform)
@@ -834,14 +958,17 @@ public static class ShareViewModelTests
     [Test]
     public static void Preparing_keeps_the_other_share_settings()
     {
-        var (vm, host) = Open(p => p.CopyMb = 10, platform: SharePlatform.X);
+        var (vm, host) = Open(p => p.CopyMb = 20, platform: SharePlatform.X);
         vm.PrepareCommand.Execute(null);
-        Assert.Equal(10, host.Remembered!.CopyMb, "the copy size is kept");
+        Assert.Equal(20, host.Remembered!.CopyMb, "the copy size is kept");
         Assert.True(host.Remembered.Tags.Length > 0, "the hashtags are remembered as before");
     }
 
     /// <summary>A 5:00 HEVC clip: Discord, many phones and a Windows without its extension play no HEVC.</summary>
     static MediaInfo Hevc() => new(300, 2560, 1440, 60, "hevc", "aac", 192_000, 3, Bytes: 333_000_000);
+
+    /// <summary>A 5:00 AV1 clip: editors and Discord on a computer play it, an iPhone before the 15 Pro does not.</summary>
+    static MediaInfo Av1() => new(300, 2560, 1440, 60, "av1", "aac", 192_000, 3, Bytes: 333_000_000);
 
     [Test]
     public static void An_hevc_clip_is_copied_and_dragged_as_h264_at_its_own_size()
@@ -876,7 +1003,7 @@ public static class ShareViewModelTests
         Assert.Equal(host.Transcodes[0].Target, vm.DragFile, "the next drag takes it");
         vm.PrepareDrag();
         Assert.Equal(1, host.Transcodes.Count, "made once");
-        var (av1, av1Host) = Open();
+        var (av1, av1Host) = Open(info: Av1());
         Assert.Equal(Clip, av1.DragFile, "AV1 plays where it lands: the clip itself");
         av1.PrepareDrag();
         Assert.Equal(0, av1Host.Transcodes.Count, "nothing to make");
@@ -910,15 +1037,15 @@ public static class ShareViewModelTests
         Assert.True(SharePlanner.PlaysEverywhere("av1") && SharePlanner.PlaysEverywhere("h264") && !SharePlanner.PlaysEverywhere("hevc"), "which go as they are");
     }
 
-    static MediaInfo Minute(long bytes, double seconds = 60) => new(seconds, 2560, 1440, 60, "av1", "aac", 192_000, 3, Bytes: bytes);
+    static MediaInfo Minute(long bytes, double seconds = 60) => new(seconds, 2560, 1440, 60, "h264", "aac", 192_000, 3, Bytes: bytes);
 
     [Test]
     public static void Copy_at_a_size_converts_the_cut_and_copies_the_file()
     {
-        var (vm, host) = Open(p => p.CopyMb = 10, info: Minute(120_000_000));
-        Copy(vm, 10);
+        var (vm, host) = Open(p => p.CopyMb = 20, info: Minute(120_000_000));
+        Copy(vm, 20);
         Assert.Equal(1, host.Transcodes.Count, "converted (the whole clip no longer skips the size)");
-        Assert.Equal(10_000_000L, host.Transcodes[0].MaxBytes, "made to fit 10 MB");
+        Assert.Equal(20_000_000L, host.Transcodes[0].MaxBytes, "made to fit 20 MB");
         Assert.Near(60, host.Transcodes[0].Plan.Duration, 0.01, "the cut");
         Assert.Equal(host.Transcodes[0].Target, host.Clipboard?.File, "the converted file on the clipboard");
         Assert.True(vm.IsCopied, "the check shows");
@@ -927,8 +1054,8 @@ public static class ShareViewModelTests
     [Test]
     public static void A_cut_that_fits_is_copied_as_it_is()
     {
-        var (vm, host) = Open(p => p.CopyMb = 10, info: Minute(6_000_000, 30));
-        Copy(vm, 10);
+        var (vm, host) = Open(p => p.CopyMb = 20, info: Minute(6_000_000, 30));
+        Copy(vm, 20);
         Assert.Equal(0, host.Transcodes.Count, "no conversion");
         Assert.Equal(Clip, host.Clipboard?.File, "the clip itself");
     }
@@ -936,14 +1063,14 @@ public static class ShareViewModelTests
     [Test]
     public static void Cancelling_a_sized_copy_copies_nothing()
     {
-        var (vm, host) = Open(p => p.CopyMb = 10, info: Minute(120_000_000));
+        var (vm, host) = Open(p => p.CopyMb = 20, info: Minute(120_000_000));
         host.OnTranscode = _ =>
         {
             Assert.True(vm.IsCopyConverting, "the ring shows while it converts");
             vm.CopyCommand.Execute(null); // pressed again: stops it
             return null;
         };
-        Copy(vm, 10);
+        Copy(vm, 20);
         Assert.Equal(null, host.Clipboard, "nothing copied after Copy was pressed again");
         Assert.True(!vm.IsCopyConverting, "the ring is gone");
 
@@ -953,7 +1080,7 @@ public static class ShareViewModelTests
             return null;
         };
         vm.Open(Clip);
-        Copy(vm, 10);
+        Copy(vm, 20);
         Assert.Equal(null, host.Clipboard, "nothing copied after the panel closed");
     }
 
@@ -969,28 +1096,28 @@ public static class ShareViewModelTests
         vm.CopySizeAsked += () => asked++;
         vm.CopyCommand.Execute(null);
         Assert.True(asked == 1 && host.Clipboard == null && host.Transcodes.Count == 0, "asks the size; nothing copied yet");
-        Assert.Equal("Original,10 MB,50 MB,500 MB", string.Join(",", vm.CopySizeChoices.Select(o => o.Label)), "the choices");
+        Assert.Equal("Original,20 MB,50 MB,500 MB", string.Join(",", vm.CopySizeChoices.Select(o => o.Label)), "the choices");
         Assert.Equal(",Discord,Nitro Basic,Nitro", string.Join(",", vm.CopySizeChoices.Select(o => o.For)), "what each is for");
-        vm.CopyAtCommand.Execute(10);
-        Assert.Equal(10_000_000L, host.Transcodes.Single().MaxBytes, "made to fit 10 MB");
+        vm.CopyAtCommand.Execute(20);
+        Assert.Equal(20_000_000L, host.Transcodes.Single().MaxBytes, "made to fit 20 MB");
         Assert.Equal(host.Transcodes[0].Target, host.Clipboard?.File, "and copied");
-        Assert.Equal(10, host.Remembered?.CopyMb, "kept for next time (a cut too long for it says so)");
+        Assert.Equal(20, host.Remembered?.CopyMb, "kept for next time (a cut too long for it says so)");
     }
 
     [Test]
     public static void Too_long_for_the_size_picked_offers_a_trim()
     {
-        var (vm, host) = Open(p => p.CopyMb = 10, info: Minute(333_000_000, 600));
+        var (vm, host) = Open(p => p.CopyMb = 20, info: Minute(333_000_000, 600));
         Assert.Equal(null, vm.CopyTooLong, "no note before a size is picked (the size is no longer on show)");
-        Copy(vm, 10);
-        double fit = SharePlanner.SecondsThatFit(SharePlanner.CopySpec(10), 2560, 1440, false);
-        Assert.Equal($"Only the last {(int)fit} s fit in 10 MB.", vm.CopyTooLong, "the note");
+        Copy(vm, 20);
+        double fit = SharePlanner.SecondsThatFit(SharePlanner.CopySpec(20), 2560, 1440, false);
+        Assert.Equal($"Only the last {(int)fit} s fit in 20 MB.", vm.CopyTooLong, "the note");
         Assert.Equal(0, host.Transcodes.Count, "nothing made: it would not fit");
         vm.TrimToFitCommand.Execute(null);
         Assert.Near(Math.Floor(fit), vm.TrimEnd - vm.TrimStart, 0.01, "trimmed to what fits");
         Assert.Near(600, vm.TrimEnd, 0.01, "ending where it ended");
         Assert.Equal(null, vm.CopyTooLong, "the note is gone");
-        Copy(vm, 10);
+        Copy(vm, 20);
         Assert.Equal(1, host.Transcodes.Count, "and it copies");
         Copy(vm, 0);
         Assert.Equal(null, vm.CopyTooLong, "Original always fits");
@@ -1009,19 +1136,479 @@ public static class ShareViewModelTests
     [Test]
     public static void The_drag_gives_the_prepared_file_only_while_it_matches()
     {
-        var (vm, host) = Open(p => p.CopyMb = 10, info: Minute(120_000_000));
+        var (vm, host) = Open(p => p.CopyMb = 20, info: Minute(120_000_000));
         Assert.Equal(Clip, vm.DragFile, "before a copy: the clip");
-        Copy(vm, 10);
+        Copy(vm, 20);
         string made = host.Transcodes[0].Target;
         Assert.Equal(made, vm.DragFile, "the copy made to fit");
         vm.TrimStart = 10;
         Assert.Equal(Clip, vm.DragFile, "the cut changed: the clip");
         vm.TrimStart = 0;
-        Copy(vm, 10);
+        Copy(vm, 20);
         Assert.Equal(made, vm.DragFile, "made again");
         Copy(vm, 50);
         Assert.True(host.Transcodes[^1].MaxBytes == 50_000_000 && vm.DragFile == host.Transcodes[^1].Target, "another size: its own copy");
         vm.Open(Shot);
         Assert.Equal(Shot, vm.DragFile, "a screenshot: itself");
+    }
+
+    /// <summary>Copy is its own button, never a platform: whatever is prepared is posted, a link like the sites.</summary>
+    [Test]
+    public static void A_link_is_posted_like_the_sites_and_lands_on_the_clipboard()
+    {
+        var (vm, host) = Open(platform: SharePlatform.Streamable);
+        host.Outcome = new PublishOutcome(PublishResult.Posted, "https://streamable.com/abc123");
+        vm.PrepareCommand.Execute(null);
+        Assert.Equal(SharePlatform.Streamable, host.Sites.Single().Platform, "uploaded");
+        Assert.Equal(((string?)null, (string?)"https://streamable.com/abc123"), host.Clipboard!.Value, "the link on the clipboard");
+        Assert.True(vm.IsDone && vm.ResultTitle.StartsWith("Link copied", StringComparison.Ordinal), vm.ResultTitle);
+    }
+
+    /// <summary>
+    /// AV1 plays in editors and in Discord on a computer, not on an iPhone before the 15 Pro: Copy and Send to phone hand on
+    /// its H.264 copy, while a drag stays the clip itself.
+    /// </summary>
+    [Test]
+    public static void An_av1_clip_is_copied_and_sent_to_the_phone_as_h264_but_dragged_as_it_is()
+    {
+        var (vm, host) = Open(info: Av1());
+        Assert.Equal(Clip, vm.DragFile, "dragged as it is");
+        vm.PrepareDrag();
+        Assert.Equal(0, host.Transcodes.Count, "nothing made for a drag");
+        Copy(vm, 0);
+        var made = host.Transcodes.Single();
+        Assert.True(made.Plan.Width == 2560 && made.Plan.Height == 1440 && made.MaxBytes == long.MaxValue, "at its own size, no size limit");
+        Assert.Equal(@"D:\Clips\Shared\ELDEN RING 2026-10-12 21-04-55 (0.00-5.00).mp4", made.Target, "named like the Library's copy");
+        Assert.Equal(made.Target, host.Clipboard?.File, "the H.264 copy on the clipboard, not the clip");
+
+        foreach (var (info, transcodes) in new[] { (Av1(), 1), (Minute(333_000_000, 300), 0) })
+        {
+            var (phone, phoneHost) = Open(info: info);
+            phone.SendToPhoneCommand.Execute(null);
+            try
+            {
+                Assert.Equal(transcodes, phoneHost.Transcodes.Count, info.VideoCodec + ": converted for the phone only when not H.264");
+                Assert.True(phone.ShowingPhone && phone.HasPhoneCode, info.VideoCodec + ": its code shows");
+            }
+            finally
+            {
+                phone.CloseCommand.Execute(null);
+            }
+        }
+    }
+
+    /// <summary>Waits (up to 3 s) for what a phone's request makes the panel say: the server answers on its own threads.</summary>
+    static void WaitFor(Func<bool> done)
+    {
+        for (int i = 0; i < 60 && !done(); i++)
+            Thread.Sleep(50);
+    }
+
+    /// <summary>
+    /// The Library's chosen clips and pictures go in one code: an AV1 clip made H.264 first (into Shared, as one clip is), a
+    /// picture as it is; the card says what was chosen and follows the phone's saves to the last one.
+    /// </summary>
+    [Test]
+    public static void Chosen_clips_and_pictures_go_to_the_phone_in_one_code()
+    {
+        Text.Language = "en";
+        string dir = Path.Combine(Path.GetTempPath(), "kairos-tests", "phone-many-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string clip = Path.Combine(dir, "Game 1.mp4"), shot = Path.Combine(dir, "Shot.png");
+        File.WriteAllBytes(clip, new byte[3000]);
+        File.WriteAllBytes(shot, new byte[1000]);
+        var host = new FakeHost { Info = Av1(), Shared = dir, WriteTargets = true };
+        var vm = new PhoneBatchViewModel(host);
+        try
+        {
+            vm.Open([clip, shot]);
+            Assert.True(vm.ShowingPhone && vm.HasPhoneCode && !vm.ShowPhoneLink, "one code for all, no link (that is for one video)");
+            Assert.Equal("Send 2 files to the phone", vm.PhoneTitle, "the card says how many");
+            Assert.True(vm.PhoneSummary.StartsWith("1 clip · 1 screenshot · ", StringComparison.Ordinal), vm.PhoneSummary);
+            Assert.True(host.Probes == 1 && host.Transcodes.Single().Source == clip && host.Transcodes[0].Target.StartsWith(dir, StringComparison.OrdinalIgnoreCase),
+                "only the clip is read, and made for phones into Shared");
+            using var http = new System.Net.Http.HttpClient();
+            string url = host.Phones.Single().Url;
+            Assert.True(http.GetStringAsync(url).GetAwaiter().GetResult().Contains("Save all (2)"), "the phone's page saves all");
+            http.GetByteArrayAsync(url + "/0.mp4?save=1").GetAwaiter().GetResult();
+            WaitFor(() => vm.PhoneStatus.StartsWith("Saved 1 of 2", StringComparison.Ordinal));
+            Assert.True(vm.PhoneStatus.StartsWith("Saved 1 of 2", StringComparison.Ordinal), vm.PhoneStatus);
+            http.GetByteArrayAsync(url + "/1.png?save=1").GetAwaiter().GetResult();
+            WaitFor(() => vm.PhoneStatus == "Saved on the phone ✓");
+            Assert.True(vm.PhoneStatus == "Saved on the phone ✓" && vm.ShowPhoneRenew, "all saved: a new code if wanted");
+            vm.ClosePhoneCommand.Execute(null);
+            Assert.True(!vm.ShowingPhone && !vm.HasPhoneCode, "closed");
+        }
+        finally
+        {
+            vm.Close();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    /// <summary>"Send to phone" is a row of its own (it hid at the bottom of Copy's sizes), and the card says what the phone did.</summary>
+    [Test]
+    public static void Send_to_phone_is_its_own_command_and_says_what_the_phone_did()
+    {
+        var (vm, host) = Open();
+        Assert.True(vm.SendToPhoneCommand.CanExecute(null), "there to press, no size asked first");
+        vm.SendToPhoneCommand.Execute(null);
+        try
+        {
+            Assert.True(vm.ShowingPhone && vm.HasPhoneCode && host.Transcodes.Count == 0, "the whole H.264 clip: its code at once");
+            Assert.Equal(1, host.Phones.Count, "one server");
+            Assert.True(vm.PhoneStatus.StartsWith("Connect your phone", StringComparison.Ordinal) && vm.ShowPhoneLink && !vm.ShowPhoneRenew, vm.PhoneStatus);
+            using var http = new System.Net.Http.HttpClient();
+            http.GetStringAsync(host.Phones[0].Url).GetAwaiter().GetResult();
+            WaitFor(() => vm.PhoneStatus == "Opened on the phone");
+            Assert.Equal("Opened on the phone", vm.PhoneStatus, "the phone opened it");
+            vm.ClosePhoneCommand.Execute(null);
+            Assert.True(!vm.ShowingPhone && !vm.HasPhoneCode, "closed");
+            bool stopped = false;
+            try
+            {
+                http.GetAsync(host.Phones[0].Url).GetAwaiter().GetResult();
+            }
+            catch (System.Net.Http.HttpRequestException)
+            {
+                stopped = true;
+            }
+            Assert.True(stopped, "closing the card stops its server");
+        }
+        finally
+        {
+            vm.CloseCommand.Execute(null);
+        }
+    }
+
+    /// <summary>The panel opened on another clip while the phone's card is up: that clip's code and server go with it.</summary>
+    [Test]
+    public static void Opening_another_clip_closes_the_phone_card_of_the_last_one()
+    {
+        var (vm, host) = Open();
+        vm.SendToPhoneCommand.Execute(null);
+        try
+        {
+            Assert.True(vm.ShowingPhone && vm.HasPhoneCode, "the first clip's code");
+            vm.Open(Clip);
+            Assert.True(!vm.ShowingPhone && !vm.HasPhoneCode, "opened again: no card from before");
+            bool stopped = false;
+            try
+            {
+                using var http = new System.Net.Http.HttpClient();
+                http.GetAsync(host.Phones[0].Url).GetAwaiter().GetResult();
+            }
+            catch (System.Net.Http.HttpRequestException)
+            {
+                stopped = true;
+            }
+            Assert.True(stopped, "and its server stopped");
+        }
+        finally
+        {
+            vm.CloseCommand.Execute(null);
+        }
+    }
+
+    [Test]
+    public static void Sending_a_cut_to_the_phone_keeps_the_copy_size_and_a_save_closes_the_code()
+    {
+        string shared = Path.Combine(Path.GetTempPath(), "kairos-tests", "phone-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(shared);
+        var (vm, host) = Open(p => p.CopyMb = 20);
+        host.Shared = shared;
+        host.WriteTargets = true;
+        try
+        {
+            vm.TrimStart = 270;
+            var preparing = new List<(bool Card, string Status, string TilePercent)>();
+            host.OnTranscode = _ =>
+            {
+                preparing.Add((vm.ShowingPhone, vm.PhoneStatus, vm.CopyPercent)); // after the fake's 50 %
+                return null;
+            };
+            vm.SendToPhoneCommand.Execute(null);
+            Assert.Equal((true, "Preparing the clip for the phone… 50%", "0%"), preparing.Single(), "the card shows at once with the progress; Copy's tile does not move");
+            var made = host.Transcodes.Single();
+            Assert.True(made.Plan.Width == 2560 && made.Plan.Height == 1440 && made.MaxBytes == long.MaxValue && Math.Abs(made.Plan.Duration - 30) < 0.01,
+                "the cut at the clip's own size, no size limit");
+            Assert.True(vm.CopyMb == 20 && (host.Remembered == null || host.Remembered.CopyMb == 20), "Copy's size stays as it was");
+            Assert.True(vm.ShowingPhone && vm.HasPhoneCode, "then its code");
+            using var http = new System.Net.Http.HttpClient();
+            http.GetByteArrayAsync(host.Phones.Single().Url + "/0.mp4?save=1").GetAwaiter().GetResult();
+            WaitFor(() => vm.ShowPhoneRenew);
+            Assert.Equal("Saved on the phone ✓", vm.PhoneStatus, "saved");
+            Assert.True(!vm.HasPhoneCode && vm.ShowPhoneRenew && !vm.ShowPhoneLink, "the used code goes; a new one is offered");
+        }
+        finally
+        {
+            vm.CloseCommand.Execute(null);
+            Directory.Delete(shared, true);
+        }
+    }
+
+    [Test]
+    public static void An_expired_code_offers_a_new_one()
+    {
+        var (vm, host) = Open();
+        vm.SendToPhoneCommand.Execute(null);
+        try
+        {
+            host.RunLater(); // ten minutes on
+            Assert.True(vm.ShowingPhone && !vm.HasPhoneCode, "the card stays, its code goes");
+            Assert.Equal("This code has expired.", vm.PhoneStatus, "says so");
+            Assert.True(vm.ShowPhoneRenew && vm.ShowPhoneLink, "a new code, or a link");
+            vm.PhoneRenewCommand.Execute(null);
+            Assert.True(vm.HasPhoneCode && host.Phones.Count == 2 && !vm.ShowPhoneRenew, "a new code for the same clip");
+            Assert.True(vm.PhoneStatus.StartsWith("Connect your phone", StringComparison.Ordinal), vm.PhoneStatus);
+        }
+        finally
+        {
+            vm.CloseCommand.Execute(null);
+        }
+    }
+
+    /// <summary>The code did not open (another network): the cut goes up as a 2-day link, and the card shows the link's code.</summary>
+    [Test]
+    public static void A_phone_link_uploads_the_cut_and_shows_its_code()
+    {
+        var (vm, host) = Open();
+        host.Outcome = new PublishOutcome(PublishResult.Posted, "https://streamable.com/abc123");
+        vm.SendToPhoneCommand.Execute(null);
+        try
+        {
+            vm.PhoneLinkCommand.Execute(null);
+            var made = host.Transcodes.Single();
+            Assert.True(made.Plan.Height == 1080 && made.MaxBytes == 250_000_000, "made as the link row makes it: 1080p, under 250 MB");
+            Assert.Equal((SharePlatform.Streamable, made.Target, ""), host.Sites.Single(), "uploaded with no caption");
+            Assert.True(vm.PhoneStatus.StartsWith("Scan to watch or save it", StringComparison.Ordinal) && vm.HasPhoneCode, vm.PhoneStatus);
+            Assert.True(!vm.ShowPhoneLink && !vm.ShowPhoneRenew, "nothing else to offer");
+            Assert.True(host.Links.Single().Url == "https://streamable.com/abc123" && vm.LinkLine != null, "kept, to copy again from the panel");
+        }
+        finally
+        {
+            vm.CloseCommand.Execute(null);
+        }
+        var (failing, failingHost) = Open();
+        failingHost.Outcome = new PublishOutcome(PublishResult.Posted); // no link came back
+        failing.SendToPhoneCommand.Execute(null);
+        failing.PhoneLinkCommand.Execute(null);
+        Assert.True(failing.PhoneStatus == "The link could not be made." && failing.ShowPhoneLink && !failing.HasPhoneCode, "says so and offers it again");
+        failing.CloseCommand.Execute(null);
+        var (longer, _) = Open(info: Minute(900_000_000, 900));
+        longer.SendToPhoneCommand.Execute(null);
+        Assert.True(longer.ShowingPhone && !longer.ShowPhoneLink, "a cut longer than a link takes (10 minutes): no link offered");
+        longer.CloseCommand.Execute(null);
+    }
+
+    /// <summary>OneDrive's "free up space" leaves the clip online only: reading it downloads all of it, so never on the window's thread.</summary>
+    [Test]
+    public static void A_clip_kept_online_only_opens_at_once_and_is_read_in_the_background()
+    {
+        Text.Language = "en";
+        var host = new FakeHost { Local = false, DeferRuns = true };
+        var vm = new ShareViewModel(host, () => new ShareSettings());
+        vm.Open(Clip);
+        Assert.True(vm.IsOpen && vm.IsOpening && host.Probes == 0, "open at once, nothing read yet");
+        Assert.True(!vm.HasClip && !vm.CanEdit && !vm.IsFailed, "nothing to choose while it comes");
+        host.Deferred.Single()();
+        Assert.True(vm.IsChoosing && vm.HasVideo && !vm.IsOpening && host.Probes == 1, "read in the background, then ready");
+        Assert.Equal((0.0, 300.0), (vm.TrimStart, vm.TrimEnd), "the whole clip, as a local one opens");
+
+        host.Deferred.Clear();
+        vm.Open(Clip);
+        vm.CloseCommand.Execute(null);
+        host.Deferred.Single()();
+        Assert.True(!vm.IsOpen && host.Probes == 2, "closed before it was read: stays closed");
+
+        host.Deferred.Clear();
+        vm.Open(Clip);
+        vm.Open(@"D:\Clips\Other 2026-10-12 21-04-55.mp4");
+        host.Deferred[0]();
+        Assert.True(vm.IsOpening && vm.ClipPath.Contains("Other"), "an older read does not open over the newer clip");
+
+        var failing = new ShareViewModel(new ThrowingProbe(new FakeHost { Local = false }), () => new ShareSettings());
+        failing.Open(Clip);
+        Assert.True(failing.IsFailed && failing.ErrorDetail.StartsWith("The clip was not found", StringComparison.Ordinal), "a failure says why, as before");
+    }
+
+    [Test]
+    public static void A_library_clip_kept_online_only_is_dragged_as_it_is_without_reading_it()
+    {
+        var host = new FakeHost { Local = false, Info = Hevc() };
+        Assert.Equal(Clip, new PlayableCopies(host).FileFor(Clip), "the clip itself (Windows fetches it for the app it lands in)");
+        Assert.Equal(0, host.Probes, "never read on the window's thread");
+    }
+
+    /// <summary>A Streamable link works two days: opening the clip again offers it to copy, kept by a key, never the path.</summary>
+    [Test]
+    public static void A_link_is_kept_with_its_clip_and_offered_again()
+    {
+        var (vm, host) = Open(platform: SharePlatform.Streamable);
+        Assert.Equal(null, vm.LinkLine, "no link yet");
+        vm.TrimStart = 270;
+        host.Outcome = new PublishOutcome(PublishResult.Posted, "https://streamable.com/abc123");
+        vm.PrepareCommand.Execute(null);
+        var kept = host.Links.Single();
+        Assert.True((kept.Start, kept.End) == (270.0, 300.0) && kept.ClipKey == ShareLinks.KeyOf(Clip), $"{kept.Start}-{kept.End}");
+        Assert.True(!ShareLinks.Format(host.Links).Contains("ELDEN", StringComparison.Ordinal), "the clip's name and folder are not kept");
+
+        host.Clipboard = null;
+        vm.Open(Clip);
+        Assert.True(vm.LinkLine is { } line && line.StartsWith("Link to 4:30–5:00, works until ", StringComparison.Ordinal), vm.LinkLine ?? "none");
+        vm.CopyLinkCommand.Execute(null);
+        Assert.Equal(((string?)null, (string?)"https://streamable.com/abc123"), host.Clipboard!.Value, "copied again");
+        Assert.True(vm.LinkCopied, "a check for a moment");
+        host.RunLater();
+        Assert.True(!vm.LinkCopied, "then the copy mark again");
+    }
+
+    [Test]
+    public static void A_link_of_another_clip_is_not_shown()
+    {
+        var (vm, host) = Open();
+        host.Links = [new SharedLink(ShareLinks.KeyOf(@"D:\Clips\Other 2026-10-12 21-04-55.mp4"), 0, 30, "https://streamable.com/abc123", DateTime.UtcNow.AddDays(1))];
+        vm.Open(Clip);
+        Assert.Equal(null, vm.LinkLine, "another clip's link");
+        host.Links = [host.Links[0] with { ClipKey = ShareLinks.KeyOf(Clip), Expires = DateTime.UtcNow.AddMinutes(-1) }];
+        vm.Open(Clip);
+        Assert.Equal(null, vm.LinkLine, "a link that stopped working");
+    }
+
+    [Test]
+    public static void While_posting_the_window_is_one_click_away()
+    {
+        var (vm, host) = Open(platform: SharePlatform.X);
+        bool posting = false;
+        host.OnPublish = _ =>
+        {
+            posting = vm.IsSinglePublishing;
+            vm.ShowSiteCommand.Execute(null);
+        };
+        vm.PrepareCommand.Execute(null);
+        Assert.True(posting, "pressed while Kairos posts");
+        Assert.Equal(SharePlatform.X, host.Revealed.Single(), "the site's window comes up");
+
+        var (all, allHost) = Open(platform: SharePlatform.All);
+        var rows = new List<string>();
+        allHost.OnTranscode = _ =>
+        {
+            rows.Add("preparing: " + string.Join(" ", all.Jobs.Where(j => j.IsBusy).Select(j => j.CanOpen)));
+            return null;
+        };
+        allHost.OnPublish = p =>
+        {
+            var job = all.Jobs.Single(j => j.Platform == p);
+            rows.Add($"{p}: {job.CanOpen} {job.OpenLabel}");
+            if (p == SharePlatform.TikTok)
+                job.OpenCommand.Execute(null);
+        };
+        all.PrepareCommand.Execute(null);
+        Assert.Equal("preparing: False, X: True Show, preparing: False False, TikTok: True Show, Instagram: True Show",
+            string.Join(", ", rows), "a row posting can show its window, not one preparing its file");
+        Assert.Equal(SharePlatform.TikTok, allHost.Revealed.Single(), "TikTok's window comes up");
+        Assert.True(all.Jobs.All(j => j.IsPosted && j.OpenLabel == "Open"), "posted: Open goes to the post");
+
+        var x = new SiteJob(SharePlatform.X, _ => { });
+        x.Status("share.pub.pressPost");
+        Assert.Equal(("Press Post", true, "Show"), (x.StatusText, x.CanOpen, x.OpenLabel), "X waiting for its Post: said short in the row, its window one click away");
+    }
+
+    [Test]
+    public static void Closing_the_panel_while_posting_lets_the_post_finish_and_says_so()
+    {
+        var (vm, host) = Open(platform: SharePlatform.X);
+        string during = "";
+        host.OnPublish = _ =>
+        {
+            vm.CloseCommand.Execute(null);
+            during = $"{vm.IsOpen} {vm.IsBusy} {vm.ShowLine} {vm.LineText} {vm.HasLineLogo}";
+        };
+        vm.PrepareCommand.Execute(null);
+        Assert.Equal("False True True Uploading… True", during, "the panel went, the post goes on and the line follows it");
+        Assert.True(vm.IsDone && !vm.IsBusy && vm.ShowLine && vm.LineText == "Posted to X", "posted: " + vm.LineText);
+        Assert.Equal("Open the post", vm.LineActionText, "the line's button");
+        vm.LineActionCommand.Execute(null);
+        Assert.Equal("https://x.com/kairos/status/1", host.Launched.Single(), "opens the post");
+        vm.ReopenCommand.Execute(null);
+        Assert.True(vm.IsOpen && vm.IsDone && !vm.ShowLine && vm.ResultTitle == "Posted to X", "the panel again, as the post left it");
+        vm.CloseCommand.Execute(null);
+        Assert.True(!vm.ShowLine, "closed when nothing goes on: no line");
+    }
+
+    [Test]
+    public static void Esc_and_close_never_cancel_a_post_and_another_clip_shows_the_one_going()
+    {
+        var (vm, host) = Open(platform: SharePlatform.TikTok);
+        host.DeferRuns = true;
+        vm.PrepareCommand.Execute(null);
+        vm.CloseCommand.Execute(null);
+        Assert.True(vm.ShowLine && vm.LineText == "Preparing the clip… 0%", vm.LineText);
+        vm.Open(@"D:\Clips\Other.mp4");
+        Assert.True(vm.IsOpen && vm.IsWorking && vm.ClipPath == Clip && !vm.ShowLine, "one share at a time: the panel shows it");
+        vm.CloseCommand.Execute(null);
+        host.Deferred.Single()();
+        Assert.True(vm.IsDone && host.Sites.Single().Platform == SharePlatform.TikTok, "converted and posted, never cancelled");
+        vm.DismissLineCommand.Execute(null);
+        Assert.True(!vm.ShowLine, "the line's × lets it go");
+    }
+
+    [Test]
+    public static void A_link_made_while_away_is_not_put_on_the_clipboard()
+    {
+        var (vm, host) = Open(platform: SharePlatform.Streamable);
+        host.Outcome = new PublishOutcome(PublishResult.Posted, "https://streamable.com/abc123");
+        host.OnPublish = _ => vm.CloseCommand.Execute(null);
+        vm.PrepareCommand.Execute(null);
+        Assert.True(host.Clipboard == null, "nothing on the clipboard behind the user's back");
+        Assert.True(vm.LineText == "Posted to Streamable" && vm.LineActionText == "Copy the link", vm.LineText + " / " + vm.LineActionText);
+        vm.LineActionCommand.Execute(null);
+        Assert.Equal((string?)"https://streamable.com/abc123", host.Clipboard?.Text, "copied when asked");
+        Assert.True(!vm.HasLineAction, "then nothing left to copy");
+    }
+
+    [Test]
+    public static void A_failed_site_can_be_tried_again_from_its_row()
+    {
+        var (vm, host) = Open(platform: SharePlatform.All);
+        host.OutcomeFor = p => p == SharePlatform.TikTok ? throw new InvalidOperationException("the page changed") : host.Outcome;
+        vm.PrepareCommand.Execute(null);
+        var tiktok = vm.Jobs[1];
+        Assert.True(tiktok.IsFailed && tiktok.CanOpen && tiktok.OpenLabel == "Try again", tiktok.OpenLabel);
+        host.OutcomeFor = null;
+        int posts = host.Sites.Count;
+        tiktok.OpenCommand.Execute(null);
+        Assert.True(tiktok.IsPosted && host.Sites.Count == posts + 1 && host.Sites[^1].Platform == SharePlatform.TikTok, "posted on the second try");
+        Assert.True(vm.IsDone && vm.Jobs.All(j => j.IsPosted), "the others stay as they were");
+    }
+
+    [Test]
+    public static void A_post_that_fits_is_cut_not_converted()
+    {
+        var fits = new MediaInfo(300, 1920, 1080, 60, "h264", "aac", 160_000, 1, Bytes: 300_000_000); // 8 Mb/s
+        var (vm, host) = Open(info: fits, platform: SharePlatform.TikTok);
+        host.KeyFrames = true;
+        vm.PrepareCommand.Execute(null);
+        Assert.Equal(0, host.Transcodes.Count, "not converted");
+        var cut = host.Cuts.Single();
+        Assert.Equal((cut.Target, 0.0, 300.0), (host.Sites.Single().File, cut.Start, cut.End), "the cut itself is posted");
+
+        var (between, betweenHost) = Open(info: fits, platform: SharePlatform.TikTok);
+        between.PrepareCommand.Execute(null);
+        Assert.Equal((0, 1), (betweenHost.Cuts.Count, betweenHost.Transcodes.Count), "a start between key frames: converted");
+    }
+
+    [Test]
+    public static void YouTube_gets_the_caption_as_its_title_and_a_9_16_cut_goes_as_a_short()
+    {
+        var (vm, host) = Open(platform: SharePlatform.YouTube);
+        Assert.True((vm.TrimStart, vm.TrimEnd) == (0.0, 300.0) && vm.PrepareLabel == "Post to YouTube", $"{vm.TrimStart}-{vm.TrimEnd} {vm.PrepareLabel}");
+        vm.Vertical = true;
+        Assert.Equal((120.0, 300.0), (vm.TrimStart, vm.TrimEnd), "a Short: the last 3 minutes");
+        vm.PrepareCommand.Execute(null);
+        var plan = host.Transcodes.Single().Plan;
+        Assert.True(plan.Height > plan.Width, "9:16");
+        Assert.Equal((SharePlatform.YouTube, "#EldenRing #gaming #Shorts"), (host.Sites.Single().Platform, host.Sites.Single().Caption), "the title says #Shorts");
+        Assert.True(vm.IsDone && vm.ShowLine == false && vm.ResultTitle == "Posted to YouTube", vm.ResultTitle);
     }
 }

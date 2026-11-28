@@ -12,14 +12,14 @@ namespace Kairos.App;
 /// </summary>
 public static class TrayMenu
 {
-    static readonly Color Back = Rgb(ThemeColors.Background);
-    static readonly Color Line = Rgb(0x4E4241); // Theme.xaml's Stroke
-    static readonly Color Ink = Rgb(0xF5ECEA); // TextPrimary
-    static readonly Color Muted = Rgb(0xBBAAA7); // TextSecondary
-    static readonly Color Highlight = Rgb(ThemeColors.Soft);
-    static readonly Font MenuFont = new("Segoe UI", 9.75f);
-    /// <summary>The offered update, first in the menu: bold, in the accent.</summary>
-    internal static readonly Font AccentFont = new("Segoe UI", 9.75f, FontStyle.Bold);
+    // Read at use: the menu follows a theme chosen while it is open.
+    static Color Back => Rgb(ThemeColors.Background);
+    static Color Line => Rgb(ThemeColors.Rgb("Stroke"));
+    static Color Ink => Rgb(ThemeColors.Rgb("TextPrimary"));
+    static Color Muted => Rgb(ThemeColors.Rgb("TextSecondary"));
+    static Color Highlight => Rgb(ThemeColors.Soft);
+    /// <summary>The offered update, first in the menu: strong, in the accent (the menu is built again when the language changes).</summary>
+    internal static Font AccentFont => AppFonts.Menu(Text.Language, strong: true);
 
     public static ContextMenuStrip Create(bool rightToLeft)
     {
@@ -30,7 +30,7 @@ public static class TrayMenu
             Renderer = new Renderer(),
             BackColor = Back,
             ForeColor = Ink,
-            Font = MenuFont,
+            Font = AppFonts.Menu(Text.Language, strong: false),
             Padding = new Padding(4, 6, 4, 6),
         };
         menu.ItemAdded += (_, e) =>
@@ -39,6 +39,16 @@ public static class TrayMenu
                 e.Item.Padding = new Padding(10, 5, 10, 5);
         };
         menu.HandleCreated += (_, _) => RoundCorners(menu.Handle);
+        void Retheme()
+        {
+            menu.BackColor = Back;
+            menu.ForeColor = Ink;
+            if (menu.IsHandleCreated)
+                RoundCorners(menu.Handle);
+            menu.Invalidate();
+        }
+        ThemeColors.Changed += Retheme;
+        menu.Disposed += (_, _) => ThemeColors.Changed -= Retheme;
         return menu;
     }
 
@@ -73,7 +83,9 @@ public static class TrayMenu
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = e.Item.Enabled ? Ink : Muted;
+            // An item's key, beside it, reads quieter than the item.
+            bool key = e.Item is ToolStripMenuItem { ShortcutKeyDisplayString.Length: > 0 } item && e.Text == item.ShortcutKeyDisplayString;
+            e.TextColor = e.Item.Enabled && !key ? Ink : Muted;
             base.OnRenderItemText(e);
         }
 

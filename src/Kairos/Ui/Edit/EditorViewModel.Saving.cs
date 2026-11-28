@@ -19,9 +19,9 @@ public sealed partial class EditorViewModel
     public double SaveProgress => _saveProgress;
     public string SavePercent => (int)Math.Floor(_saveProgress * 100) + "%";
     /// <summary>Saving, saved, or not saved.</summary>
-    public string SaveTitle => Text.Get(_saveError.Length > 0 ? "editor.notSaved" : _saveDone ? "editor.savedTitle" : "editor.savingTitle");
+    public string SaveTitle => Text.Get(_saveError.Length > 0 ? "editor.notSaved" : _joining ? "editor.joining" : _saveDone ? "editor.savedTitle" : "editor.savingTitle");
     /// <summary>How it is saved: as a new copy, or in place of the original.</summary>
-    public string SaveNote => Text.Get(_saveReplace ? "editor.savingReplace" : "editor.savingCopy");
+    public string SaveNote => _joining ? "" : Text.Get(_saveReplace ? "editor.savingReplace" : "editor.savingCopy");
     /// <summary>Written: the progress is full and shows a check for a moment before the editor goes.</summary>
     public bool SaveDone => _saveDone;
     public string SaveError => _saveError;
@@ -34,6 +34,7 @@ public sealed partial class EditorViewModel
     public void BeginSaving(bool replace, Action cancel)
     {
         (_saving, _saveDone, _saveReplace, _saveProgress, _saveError, _cancelSave) = (true, false, replace, 0, "", cancel);
+        NoteDraftOfSave();
         RaiseSaving();
     }
 
@@ -46,12 +47,14 @@ public sealed partial class EditorViewModel
     public void FinishSaving()
     {
         (_saveDone, _saveProgress) = (true, 1);
+        DropDraftOfSave(); // saved: nothing is left to come back to
         RaiseSaving();
     }
 
-    public void FailSaving(string why)
+    /// <param name="whole">The line says all by itself (what to do included): shown as it is, not after "not saved".</param>
+    public void FailSaving(string why, bool whole = false)
     {
-        _saveError = Text.Format("editor.failed", why);
+        _saveError = whole ? why : Text.Format("editor.failed", why);
         RaiseSaving();
     }
 
@@ -88,13 +91,16 @@ public sealed partial class EditorViewModel
         _lastAmend = kind;
     }
 
+    /// <summary>The change in progress was let go (a drag ended): the next change of the same kind is a step of its own.</summary>
+    public void EndAmend() => _lastAmend = null;
+
     /// <summary>
-    /// Texts left without words (a new one whose words were to be typed in the inspector, and were not) go, each with
-    /// the step that made it.
+    /// Texts left without words go, each with the step that made it: those let go (a chosen one may still get its words), or
+    /// with <paramref name="chosenToo"/> (Back, Save) every one, so an empty box never reaches the export or asks to be kept.
     /// </summary>
-    public void DropEmptyTexts()
+    public void DropEmptyTexts(bool chosenToo = false)
     {
-        foreach (var text in Project.Items.OfType<TextItem>().Where(t => t.Text.Length == 0).ToList())
+        foreach (var text in Project.Items.OfType<TextItem>().Where(t => t.Text.Length == 0 && (chosenToo || !_ids.Contains(t.Id))).ToList())
             Amend("text:" + text.Id, Project.Without(text.Id));
     }
 

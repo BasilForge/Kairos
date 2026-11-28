@@ -9,9 +9,6 @@ namespace Kairos.Tests;
 /// <summary>Regression tests for the problems found in the 2026-10-12 pre-release audit (see docs/audits/2026-10-12-release-audit-1.4.md).</summary>
 public static class ReleaseAuditTests
 {
-    static string TempDir() =>
-        Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kairos-tests", Guid.NewGuid().ToString("N"))).FullName;
-
     static string MakeFile(string dir, string name, int kb, DateTime time)
     {
         Directory.CreateDirectory(dir);
@@ -21,11 +18,19 @@ public static class ReleaseAuditTests
         return path;
     }
 
+    /// <summary>The source zip each release ships (git archive) leaves out the plans and specs of the work, as it does the page's media.</summary>
+    [Test]
+    public static void The_source_zip_leaves_out_the_work_notes()
+    {
+        var lines = File.ReadAllLines(Path.Combine(TestKit.Repo, ".gitattributes")).Select(l => l.Trim()).ToHashSet();
+        Assert.True(lines.Contains("docs/superpowers export-ignore") && lines.Contains("docs/media export-ignore"), "plans, specs and media not in the zip");
+    }
+
     // A-01: the size limit must never touch videos Kairos did not save.
     [Test]
     public static void Size_limit_only_removes_clips_Kairos_saved()
     {
-        string dir = TempDir();
+        string dir = Folder();
         var index = new ClipIndex(Path.Combine(dir, "clips.txt"));
         var day = new DateTime(2026, 1, 1);
         string wedding = MakeFile(Path.Combine(dir, "Family"), "Wedding.mp4", 300, day);
@@ -46,7 +51,7 @@ public static class ReleaseAuditTests
     [Test]
     public static void Clip_index_keeps_unicode_paths_and_forgets_missing_files()
     {
-        string dir = TempDir();
+        string dir = Folder();
         var index = new ClipIndex(Path.Combine(dir, "clips.txt"));
         string arabic = MakeFile(Path.Combine(dir, "لعبة 1"), "لعبة 1 2026-01-02 10-00-00.mp4", 1, DateTime.Now);
         string gone = MakeFile(dir, "Game 2026-01-01 10-00-00.mp4", 1, DateTime.Now);
@@ -57,6 +62,12 @@ public static class ReleaseAuditTests
         var known = index.Load();
         Assert.True(known.Contains(arabic.ToUpperInvariant()), "Arabic path kept, case-insensitive");
         Assert.Equal(1, known.Count, "missing file forgotten");
+
+        // Every save prunes: a list with nothing gone is left as it is, not written again.
+        var before = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(Path.Combine(dir, "clips.txt"), before);
+        index.Prune();
+        Assert.Equal(before, File.GetLastWriteTimeUtc(Path.Combine(dir, "clips.txt")), "nothing gone: not written");
     }
 
     // A-02: a clip too big for the Recycle Bin must not vanish silently when the user asked to recycle it.
@@ -125,7 +136,7 @@ public static class ReleaseAuditTests
     [Test]
     public static void Smart_save_reports_missing_model_files()
     {
-        string dir = TempDir();
+        string dir = Folder();
         using var v = new Engine.Voice.VoiceTrigger(Path.Combine(dir, "no-models"), Path.Combine(dir, "voice"));
         v.SetMicConnected(true);
         var st = v.Status();
@@ -137,7 +148,7 @@ public static class ReleaseAuditTests
     [Test]
     public static void Settings_survive_a_briefly_locked_file()
     {
-        string path = Path.Combine(TempDir(), "settings.json");
+        string path = Path.Combine(Folder(), "settings.json");
         var saved = new AppSettings();
         saved.Output.Folder = @"D:\Locked test";
         SettingsStore.Save(path, saved);
@@ -161,5 +172,53 @@ public static class ReleaseAuditTests
         Assert.Equal(true, Engine.Voice.VoiceTrigger.ShouldLog("testing", 0.3, 0.06), "testing always");
         Assert.Equal(true, Engine.Voice.VoiceTrigger.ShouldLog("idle", 0.08, 0.06), "near match");
         Assert.Equal(false, Engine.Voice.VoiceTrigger.ShouldLog("idle", 0.15, 0.06), "ordinary talk");
+    }
+
+    /// <summary>The folder limit sends a clip to the Recycle Bin only when the bin really keeps it; anything unsure keeps the clip.</summary>
+    [Test]
+    public static void The_folder_limit_never_deletes_for_good()
+    {
+        const long Mb = 1 << 20;
+        Assert.True(RecycleBin.Fits(300 * Mb, fixedDrive: true, noRecyclePolicy: false, nukeOnDelete: 0, maxCapacityMb: 50_000, policyCapBytes: null), "fits");
+        Assert.True(!RecycleBin.Fits(60_000 * Mb, true, false, 0, 50_000, null), "bigger than the bin");
+        Assert.True(!RecycleBin.Fits(300 * Mb, true, false, 1, 50_000, null), "the bin turned off for the drive");
+        Assert.True(!RecycleBin.Fits(300 * Mb, false, false, 0, 50_000, null), "a USB stick or the network");
+        Assert.True(!RecycleBin.Fits(300 * Mb, true, true, 0, 50_000, null), "a policy against recycling");
+        Assert.True(!RecycleBin.Fits(300 * Mb, true, false, null, null, null), "the bin's size not known");
+        Assert.True(!RecycleBin.Fits(300 * Mb, true, false, 0, 50_000, 200 * Mb), "a policy's size smaller than the file");
+        Assert.True(RecycleBin.Fits(300 * Mb, true, false, null, 50_000, 400 * Mb), "no switch set: the bin is on");
+    }
+
+    [Test]
+    public static void Size_limit_keeps_a_clip_the_bin_would_not_take()
+    {
+        string dir = Folder();
+        var index = new ClipIndex(Path.Combine(dir, "clips.txt"));
+        var day = new DateTime(2026, 1, 1);
+        var clips = Enumerable.Range(0, 4).Select(i => MakeFile(dir, $"Game 2026-01-0{i + 1} 10-00-00.mp4", 300, day.AddDays(i))).ToList();
+        foreach (string clip in clips)
+            index.Add(clip);
+        string camera = ClipLibrary.CameraOf(clips[0]);
+        File.WriteAllBytes(camera, new byte[1024]);
+        var recycled = new List<string>();
+        int removed = StorageJanitor.Enforce(dir, limitBytes: 700 * 1024, index, path =>
+        {
+            if (path == clips[0])
+                throw new IOException("the Recycle Bin would not take them");
+            recycled.Add(path);
+        });
+        Assert.Equal(1, removed, "one removed");
+        Assert.Equal(clips[1], recycled.Single(), "the next oldest goes");
+        Assert.True(File.Exists(clips[0]) && File.Exists(camera), "the one the bin would not take stays, its camera file with it");
+    }
+
+    /// <summary>This PC's bin settings and contents read without an error (a fresh PC may have no bin keys: no answer asserted).</summary>
+    [Test]
+    public static void The_bin_of_this_pc_is_read_without_error()
+    {
+        string file = MakeFile(Folder(), "a.mp4", 1, DateTime.Now);
+        _ = RecycleBin.Recycles(file);
+        Assert.True(RecycleBin.BytesOn(Path.GetPathRoot(file)!) >= 0, "what the bin holds on the drive (-1: Windows could not say)");
+        Assert.True(!RecycleBin.Recycles(Path.Combine(Folder(), "none.mp4")), "a file that is not there: no");
     }
 }

@@ -8,8 +8,12 @@ namespace Kairos.Ui;
 /// </summary>
 public static class SiteCaches
 {
-    /// <summary>What a clear takes: downloaded files and the pages' own caches, never cookies or site storage.</summary>
-    public const CoreWebView2BrowsingDataKinds Kinds = CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage;
+    /// <summary>
+    /// What a clear takes: downloaded files and the pages' own caches, and what older builds kept of what was typed
+    /// (autofill, saved passwords) and the pages visited; never cookies or site storage.
+    /// </summary>
+    public const CoreWebView2BrowsingDataKinds Kinds = CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage
+        | CoreWebView2BrowsingDataKinds.GeneralAutofill | CoreWebView2BrowsingDataKinds.PasswordAutosave | CoreWebView2BrowsingDataKinds.BrowsingHistory;
 
     /// <summary>The browser's disk cache stays under 64 MB between clears.</summary>
     public const string BrowserArguments = "--disk-cache-size=67108864";

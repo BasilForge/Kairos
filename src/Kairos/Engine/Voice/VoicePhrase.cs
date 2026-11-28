@@ -16,7 +16,7 @@ public sealed class VoicePhrase
 
     /// <summary>
     /// The most the three samples may differ (<see cref="Spread"/>) for the phrase to be kept: beyond it every sensitivity
-    /// reaches <see cref="VoiceSettings.MaxThreshold"/> and ordinary words come close (a user's 0.074 saved clips while he
+    /// reaches <see cref="VoiceSettings.MaxThreshold"/> and ordinary words come close (a user's 0.074 saved clips while they
     /// talked). Real voices measured 0.045-0.064.
     /// </summary>
     public const double MaxSpread = 0.066;
@@ -84,14 +84,13 @@ public sealed class VoicePhrase
     public double Score(SpeechModels models, ReadOnlySpan<float> audio) => PhraseMatcher.Score(Templates, models.Embed(audio));
 
     /// <summary>
-    /// Matching cost of the phrase said at the start of <paramref name="audio"/>: beginning within its first
-    /// <paramref name="startWithinSeconds"/> (listening: what someone says first, <see cref="VoiceSegmenter.PhraseStartsWithin"/>).
+    /// Matching cost of the phrase said at the start of what was heard (<paramref name="query"/>, its embedding, over
+    /// <paramref name="seconds"/>): beginning within its first <paramref name="startWithinSeconds"/> (listening: what
+    /// someone says first, <see cref="VoiceSegmenter.PhraseStartsWithin"/>). One embedding serves both phrases.
     /// </summary>
-    public double ScoreAtStart(SpeechModels models, ReadOnlySpan<float> audio, double startWithinSeconds)
+    public double ScoreAtStart(float[][] query, double seconds, double startWithinSeconds)
     {
-        var query = models.Embed(audio);
-        double seconds = Math.Max(1e-3, audio.Length / (double)SpeechModels.SampleRate);
-        int maxStart = Math.Max(1, (int)Math.Ceiling(query.Length * startWithinSeconds / seconds));
+        int maxStart = Math.Max(1, (int)Math.Ceiling(query.Length * startWithinSeconds / Math.Max(1e-3, seconds)));
         return PhraseMatcher.Score(Templates, query, maxStart);
     }
 

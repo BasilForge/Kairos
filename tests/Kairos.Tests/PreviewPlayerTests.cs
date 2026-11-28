@@ -43,6 +43,37 @@ public static class PreviewPlayerTests
     }
 
     [Test]
+    public static void A_clip_whose_sound_ends_early_still_plays_to_its_end()
+    {
+        // Three seconds of pictures, one of sound: the clock goes on without the sound, or the last pictures never come due.
+        TestFfmpeg.Load();
+        OnUiThread(() =>
+        {
+            string result = "running";
+            double last = 0;
+            int moves = 0;
+            var watch = Stopwatch.StartNew();
+            using var player = new PreviewPlayer(Path.Combine(Fixtures, "sound-ends-early.mp4"), 0, 3.0, 320, 180, mute: true,
+                t =>
+                {
+                    last = t;
+                    moves++;
+                }, failure => result = failure ?? "ended");
+            while (result == "running" && watch.Elapsed.TotalSeconds < 8)
+            {
+                player.Tick();
+                Thread.Sleep(4);
+            }
+            Assert.Equal("ended", result, "it reached the end");
+            // Everything is played a picture before the cut's end: the playhead still lands on the end itself (the editor's
+            // next part goes on from there).
+            Assert.Near(3.0, last, 0.001, "the playhead on the cut's end");
+            Assert.True(watch.Elapsed.TotalSeconds < 5, $"at about its own length: {watch.Elapsed.TotalSeconds:0.00} s");
+            Assert.True(moves > 30 && moves < 200, $"the time moves with the pictures, not with every tick: {moves}");
+        });
+    }
+
+    [Test]
     public static void A_faster_part_plays_at_its_speed_with_every_picture_filtered()
     {
         // The editor's preview: two seconds of the clip at double speed take about one, and each picture passes the filter.
@@ -257,6 +288,50 @@ public static class PreviewPlayerTests
                 Thread.Sleep(4);
             }
             Assert.True(failure != null && failure.Contains("not found"), failure ?? "no report");
+        });
+    }
+
+    /// <summary>
+    /// Ticked only when it says something is due (as the screen's pace does, with its tenth-of-a-second heartbeat), the cut
+    /// plays as before: its pictures, in real time, to its end. Most refreshes tick nothing (2026-11-09: each refresh of a
+    /// 279 Hz screen went to the window's thread at top priority, a picture due or not).
+    /// </summary>
+    [Test]
+    public static void Ticked_only_when_due_it_plays_the_same()
+    {
+        TestFfmpeg.Load();
+        OnUiThread(() =>
+        {
+            string result = "running";
+            double last = 0;
+            int refreshes = 0, ticks = 0;
+            var watch = new Stopwatch();
+            var sinceTick = Stopwatch.StartNew();
+            using var player = new PreviewPlayer(Path.Combine(Fixtures, "clip-av1-2tracks.mp4"), 2.0, 4.0, 640, 360, mute: true,
+                t =>
+                {
+                    if (!watch.IsRunning)
+                        watch.Start();
+                    last = t;
+                }, failure => result = failure ?? "ended");
+            var limit = Stopwatch.StartNew();
+            while (result == "running" && limit.Elapsed.TotalSeconds < 8)
+            {
+                refreshes++;
+                if (player.Due() || sinceTick.ElapsedMilliseconds >= 100)
+                {
+                    ticks++;
+                    sinceTick.Restart();
+                    player.Tick();
+                }
+                Thread.Sleep(1);
+            }
+            Assert.Equal("ended", result, "reached the end");
+            Assert.Near(2.0, watch.Elapsed.TotalSeconds, 0.15, "in real time, and the end told on time");
+            Assert.Near(4.0, last, 0.001, "the playhead reached the end of the cut");
+            Assert.True(player.Shown >= 110, $"pictures shown: {player.Shown} of 120 ({player.SkipReasons})");
+            Assert.True(ticks < refreshes / 2, $"most refreshes ticked nothing: {ticks} of {refreshes}");
+            Assert.True(!player.Due(), "nothing more is due once it has ended");
         });
     }
 

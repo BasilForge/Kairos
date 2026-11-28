@@ -3,36 +3,43 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="clr-namespace:Kairos.Ui"
         xmlns:e="clr-namespace:Kairos.Ui.Edit"
-        Width="1100" Height="700" MinWidth="860" MinHeight="580"
+        Width="1100" Height="744" MinWidth="860" MinHeight="520"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource Bg}" Foreground="{StaticResource TextPrimary}"
-        FontFamily="{StaticResource UiFont}" FontSize="14"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource TextPrimary}"
+        FontFamily="{DynamicResource UiFont}" FontSize="13"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+        <WindowChrome CaptionHeight="42" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
         <Style x:Key="Caption" TargetType="Button">
-            <Setter Property="Width" Value="46"/>
+            <Setter Property="Width" Value="44"/>
             <Setter Property="Height" Value="40"/>
-            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
             <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="Transparent">
-                            <TextBlock Text="{TemplateBinding Content}" FontFamily="{StaticResource IconFont}" FontSize="10"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"
-                                       Foreground="{TemplateBinding Foreground}"/>
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="12">
+                            <l:PhIcon Kind="{TemplateBinding Content}" Size="14" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Foreground="{TemplateBinding Foreground}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHover}"/>
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHover}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource StrokeStrong}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource StrokeStrong}"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="hot">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardHover}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="down">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource StrokeStrong}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -43,10 +50,9 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="Transparent">
-                            <TextBlock x:Name="Glyph" Text="{TemplateBinding Content}" FontFamily="{StaticResource IconFont}" FontSize="10"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight"
-                                       Foreground="{TemplateBinding Foreground}"/>
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="12">
+                            <l:PhIcon x:Name="Glyph" Kind="{TemplateBinding Content}" Size="14" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Foreground="{TemplateBinding Foreground}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -65,83 +71,130 @@
 
     <Grid x:Name="Root">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="212"/>
+            <ColumnDefinition x:Name="SideColumn" Width="220"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
-            <RowDefinition Height="40"/>
+            <RowDefinition Height="48"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Sidebar (spans the title bar so the window reads as one surface) -->
-        <Border Grid.RowSpan="2" Background="{StaticResource NavBg}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,1,0"/>
-        <StackPanel Orientation="Horizontal" Margin="22,0,0,0" VerticalAlignment="Center">
-            <Grid Width="22" Height="22">
-                <Ellipse Width="18" Height="18" Stroke="{DynamicResource Accent}" StrokeThickness="2.2" StrokeDashArray="6 1.4"/>
-                <Ellipse Width="6" Height="6" Fill="{DynamicResource Accent}"/>
-            </Grid>
-            <!-- The name as drawn (Kai + rose italic ros; in Arabic كاي + rose slanted روس), set for the language in code -->
-            <Image x:Name="Wordmark" Height="22" Margin="6,0,0,0" VerticalAlignment="Center" FlowDirection="LeftToRight"
-                   RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="{l:T app}"/>
+        <!-- Window buttons on the top strip's line (above the share panel's dimmed backdrop, so the window can always be closed) -->
+        <StackPanel x:Name="WindowButtons" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0" Panel.ZIndex="20">
+            <Button Style="{StaticResource Caption}" Content="minus" Click="OnMinimize" AutomationProperties.Name="Minimize"/>
+            <Button x:Name="MaxButton" Style="{StaticResource Caption}" Content="square" Click="OnMaximize" AutomationProperties.Name="Maximize"/>
+            <Button Style="{StaticResource CaptionClose}" Content="x" Click="OnClose" AutomationProperties.Name="Close"/>
         </StackPanel>
 
-        <!-- Window buttons (above the share panel's dimmed backdrop, so the window can always be closed) -->
-        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Panel.ZIndex="20">
-            <Button Style="{StaticResource Caption}" Content="&#xE921;" Click="OnMinimize" AutomationProperties.Name="Minimize"/>
-            <Button x:Name="MaxButton" Style="{StaticResource Caption}" Content="&#xE922;" Click="OnMaximize" AutomationProperties.Name="Maximize"/>
-            <Button Style="{StaticResource CaptionClose}" Content="&#xE8BB;" Click="OnClose" AutomationProperties.Name="Close"/>
-        </StackPanel>
-
-        <StackPanel x:Name="Nav" Grid.Row="1" Margin="14,10,14,16">
-            <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE9D9;" Content="{l:T nav.status}" x:Name="NavStatus" IsChecked="True"/>
-            <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE8B9;" Content="{l:T nav.clips}" x:Name="NavClips"/>
-            <!-- The settings, in three groups -->
-            <TextBlock Style="{StaticResource NavGroup}" Text="{l:T nav.groupRecording}"/>
-            <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE7F4;" Content="{l:T nav.capture}" x:Name="NavCapture"/>
-            <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="HD" Content="{l:T nav.quality}" x:Name="NavQuality"/>
-            <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE767;" Content="{l:T nav.audio}" x:Name="NavAudio"/>
-            <TextBlock Style="{StaticResource NavGroup}" Text="{l:T nav.groupControls}"/>
-            <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE765;" Content="{l:T nav.hotkeys}" x:Name="NavHotkeys"/>
-            <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE720;" Content="{l:T nav.voice}" x:Name="NavVoice"/>
-            <TextBlock Style="{StaticResource NavGroup}" Text="{l:T nav.groupApp}"/>
-            <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE71B;" Content="{l:T nav.connections}" x:Name="NavConnections"/>
-            <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="&#xE713;" Content="{l:T nav.general}" x:Name="NavGeneral"/>
-        </StackPanel>
+        <!-- The side bar: a floating card; the rose piece slides behind the chosen page -->
+        <Border x:Name="SideBar" Grid.RowSpan="2" Margin="12" CornerRadius="24" Background="{DynamicResource Surface}">
+            <DockPanel>
+                <StackPanel x:Name="Brand" DockPanel.Dock="Top" Orientation="Horizontal" Margin="20,16,0,10">
+                    <Grid Width="22" Height="22">
+                        <Ellipse Width="18" Height="18" Stroke="{DynamicResource AccentText}" StrokeThickness="2.2" StrokeDashArray="6 1.4"/>
+                        <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentText}"/>
+                    </Grid>
+                    <!-- The name as drawn (Kai + rose italic ros; in Arabic كاي + rose slanted روس), set for the language in code -->
+                    <Image x:Name="Wordmark" Height="22" Margin="6,0,0,0" VerticalAlignment="Center" FlowDirection="LeftToRight"
+                           RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="{l:T app}"/>
+                </StackPanel>
+                <!-- Twelve entries no longer fit the smallest window: the list scrolls (its bar shows only then) -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <l:SegmentBar Style="{StaticResource NavBar}" Margin="10,0,10,12">
+                    <StackPanel x:Name="Nav">
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="gauge" Content="{l:T nav.status}" x:Name="NavStatus" IsChecked="True"/>
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="film-strip" Content="{l:T nav.clips}" x:Name="NavClips"/>
+                        <!-- One list, no group names (owner, 2026-11-27); Gaming under Audio -->
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="monitor-play" Content="{l:T nav.capture}" x:Name="NavCapture"/>
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="HD" Content="{l:T nav.quality}" x:Name="NavQuality"/>
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="speaker-high" Content="{l:T nav.audio}" x:Name="NavAudio"/>
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="game-controller" Content="{l:T nav.looks}" x:Name="NavLooks"/>
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="keyboard" Content="{l:T nav.hotkeys}" x:Name="NavHotkeys"/>
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="microphone" Content="{l:T nav.voice}" x:Name="NavVoice"/>
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="user-circle" Content="{l:T nav.connections}" x:Name="NavConnections"/>
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="gear-six" Content="{l:T nav.general}" x:Name="NavGeneral"/>
+                        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Tag="heart" Content="{l:T nav.donate}" x:Name="NavDonate"/>
+                    </StackPanel>
+                </l:SegmentBar>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
 
         <!-- Content -->
-        <Grid Grid.Row="1" Grid.Column="1">
+        <Grid x:Name="Body" Grid.Row="1" Grid.Column="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
+            <!-- The slim lines above the pages, at the page column's edge and width -->
+            <l:StartColumn Grid.Row="0">
+            <StackPanel Margin="24,0,22,0" MaxWidth="860">
             <!-- A newer Kairos: one slim line above the pages, only while there is one -->
-            <Border Grid.Row="0" Margin="36,6,36,2" MaxWidth="860" Padding="16,8,10,8" CornerRadius="10"
-                    Background="{StaticResource Surface}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
-                    Visibility="{Binding UpdateBarVisible, Converter={StaticResource Vis}}">
-                <DockPanel LastChildFill="True">
-                    <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{Binding UpdateActionText}" Command="{Binding UpdateCommand}"
-                            Padding="14,6" Visibility="{Binding UpdateActionVisible, Converter={StaticResource Vis}}"/>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{l:T update.notes}" Command="{Binding UpdateNotesCommand}"
-                            Padding="12,6" Margin="0,0,8,0" Visibility="{Binding UpdateNotesVisible, Converter={StaticResource Vis}}"/>
-                    <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <TextBlock Text="{Binding UpdateText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                </DockPanel>
-            </Border>
+                <Border Margin="0,0,0,10" Padding="18,8,10,8" CornerRadius="24"
+                        Background="{DynamicResource Surface}"
+                        Visibility="{Binding UpdateBarVisible, Converter={StaticResource Vis}}">
+                    <DockPanel LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentGhost}" Content="{Binding UpdateActionText}" Command="{Binding UpdateCommand}"
+                                Padding="14,6" Visibility="{Binding UpdateActionVisible, Converter={StaticResource Vis}}"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{l:T update.notes}" Command="{Binding UpdateNotesCommand}"
+                                Padding="12,6" Margin="0,0,8,0" Visibility="{Binding UpdateNotesVisible, Converter={StaticResource Vis}}"/>
+                        <l:PhIcon Kind="download-simple" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <TextBlock Text="{Binding UpdateText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </Border>
+            <!-- A post still going (or just ended) with the share panel closed: one slim line; pressing it opens the panel again -->
+                <Border x:Name="ShareLine" Margin="0,0,0,10" Padding="10,6,6,6" CornerRadius="24"
+                        Background="{DynamicResource Surface}"
+                        Visibility="{Binding ShowLine, Converter={StaticResource Vis}}">
+                    <DockPanel LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" BorderThickness="0" Padding="10,8" Margin="6,0,0,0"
+                                Command="{Binding DismissLineCommand}" ToolTip="{l:T share.close}" AutomationProperties.Name="{l:T share.close}">
+                            <l:PhIcon Kind="x" Size="14"/>
+                        </Button>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{Binding LineActionText}" Command="{Binding LineActionCommand}"
+                                Padding="14,6" Visibility="{Binding HasLineAction, Converter={StaticResource Vis}}"/>
+                        <Button Command="{Binding ReopenCommand}" AutomationProperties.Name="{Binding LineText}" Cursor="Hand"
+                                Foreground="{DynamicResource TextPrimary}" FontSize="13">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="Transparent" Padding="4,2">
+                                        <ContentPresenter VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <DockPanel LastChildFill="True">
+                                <Grid DockPanel.Dock="Left" Width="24" Height="24" Margin="0,0,10,0" VerticalAlignment="Center">
+                                    <Image Source="{Binding LineLogo}" RenderOptions.BitmapScalingMode="HighQuality"
+                                           Visibility="{Binding HasLineLogo, Converter={StaticResource Vis}}"/>
+                                    <l:PhIcon Kind="share-fat" Foreground="{DynamicResource AccentText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Visibility="{Binding HasLineLogo, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
+                                </Grid>
+                                <TextBlock Text="{Binding LineText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                        </Button>
+                    </DockPanel>
+                </Border>
+            </StackPanel>
+            </l:StartColumn>
 
-            <ScrollViewer x:Name="Scroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                <!-- The Clips page stays here (hidden on other pages): coming back needs no rebuilding or new layout -->
-                <Grid Margin="36,8,36,24" MaxWidth="860">
-                    <ContentControl x:Name="PageHost" Focusable="False"/>
-                    <ContentControl x:Name="ClipsHost" Focusable="False" Visibility="Collapsed"/>
-                </Grid>
-            </ScrollViewer>
+            <l:SmoothScroller x:Name="Scroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <!-- The page column: 12 at its foot, as under the side bar, so the pages end where it does -->
+                <l:StartColumn>
+                    <Grid x:Name="PageColumn" Margin="24,0,22,12" MaxWidth="860">
+                        <ContentControl x:Name="PageHost" Focusable="False"/>
+                    </Grid>
+                </l:StartColumn>
+            </l:SmoothScroller>
+            <!-- The Clips page, with a scroller of its own (its head stays), kept here while other pages show: coming back finds
+                 it laid out, at the same place -->
+            <ContentControl x:Name="ClipsHost" Grid.Row="1" Focusable="False" Visibility="Collapsed"/>
 
             <!-- The Library's chosen clips: a bar floating at the bottom, over the cards (they never move) -->
             <Grid x:Name="LibraryBarLayer" Grid.Row="1" Visibility="Collapsed">
-                <Border x:Name="LibraryBar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22" Padding="18,8,8,8" CornerRadius="14"
-                        Background="{StaticResource CardHover}" BorderBrush="{StaticResource StrokeStrong}" BorderThickness="1"
+                <Border x:Name="LibraryBar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22" Padding="20,8,8,8" CornerRadius="28"
+                        Background="{DynamicResource PanelSolid}"
                         Visibility="{Binding HasSelection, Converter={StaticResource Vis}}">
                     <Border.Effect>
                         <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="270" Opacity="0.45" Color="Black"/>
@@ -150,26 +203,33 @@
                         <!-- How many, and what to do with them -->
                         <StackPanel Orientation="Horizontal" Visibility="{Binding ConfirmingPermanent, Converter={StaticResource Vis}, ConverterParameter=invert}">
                             <TextBlock Text="{Binding SelectedText}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                            <!-- All of them to the phone in one code (owner, 2026-11-28) -->
+                            <Button Style="{StaticResource Ghost}" Command="{Binding SendToPhoneCommand}" Padding="12,7" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <l:PhIcon Kind="device-mobile" Size="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{l:T share.phone}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                             <Button Style="{StaticResource Ghost}" Command="{Binding RecycleSelectedCommand}" Padding="12,7" Margin="0,0,8,0">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <l:PhIcon Kind="trash" Size="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{l:T clips.recycle}" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
-                            <Button Style="{StaticResource Ghost}" Command="{Binding AskPermanentCommand}" Padding="12,7" Foreground="{DynamicResource Accent}">
+                            <Button Style="{StaticResource Ghost}" Command="{Binding AskPermanentCommand}" Padding="12,7" Foreground="{DynamicResource AccentText}">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <l:PhIcon Kind="trash" Size="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{l:T clips.deleteForever}" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                             <Button Style="{StaticResource Ghost}" Command="{Binding ClearSelectionCommand}" BorderThickness="0" Padding="10,8" Margin="6,0,0,0"
                                     ToolTip="{l:T clips.clearSelection}" AutomationProperties.Name="{l:T clips.clearSelection}">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="12"/>
+                                <l:PhIcon Kind="x" Size="14"/>
                             </Button>
                         </StackPanel>
                         <!-- Delete for good: asked here, in the same bar -->
                         <StackPanel Orientation="Horizontal" Visibility="{Binding ConfirmingPermanent, Converter={StaticResource Vis}}">
-                            <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <l:PhIcon Kind="warning" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                             <TextBlock Text="{Binding ConfirmText}" VerticalAlignment="Center" Margin="0,0,16,0" MaxWidth="360" TextTrimming="CharacterEllipsis"/>
                             <Button Style="{StaticResource Ghost}" Content="{l:T clips.cancel}" Command="{Binding CancelPermanentCommand}" Padding="14,7" Margin="0,0,8,0"/>
                             <Button Style="{StaticResource Primary}" Content="{l:T clips.confirm}" Command="{Binding ConfirmPermanentCommand}"/>
@@ -178,17 +238,59 @@
                 </Border>
             </Grid>
 
-            <Border Grid.Row="2" Background="{StaticResource NavBg}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,1,0,0" Padding="28,12"
-                    Visibility="{Binding ShowBar, Converter={StaticResource Vis}}">
-                <DockPanel LastChildFill="False">
-                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse Width="8" Height="8" Fill="{StaticResource Warning}" Margin="0,0,8,0"
-                                 Visibility="{Binding IsDirty, Converter={StaticResource Vis}}"/>
-                        <TextBlock Text="{Binding Message}" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+            <l:StartColumn Grid.Row="2">
+                <!-- A short note after a change applied (gone after a few seconds), centred under the page: never a bar to act on -->
+                <Border Margin="24,0,22,14" MaxWidth="{Binding MaxWidth, ElementName=PageColumn}" HorizontalAlignment="Center"
+                        Background="{DynamicResource Panel}" CornerRadius="20" Padding="18,2,6,2" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
+                        Visibility="{Binding ShowBar, Converter={StaticResource Vis}}">
+                    <DockPanel LastChildFill="False">
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding Message}" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,8,12,8"/>
+                        <!-- Changes apply by themselves: Save only when writing them failed (to try again) -->
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{l:T bar.apply}" Command="{Binding ApplyCommand}" MinWidth="110"
+                                Visibility="{Binding SaveFailed, Converter={StaticResource Vis}}"/>
+                    </DockPanel>
+                </Border>
+            </l:StartColumn>
+        </Grid>
+
+        <!-- A newer Kairos found: its card over the pages, under the viewers, Share and the editor (never cuts into them),
+             until Update or X; X closes it for good, only General's Check now brings it back -->
+        <Grid Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="8" Background="{DynamicResource Scrim}"
+              Visibility="{Binding UpdatePopupVisible, Converter={StaticResource Vis}}">
+            <Border Style="{StaticResource DialogCard}" Width="480" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,18,14,20" Margin="0">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" BorderThickness="0" Padding="10,8" VerticalAlignment="Top"
+                                Command="{Binding DismissUpdateCommand}" ToolTip="{l:T share.close}" AutomationProperties.Name="{l:T share.close}">
+                            <l:PhIcon Kind="x" Size="14"/>
+                        </Button>
+                        <Border Width="36" Height="36" CornerRadius="18" Background="{DynamicResource Accent}" Margin="0,0,12,0" VerticalAlignment="Top">
+                            <l:PhIcon Kind="download-simple" Foreground="{DynamicResource OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding UpdateCardTitle}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <Border HorizontalAlignment="Left" Background="{DynamicResource Accent}" CornerRadius="10" Padding="10,2" Margin="0,6,0,0"
+                                    Visibility="{Binding UpdateImportant, Converter={StaticResource Vis}}">
+                                <TextBlock Text="{l:T update.important}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OnAccent}"/>
+                            </Border>
+                        </StackPanel>
+                    </DockPanel>
+                    <ItemsControl ItemsSource="{Binding UpdateSummary}" Margin="48,12,8,0" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding StringFormat='•  {0}'}" FontSize="13" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,2"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Margin="48,16,0,0">
+                        <Button Style="{StaticResource Primary}" Content="{Binding UpdateActionText}" Command="{Binding UpdateCommand}" Padding="18,9"/>
+                        <Button Style="{StaticResource Ghost}" Content="{l:T update.notes}" Command="{Binding UpdateNotesCommand}" Padding="14,9" Margin="8,0,0,0"
+                                Visibility="{Binding UpdateNotesVisible, Converter={StaticResource Vis}}"/>
                     </StackPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{l:T bar.apply}" Command="{Binding ApplyCommand}" MinWidth="110"/>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{l:T bar.revert}" Command="{Binding RevertCommand}" Margin="0,0,10,0"/>
-                </DockPanel>
+                    <!-- The theme's Caption text, written out: "Caption" here is the window buttons' style -->
+                    <TextBlock Text="{l:T update.nextStart}" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="48,12,8,0"
+                               Visibility="{Binding UpdateImportant, Converter={StaticResource Vis}}"/>
+                </StackPanel>
             </Border>
         </Grid>
 
@@ -196,17 +298,19 @@
         <l:PictureViewer x:Name="PictureLayer" Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="9" Visibility="Collapsed"/>
         <e:VideoViewer x:Name="VideoLayer" Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="9" Visibility="Collapsed"/>
         <ContentControl x:Name="ShareHost" Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="10" Visibility="Collapsed" Focusable="False"/>
+        <!-- The Library's chosen files to the phone: its card over the pages, as the Share panel's is over it -->
+        <l:PhoneCard x:Name="PhoneLayer" Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="10"/>
         <!-- The editor, over the viewers and over Share (it can be opened from Share) -->
         <ContentControl x:Name="EditorLayer" Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="11" Visibility="Collapsed" Focusable="False"/>
 
         <!-- Closed with unsaved changes: asked over everything (the window buttons stay above it) -->
-        <Grid Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="12" Background="#B01A1514"
+        <Grid Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="12" Background="{DynamicResource Scrim}"
               Visibility="{Binding AskingClose, Converter={StaticResource Vis}}">
-            <Border Style="{StaticResource Card}" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,20" Margin="0">
+            <Border Style="{StaticResource DialogCard}" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,20" Margin="0">
                 <StackPanel>
                     <TextBlock Style="{StaticResource Section}" Text="{l:T close.unsaved.title}" Margin="0,0,0,8"/>
                     <!-- The theme's Caption text, written out: "Caption" here is the window buttons' style -->
-                    <TextBlock Text="{l:T close.unsaved.body}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,18"/>
+                    <TextBlock Text="{l:T close.unsaved.body}" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,18"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Style="{StaticResource Ghost}" Content="{l:T close.unsaved.back}" Command="{Binding KeepOpenCommand}" Padding="16,9" Margin="0,0,10,0"/>
                         <Button Style="{StaticResource Ghost}" Content="{l:T close.unsaved.discard}" Command="{Binding CloseWithoutSavingCommand}" Padding="16,9" Margin="0,0,10,0"/>

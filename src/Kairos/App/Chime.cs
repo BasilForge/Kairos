@@ -1,3 +1,4 @@
+using System.IO;
 using System.Media;
 
 namespace Kairos.App;
@@ -10,7 +11,7 @@ public static class Chime
     const double TargetPeak = 0.30;
 
     static readonly Lazy<byte[]> Cached = new(Build), CachedTip = new(BuildTip);
-    static SoundPlayer? _player, _tipPlayer;
+    static SoundPlayer? _player, _tipPlayer, _own;
 
     public static byte[] Wav() => Cached.Value;
 
@@ -18,7 +19,25 @@ public static class Chime
     public static byte[] TipWav() => CachedTip.Value;
 
     /// <summary>Plays asynchronously on the default output device.</summary>
-    public static void Play() => Play(ref _player, Wav);
+    public static void Play()
+    {
+        // The user's own sound when there is one; read each time, so a change or a damaged file needs no restart.
+        if (SaveSound.ReadValid() is { } own)
+        {
+            _own?.Dispose();
+            _own = new SoundPlayer(new MemoryStream(own));
+            try
+            {
+                _own.Play();
+                return;
+            }
+            catch (Exception e) when (e is InvalidOperationException or TimeoutException)
+            {
+                // Its body is damaged: the built-in sound (and the mute's end stays on its timer).
+            }
+        }
+        Play(ref _player, Wav);
+    }
 
     /// <summary>Plays the tip sound asynchronously on the default output device.</summary>
     public static void PlayTip() => Play(ref _tipPlayer, TipWav);
@@ -38,14 +57,14 @@ public static class Chime
         return ToWav(mix, SampleRate, 0.20);
     }
 
-    /// <summary>A sine with a soft 12 ms attack and a slow decay, and a faint octave above it for a bell's shimmer.</summary>
-    static void AddBell(double[] mix, double freq, double amplitude, double start)
+    /// <summary>A sine with a soft 12 ms attack and a slow decay, and a faint octave above it for a bell's shimmer (48 kHz).</summary>
+    internal static void AddBell(double[] mix, double freq, double amplitude, double start, double decay = 0.22)
     {
         int first = (int)(start * SampleRate);
         for (int i = first; i < mix.Length; i++)
         {
             double t = (i - first) / (double)SampleRate;
-            double env = Math.Min(1, t / 0.012) * Math.Exp(-t / 0.22);
+            double env = Math.Min(1, t / 0.012) * Math.Exp(-t / decay);
             mix[i] += amplitude * env * (Math.Sin(2 * Math.PI * freq * t) + 0.12 * Math.Sin(4 * Math.PI * freq * t) * Math.Exp(-t / 0.08));
         }
     }

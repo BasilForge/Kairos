@@ -5,10 +5,17 @@
     <UserControl.Resources>
         <Style x:Key="HkBox" TargetType="l:HotkeyBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="Width" Value="200"/>
-            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="ToolTip" Value="{l:T hotkeys.hint}"/>
+        </Style>
+        <!-- Under its box (the end side in both directions): a key another action has, or one games use too -->
+        <Style x:Key="HkWarning" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+            <Setter Property="Foreground" Value="{DynamicResource Warning}"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="Margin" Value="0,4,0,2"/>
         </Style>
     </UserControl.Resources>
     <StackPanel>
@@ -26,6 +33,8 @@
                     <TextBlock Style="{StaticResource Label}" Text="{l:T hotkeys.save}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <l:HotkeyBox Grid.Column="1" Style="{StaticResource HkBox}" Hotkey="{Binding HkSave}" AutomationProperties.Name="{l:T hotkeys.save}"/>
                 </Grid>
+                <TextBlock Style="{StaticResource HkWarning}" Text="{Binding HkSaveWarning}"
+                           Visibility="{Binding HkSaveWarning, Converter={StaticResource Vis}}"/>
                 <Border Style="{StaticResource Divider}"/>
                 <Grid Margin="0,2" IsEnabled="{Binding QuickEnabled}">
                     <Grid.ColumnDefinitions>
@@ -35,6 +44,38 @@
                     <TextBlock Style="{StaticResource Label}" Text="{l:T hotkeys.quick}" VerticalAlignment="Center"/>
                     <l:HotkeyBox Grid.Column="1" Style="{StaticResource HkBox}" Hotkey="{Binding HkQuick}" AutomationProperties.Name="{l:T hotkeys.quick}"/>
                 </Grid>
+                <TextBlock Style="{StaticResource HkWarning}" Text="{Binding HkQuickWarning}"
+                           Visibility="{Binding HkQuickWarning, Converter={StaticResource Vis}}"/>
+                <!-- Saves of other lengths from the same replay: one row each (three at most), none with a key until one is chosen -->
+                <ItemsControl ItemsSource="{Binding SaveLengths}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <Border Style="{StaticResource Divider}"/>
+                                <Grid Margin="0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource Label}" Text="{l:T hotkeys.saveLastLabel}" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Style="{StaticResource Ghost}" Padding="8,6" Margin="0,0,6,0" VerticalAlignment="Center" Command="{Binding RemoveCommand}"
+                                            ToolTip="{l:T hotkeys.removeLength}" AutomationProperties.Name="{l:T hotkeys.removeLength}">
+                                        <l:PhIcon Kind="x" Size="14"/>
+                                    </Button>
+                                    <ComboBox Grid.Column="2" Width="96" Margin="0,0,10,0" VerticalAlignment="Center" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                              ItemsSource="{Binding DataContext.LengthOptions, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                              SelectedValue="{Binding Seconds}" AutomationProperties.Name="{l:T hotkeys.saveLastLabel}"/>
+                                    <l:HotkeyBox Grid.Column="3" Style="{StaticResource HkBox}" Hotkey="{Binding Key}" AutomationProperties.Name="{l:T hotkeys.saveLastLabel}"/>
+                                </Grid>
+                                <TextBlock Style="{StaticResource HkWarning}" Text="{Binding Warning}" Visibility="{Binding Warning, Converter={StaticResource Vis}}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Style="{StaticResource Link}" Content="{l:T hotkeys.addLength}" Command="{Binding AddLengthCommand}" HorizontalAlignment="Left" Margin="0,6,0,4"
+                        Visibility="{Binding CanAddLength, Converter={StaticResource Vis}}"/>
                 <Border Style="{StaticResource Divider}"/>
                 <Grid Margin="0,2">
                     <Grid.ColumnDefinitions>
@@ -44,6 +85,19 @@
                     <TextBlock Style="{StaticResource Label}" Text="{l:T hotkeys.toggle}" VerticalAlignment="Center"/>
                     <l:HotkeyBox Grid.Column="1" Style="{StaticResource HkBox}" Hotkey="{Binding HkToggle}" AutomationProperties.Name="{l:T hotkeys.toggle}"/>
                 </Grid>
+                <TextBlock Style="{StaticResource HkWarning}" Text="{Binding HkToggleWarning}"
+                           Visibility="{Binding HkToggleWarning, Converter={StaticResource Vis}}"/>
+                <Border Style="{StaticResource Divider}"/>
+                <Grid Margin="0,2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Label}" Text="{l:T hotkeys.mark}" VerticalAlignment="Center"/>
+                    <l:HotkeyBox Grid.Column="1" Style="{StaticResource HkBox}" Hotkey="{Binding HkMark}" AutomationProperties.Name="{l:T hotkeys.mark}"/>
+                </Grid>
+                <TextBlock Style="{StaticResource HkWarning}" Text="{Binding HkMarkWarning}"
+                           Visibility="{Binding HkMarkWarning, Converter={StaticResource Vis}}"/>
             </StackPanel>
         </Border>
 
@@ -58,6 +112,8 @@
                     <TextBlock Style="{StaticResource Label}" Text="{l:T hotkeys.record}" VerticalAlignment="Center"/>
                     <l:HotkeyBox Grid.Column="1" Style="{StaticResource HkBox}" Hotkey="{Binding HkRecord}" AutomationProperties.Name="{l:T hotkeys.record}"/>
                 </Grid>
+                <TextBlock Style="{StaticResource HkWarning}" Text="{Binding HkRecordWarning}"
+                           Visibility="{Binding HkRecordWarning, Converter={StaticResource Vis}}"/>
                 <Border Style="{StaticResource Divider}"/>
                 <Grid Margin="0,2">
                     <Grid.ColumnDefinitions>
@@ -67,6 +123,8 @@
                     <TextBlock Style="{StaticResource Label}" Text="{l:T hotkeys.pauseRecord}" VerticalAlignment="Center"/>
                     <l:HotkeyBox Grid.Column="1" Style="{StaticResource HkBox}" Hotkey="{Binding HkPauseRecord}" AutomationProperties.Name="{l:T hotkeys.pauseRecord}"/>
                 </Grid>
+                <TextBlock Style="{StaticResource HkWarning}" Text="{Binding HkPauseRecordWarning}"
+                           Visibility="{Binding HkPauseRecordWarning, Converter={StaticResource Vis}}"/>
             </StackPanel>
         </Border>
 
@@ -81,13 +139,15 @@
                     <TextBlock Style="{StaticResource Label}" Text="{l:T hotkeys.screenshot}" VerticalAlignment="Center"/>
                     <l:HotkeyBox Grid.Column="1" Style="{StaticResource HkBox}" Hotkey="{Binding HkScreenshot}" AutomationProperties.Name="{l:T hotkeys.screenshot}"/>
                 </Grid>
+                <TextBlock Style="{StaticResource HkWarning}" Text="{Binding HkScreenshotWarning}"
+                           Visibility="{Binding HkScreenshotWarning, Converter={StaticResource Vis}}"/>
             </StackPanel>
         </Border>
 
         <!-- Back to Kairos's own keys (saved with the rest, so Revert still undoes it) -->
         <Button Style="{StaticResource Ghost}" Command="{Binding ResetHotkeysCommand}" HorizontalAlignment="Left" Padding="14,8">
             <StackPanel Orientation="Horizontal">
-                <TextBlock Style="{StaticResource Icon}" Text="&#xE777;" FontSize="13" Margin="0,0,8,0"/>
+                <l:PhIcon Kind="arrow-counter-clockwise" Size="16" Margin="0,0,8,0"/>
                 <TextBlock Text="{l:T hotkeys.reset}"/>
             </StackPanel>
         </Button>

@@ -10,7 +10,7 @@ namespace Kairos.Engine;
 /// </summary>
 sealed class CameraLayer : IDisposable
 {
-    /// <summary>The camera's own file: 1080p, the camera fitted in.</summary>
+    /// <summary>The camera's own file when its sizes are unknown: 1080p, the camera fitted in (<see cref="FileShape"/>).</summary>
     internal const int FileWidth = 1920, FileHeight = 1080;
 
     readonly IntPtr _scene;
@@ -24,10 +24,19 @@ sealed class CameraLayer : IDisposable
     /// <summary>Round: a scene of the canvas's size with the camera covering its middle square, under the circle mask.</summary>
     IntPtr _circle, _mask;
     bool _active;
-    /// <summary>The size asked of the camera (<see cref="CameraMath.BestSize"/>), or null: its own default.</summary>
-    string? _asked;
-    /// <summary>Whether that size gave a picture was looked at (once); the camera let go (no check after that).</summary>
-    bool _checked, _disposed;
+    /// <summary>The sizes to open it at while it gives no picture (<see cref="CameraMath.SizeLadder"/>), and the one now.</summary>
+    readonly List<string?> _ladder = [null];
+    int _step;
+    /// <summary>The ladder's sizes the camera gives as MJPEG (a smaller try keeps to it only where it can).</summary>
+    readonly HashSet<string> _mjpeg = [];
+    /// <summary>The frame rates the camera lists at the ladder's first size (its own file's rate).</summary>
+    readonly List<int> _rates = [];
+    /// <summary>A picture came: no more looks.</summary>
+    bool _settled, _disposed;
+    /// <summary>When it last opened (<see cref="NoPicture"/>).</summary>
+    DateTime _openedUtc;
+    /// <summary>The look waiting now: each opening starts one, and a closing leaves the waiting one behind.</summary>
+    int _look;
     readonly Lock _gate = new();
 
     IntPtr _fileScene, _view, _viewVideo, _encoder, _replay, _record;
@@ -49,6 +58,16 @@ sealed class CameraLayer : IDisposable
         if (standIn != null)
         {
             device = standIn;
+            try
+            {
+                // Its own size and rate, as a camera lists them: its file then has the clip's shape.
+                var info = Share.ClipTranscoder.Probe(standIn);
+                (_ladder, _rates) = ([$"{info.Width}x{info.Height}"], [(int)Math.Round(info.Fps)]);
+            }
+            catch (Share.ShareException)
+            {
+                // Not a clip FFmpeg reads: the file is the default shape.
+            }
             using var d = new ObsData().Set("local_file", standIn).Set("looping", true).Set("hw_decode", false);
             _source = Obs.obs_source_create("ffmpeg_source", "Kairos camera", d.Handle, IntPtr.Zero);
         }
@@ -56,16 +75,15 @@ sealed class CameraLayer : IDisposable
         {
             var camera = ObsHost.Camera(s.Device);
             device = camera.Device;
-            // Made closed: it opens when the buffer or a recording starts (SetActive).
-            using var d = new ObsData().Set("video_device_id", device).Set("active", false);
-            // Its biggest size up to 1080p (its own default can be 640x480: many webcams), at the picture's frame rate
-            // (win-dshow's default: the closest the camera gives).
-            if (CameraMath.BestSize(camera.Sizes) is { } size)
-            {
-                d.Set("res_type", ObsConst.DshowResTypeCustom).Set("resolution", size);
-                _asked = size;
+            // Made closed: it opens when the buffer or a recording starts (SetActive). Its biggest size up to 1080p (its
+            // own default can be 640x480: many webcams), at the picture's frame rate (win-dshow's default: the closest
+            // the camera gives).
+            _ladder = CameraMath.SizeLadder(camera.Sizes);
+            _mjpeg = camera.Mjpeg;
+            _rates = camera.Rates;
+            using var d = AskSize(new ObsData().Set("video_device_id", device).Set("active", false), _ladder[0]);
+            if (_ladder[0] is { } size)
                 ObsLog.Info($"camera: asked for {size}");
-            }
             _source = Obs.obs_source_create("dshow_input", "Kairos camera", d.Handle, IntPtr.Zero);
         }
         if (_source == IntPtr.Zero)
@@ -85,6 +103,7 @@ sealed class CameraLayer : IDisposable
         if (on == _active)
             return;
         _active = on;
+        _openedUtc = DateTime.UtcNow;
         if (_standIn != null)
             return;
         var cd = new CallData();
@@ -93,28 +112,69 @@ sealed class CameraLayer : IDisposable
         Obs.FreeCallData(ref cd);
         if (!called)
             ObsLog.Warn($"camera could not be {(on ? "opened" : "closed")}");
-        if (on && _asked != null && !_checked)
+        if (on)
+            LookSoon();
+        else
+            lock (_gate)
+                _look++;
+    }
+
+    /// <summary>Looks for the camera's picture <paramref name="seconds"/> after it opens, until one came.</summary>
+    void LookSoon(int seconds = 8)
+    {
+        int look;
+        lock (_gate)
         {
-            _checked = true;
-            _ = Task.Delay(TimeSpan.FromSeconds(8)).ContinueWith(_ => DefaultSizeIfNoPicture());
+            if (_settled)
+                return;
+            look = ++_look;
         }
+        _ = Task.Delay(TimeSpan.FromSeconds(seconds)).ContinueWith(_ => SmallerIfNoPicture(look));
     }
 
     /// <summary>
-    /// The size asked for gave no picture (the camera busy in another app, a crowded USB hub; win-dshow does not fall
-    /// back by itself): the camera's own default instead.
+    /// No picture at this size (Windows refused the camera: "insufficient system resources" from a USB port without room
+    /// for it, or the camera busy in another app; win-dshow does not fall back by itself): the next, smaller one; after the
+    /// last, the first again, looked at 30 s later (the other app may have let it go), for as long as it is open.
     /// </summary>
-    void DefaultSizeIfNoPicture()
+    void SmallerIfNoPicture(int look)
     {
+        int wait;
         lock (_gate)
         {
-            if (_disposed || !_active || HasPicture)
+            if (look != _look || _disposed || !_active)
                 return;
-            using var d = new ObsData().Set("res_type", ObsConst.DshowResTypePreferred);
+            if (HasPicture)
+            {
+                _settled = true;
+                return;
+            }
+            string? was = _ladder[_step];
+            (_step, wait) = CameraMath.NextTry(_step, _ladder.Count);
+            string? next = _ladder[_step];
+            // win-dshow opens the camera again on any update, the same size too
+            using var d = AskSize(new ObsData(), next, mjpeg: next != null && _mjpeg.Contains(next));
             Obs.obs_source_update(_source, d.Handle);
-            ObsLog.Warn($"camera: {_asked} gave no picture: back to its own default size");
+            ObsLog.Warn(_step == 0 ? $"camera: no picture at any size: {Named(next)} again, looked at in {wait} s"
+                : $"camera: {Named(was)} gave no picture: {Named(next)} now");
         }
+        LookSoon(wait);
     }
+
+    /// <summary>Open 10 s or more without a picture (busy in another app, or no room on its USB port).</summary>
+    public bool NoPicture(DateTime nowUtc) => _active && !HasPicture && nowUtc - _openedUtc >= TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// win-dshow's settings for a size ("1920x1080"), or for the camera's own default (null). A smaller try keeps to
+    /// <paramref name="mjpeg"/> where the camera gives it: uncompressed YUY2 at 480p asks the USB port about as much as
+    /// MJPEG at 1080p.
+    /// </summary>
+    static ObsData AskSize(ObsData d, string? size, bool mjpeg = false) => size == null
+        ? d.Set("res_type", ObsConst.DshowResTypePreferred).Set("video_format", ObsConst.DshowFormatAny)
+        : d.Set("res_type", ObsConst.DshowResTypeCustom).Set("resolution", size)
+            .Set("video_format", mjpeg ? ObsConst.DshowFormatMjpeg : ObsConst.DshowFormatAny);
+
+    static string Named(string? size) => size ?? "its own default size";
 
     /// <summary>The camera is open now (its light on).</summary>
     public bool Active => _active;
@@ -136,10 +196,11 @@ sealed class CameraLayer : IDisposable
             uint cw = Obs.obs_source_get_width(_source), ch = Obs.obs_source_get_height(_source);
             // Before its first picture: the shape of the size asked for (a phone held upright), else 16:9.
             double aspect = cw > 0 && ch > 0 ? cw / (double)ch
-                : _asked != null && CameraMath.TryParseSize(_asked, out int aw, out int ah) ? aw / (double)ah : 16 / 9.0;
+                : _ladder[_step] is { } asked && CameraMath.TryParseSize(asked, out int aw, out int ah) ? aw / (double)ah : 16 / 9.0;
             (x, y, w, h) = CameraMath.Corner(s, _canvasW, _canvasH, aspect);
             SetRound(s.Shape == CameraShape.Round);
         }
+        SetKey(s);
         var bounds = new Vec2((float)w, (float)h);
         Obs.obs_sceneitem_set_bounds(_item, ref bounds);
         var pos = new Vec2((float)x, (float)y);
@@ -187,6 +248,38 @@ sealed class CameraLayer : IDisposable
         _item = AddCovering(_scene, Obs.obs_scene_get_source(_circle));
     }
 
+    /// <summary>The green screen: libobs's chroma key on the camera, made when first turned on, its colour changed live.</summary>
+    IntPtr _key;
+
+    void SetKey(CameraSettings s)
+    {
+        if (!s.GreenScreen)
+        {
+            ReleaseKey();
+            return;
+        }
+        using var d = new ObsData().Set("key_color_type", s.KeyColor.ToString().ToLowerInvariant());
+        if (_key != IntPtr.Zero)
+        {
+            Obs.obs_source_update(_key, d.Handle);
+            return;
+        }
+        ObsHost.LoadCamera(filters: true);
+        _key = Obs.obs_source_create_private("chroma_key_filter_v2", "Kairos camera key", d.Handle);
+        if (_key != IntPtr.Zero)
+            Obs.obs_source_filter_add(_source, _key);
+        ObsLog.Info($"camera: green screen ({s.KeyColor}){(_key == IntPtr.Zero ? ": could not be made" : "")}");
+    }
+
+    void ReleaseKey()
+    {
+        if (_key == IntPtr.Zero)
+            return;
+        Obs.obs_source_filter_remove(_source, _key);
+        Obs.obs_source_release(_key);
+        _key = IntPtr.Zero;
+    }
+
     void ReleaseCircle()
     {
         if (_mask != IntPtr.Zero)
@@ -218,28 +311,32 @@ sealed class CameraLayer : IDisposable
         return path;
     }
 
+    /// <summary>The camera's own file's size and rate for a canvas at <paramref name="canvasFps"/> (<see cref="CameraMath.FileShape"/>).</summary>
+    public (int W, int H, int Fps) FileShape(int canvasFps) => CameraMath.FileShape(_ladder[0], _rates, canvasFps);
+
     /// <summary>
-    /// The camera's own file: a view of the camera alone at 1080p, its own encoder (from <paramref name="encoder"/>, the
-    /// main one's family, given the size and frame rate) feeding <paramref name="replay"/> (a replay buffer as long as the
-    /// main one) with the main mix's sound, at 60 fps or less.
+    /// The camera's own file: a view of the camera alone in its own shape (<see cref="FileShape"/>), its own encoder (from
+    /// <paramref name="encoder"/>, the main one's family, given the size and frame rate) feeding <paramref name="replay"/>
+    /// (a replay buffer as long as the main one) with the main mix's sound, at the camera's rate or less.
     /// </summary>
     public void BuildFile(Func<int, int, int, IntPtr> encoder, IntPtr replay, IntPtr soundEncoder, int fps)
     {
+        var (fileW, fileH, fileFps) = FileShape(fps);
         _replay = replay;
         _fileScene = Obs.obs_scene_create_private("Kairos camera file");
         IntPtr item = Obs.obs_scene_add(_fileScene, _source);
         Obs.obs_sceneitem_set_bounds_type(item, ObsConst.BoundsScaleInner);
         Obs.obs_sceneitem_set_bounds_alignment(item, ObsConst.AlignCenter);
-        var bounds = new Vec2(FileWidth, FileHeight);
+        var bounds = new Vec2(fileW, fileH);
         Obs.obs_sceneitem_set_bounds(item, ref bounds);
         _view = Obs.obs_view_create();
         Obs.obs_view_set_source(_view, 0, Obs.obs_scene_get_source(_fileScene));
-        var ovi = ObsHost.VideoInfo(new VideoConfig(FileWidth, FileHeight, FileWidth, FileHeight, fps));
+        var ovi = ObsHost.VideoInfo(new VideoConfig(fileW, fileH, fileW, fileH, fps));
         _viewVideo = Obs.obs_view_add2(_view, ref ovi);
         if (_viewVideo == IntPtr.Zero)
             throw new InvalidOperationException("Could not make the camera's own picture");
-        uint every = CameraMath.FileFpsDivisor(fps);
-        _encoder = encoder(FileWidth, FileHeight, fps / (int)every);
+        uint every = CameraMath.FileFpsDivisor(fps, fileFps);
+        _encoder = encoder(fileW, fileH, fps / (int)every);
         Obs.obs_encoder_set_video(_encoder, _viewVideo);
         if (every > 1 && !Obs.obs_encoder_set_frame_rate_divisor(_encoder, every))
             ObsLog.Warn("camera file: could not lower its frame rate");
@@ -251,10 +348,13 @@ sealed class CameraLayer : IDisposable
                 FileSaved?.Invoke(path);
         };
         Obs.signal_handler_connect(Obs.obs_output_get_signal_handler(_replay), "saved", _onSaved, IntPtr.Zero);
-        ObsLog.Info($"camera file: {FileWidth}x{FileHeight} at {fps / (int)every} fps, its own replay");
+        ObsLog.Info($"camera file: {fileW}x{fileH} at {fps / (int)every} fps, its own replay");
     }
 
     public bool HasFile => _replay != IntPtr.Zero;
+
+    /// <summary>The camera's own replay (zero without its file), told the clips folder when it changes.</summary>
+    internal IntPtr Replay => _replay;
 
     public void SetBufferActive(bool on)
     {
@@ -270,15 +370,11 @@ sealed class CameraLayer : IDisposable
     public void StartFresh()
     {
         if (_replay != IntPtr.Zero && Obs.obs_output_active(_replay))
-            CapturePipeline.Restart(_replay, "camera replay");
+            CapturePipeline.Restart([_replay], "camera replay");
     }
 
-    /// <summary>Saves the camera's replay with the main one.</summary>
-    public void Save()
-    {
-        if (_replay != IntPtr.Zero && Obs.obs_output_active(_replay))
-            CapturePipeline.CallSave(_replay);
-    }
+    /// <summary>Saves the camera's replay with the main one; false when it is not running (no camera clip comes).</summary>
+    public bool Save() => _replay != IntPtr.Zero && Obs.obs_output_active(_replay) && CapturePipeline.CallSave(_replay);
 
     /// <summary>A full recording of the camera beside the main one (<c>…camera.mp4</c>).</summary>
     public void StartRecord(string mainPath, IntPtr soundEncoder)
@@ -308,6 +404,7 @@ sealed class CameraLayer : IDisposable
         ReleaseFile();
         Obs.obs_sceneitem_remove(_item);
         ReleaseCircle();
+        ReleaseKey();
         Obs.obs_source_remove(_source);
         Obs.obs_source_release(_source);
     }

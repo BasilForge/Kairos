@@ -12,6 +12,15 @@ public sealed record HardwareProfile(string? CaptureGpu, IReadOnlyList<string> G
     /// <summary>The captured screen's Windows device name (\\.\DISPLAY1), for the game layer; null when unknown.</summary>
     public string? CaptureDevice { get; init; }
 
+    /// <summary>The card libobs draws on (<see cref="ObsHost.AdapterName"/>); null before libobs starts.</summary>
+    public string? RenderGpu { get; init; }
+
+    /// <summary>
+    /// The card the picture is on when it is encoded: libobs's, else the screen's. On a laptop that draws on its graphics card
+    /// (<see cref="GpuAdapters.Pick"/>) the screen is on the Intel chip, which neither encodes nor says what NVENC takes.
+    /// </summary>
+    public string? EncodeGpu => RenderGpu ?? CaptureGpu;
+
     /// <summary>Changes when the hardware, NVIDIA's driver or the screen changes (what an encoder's result is kept for).</summary>
     public string Fingerprint => $"{string.Join("+", Gpus)}|{NvidiaDriver}|{Cpu}|{ScreenWidth}x{ScreenHeight}@{RefreshHz}";
 
@@ -26,6 +35,7 @@ public sealed record HardwareProfile(string? CaptureGpu, IReadOnlyList<string> G
             Environment.ProcessorCount, App.Displays.CpuName(), hz, width, height, App.Displays.OnBattery())
         {
             CaptureDevice = screen?.Device,
+            RenderGpu = ObsHost.AdapterName,
         };
     }
 }
@@ -36,27 +46,27 @@ public sealed record SmartChoice(EncoderChoice Encoder, OutputResolution Resolut
 /// <summary>
 /// Picks what to record with from the hardware and the encoders libobs has (which already says what the card encodes):
 /// the card before the codec (NVIDIA, AMD, Intel, then the CPU), its best codec, a size and rate the encoder keeps up
-/// with, never above the screen's own rate, and 60 at most (what every site plays). Frames skipped while recording
-/// step it down: quality, then the frame rate, then the size.
+/// with, never above the screen's own rate, and 60 at most (what every site plays). Frames lost while recording make it
+/// lighter for that game (<see cref="LagRelief"/>).
 /// </summary>
 public static class SmartSetup
 {
     /// <summary>
-    /// Intel Quick Sync only on the GPU that drives the captured screen, and newer than Haswell: on another GPU libobs
-    /// falls back to its old encoder, which fails on many PCs ("MFX_ERR_NOT_FOUND").
+    /// Intel Quick Sync only on the GPU libobs draws on (<see cref="HardwareProfile.EncodeGpu"/>), and newer than Haswell: on
+    /// another GPU libobs falls back to its old encoder, which fails on many PCs ("MFX_ERR_NOT_FOUND").
     /// </summary>
     public static IReadOnlyList<string> Usable(IReadOnlyList<string> ids, HardwareProfile hw)
     {
-        bool intelScreen = hw.CaptureGpu?.Contains("Intel", StringComparison.OrdinalIgnoreCase) == true && !Gpus.IsOldIntel(hw.CaptureGpu);
-        return [.. ids.Where(id => intelScreen || !id.StartsWith("obs_qsv11", StringComparison.Ordinal))];
+        bool intel = ObsHost.WantsQsv(hw.EncodeGpu);
+        return [.. ids.Where(id => intel || !id.StartsWith("obs_qsv11", StringComparison.Ordinal))];
     }
 
     /// <summary>The best encoder for <paramref name="codec"/> this card can use (<see cref="Usable"/>), with its limits.</summary>
     public static EncoderChoice Pick(VideoCodec codec, IReadOnlyList<string> ids, HardwareProfile hw)
     {
         var encoder = EncoderCatalog.Pick(codec, Usable(ids, hw));
-        // NVENC HEVC before Turing has no B-frames (the GPU that drives the captured screen).
-        return encoder.Vendor == EncoderVendor.Nvidia && encoder.Codec == VideoCodec.Hevc && !Gpus.NvencHevcBFrames(hw.CaptureGpu)
+        // NVENC HEVC before Turing has no B-frames (the GPU the picture is encoded on).
+        return encoder.Vendor == EncoderVendor.Nvidia && encoder.Codec == VideoCodec.Hevc && !Gpus.NvencHevcBFrames(hw.EncodeGpu)
             ? encoder with { NoBFrames = true }
             : encoder;
     }
@@ -78,14 +88,18 @@ public static class SmartSetup
     public static EncoderChoice PickChosen(VideoCodec chosen, IReadOnlyList<string> ids, HardwareProfile hw) =>
         Pick(ManualCodec(chosen, Usable(ids, hw)), ids, hw);
 
-    public static SmartChoice Choose(HardwareProfile hw, IReadOnlyList<string> ids, int step = 0)
+    public static SmartChoice Choose(HardwareProfile hw, IReadOnlyList<string> ids)
     {
+        // Its NVIDIA chips all have no NVENC or a weak one (Gpus.WeakNvenc): the next encoder this PC has, at its own lighter
+        // settings (NVENC runs on the NVIDIA chip wherever libobs draws).
+        var nvidia = hw.Gpus.Where(g => g.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (nvidia.Count > 0 && nvidia.All(Gpus.WeakNvenc))
+            ids = [.. ids.Where(id => EncoderCatalog.ById(id).Vendor != EncoderVendor.Nvidia)];
         var encoder = Pick(DefaultCodec, ids, hw);
         int fps = Math.Min(60, hw.RefreshHz > 0 ? hw.RefreshHz : 60);
         OutputResolution size;
         QualityPreset quality;
-        bool integrated = encoder.Vendor == EncoderVendor.Intel
-                          || (encoder.Vendor == EncoderVendor.Amd && hw.CaptureGpu?.Contains(" RX ", StringComparison.OrdinalIgnoreCase) != true);
+        bool integrated = Gpus.Integrated(encoder.Vendor, hw.EncodeGpu);
         if (encoder.Vendor == EncoderVendor.Software)
         {
             int threads = hw.CpuThreads;
@@ -107,23 +121,27 @@ public static class SmartSetup
         }
         if (hw.OnBattery)
             quality = Lighter(quality);
-        if (step >= 1)
-            quality = Lighter(quality);
-        if (step >= 2)
-            fps = Math.Min(fps, 30);
-        if (step >= 3)
-            size = Smaller(size, hw);
+        if (encoder.Codec == VideoCodec.H264)
+            size = NoWiderThan(size, hw, Edit.EditExporter.H264MaxWidth);
         return new SmartChoice(encoder, size, fps, quality);
     }
 
     static OutputResolution Cap(HardwareProfile hw, int height) =>
         hw.ScreenHeight > height ? ResolutionOptions.ForHeight(height) : OutputResolution.Native;
 
+    /// <summary>One preset down at a time until the picture is no wider than the H.264 encoders take (a 32:9 screen at its own size is 5120 wide).</summary>
+    static OutputResolution NoWiderThan(OutputResolution size, HardwareProfile hw, int maxWidth)
+    {
+        while (VideoMath.OutputSize(hw.ScreenWidth, hw.ScreenHeight, size).W > maxWidth && size != OutputResolution.P720)
+            size = Smaller(size, hw);
+        return size;
+    }
+
     /// <summary>The next preset down (720p stays).</summary>
     static OutputResolution Smaller(OutputResolution size, HardwareProfile hw) =>
         ResolutionOptions.ForHeight(ResolutionOptions.Height(size, hw.ScreenHeight) - 1);
 
-    static QualityPreset Lighter(QualityPreset q) => q switch
+    internal static QualityPreset Lighter(QualityPreset q) => q switch
     {
         QualityPreset.Ultra => QualityPreset.High,
         QualityPreset.High => QualityPreset.Balanced,

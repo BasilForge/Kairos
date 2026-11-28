@@ -64,10 +64,16 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <Ellipse x:Name="Preview" Width="28" Height="28" Stroke="{StaticResource ControlStroke}" StrokeThickness="1" Margin="0,0,10,0"/>
+            <Ellipse x:Name="Preview" Width="28" Height="28" Stroke="{DynamicResource ControlStroke}" StrokeThickness="1" Margin="0,0,10,0"/>
             <TextBox x:Name="HexBox" Grid.Column="1" FontFamily="Cascadia Mono, Consolas" FontSize="13" CharacterCasing="Upper" MaxLength="7"
                      VerticalContentAlignment="Center" TextChanged="OnHexChanged" AutomationProperties.Name="{l:T editor.colour.hex}"/>
+            <!-- The eyedropper: a colour from anywhere on the screen -->
+            <Button x:Name="Dropper" Grid.Column="2" Style="{StaticResource IconButton}" Width="30" Height="30" Margin="6,0,0,0" VerticalAlignment="Center"
+                    Click="OnDropper" ToolTip="{l:T editor.colour.dropper}" AutomationProperties.Name="{l:T editor.colour.dropper}">
+                <l:PhIcon Kind="eyedropper" Size="16"/>
+            </Button>
         </Grid>
     </StackPanel>
 </UserControl>

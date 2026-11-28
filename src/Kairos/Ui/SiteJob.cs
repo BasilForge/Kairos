@@ -12,6 +12,8 @@ public sealed class SiteJob : INotifyPropertyChanged
 
     State _state;
     string _status;
+    /// <summary>Working on the site's page (not preparing the file): its window can be shown.</summary>
+    bool _posting;
 
     public SiteJob(SharePlatform platform, Action<SiteJob> open)
     {
@@ -34,11 +36,22 @@ public sealed class SiteJob : INotifyPropertyChanged
     public bool IsPosted => _state == State.Posted;
     public bool NeedsUser => _state == State.NeedsUser;
     public bool IsFailed => _state == State.Failed;
-    public bool CanOpen => _state is State.Posted or State.NeedsUser;
-    public string OpenLabel => Text.Get(NeedsUser ? "share.job.finish" : "share.job.open");
+    /// <summary>The post (when posted), the window to finish in (when it needs the user), or the window while it posts.</summary>
+    public bool CanOpen => _state is State.Posted or State.NeedsUser or State.Failed || (IsBusy && _posting);
+    public string OpenLabel => Text.Get(NeedsUser ? "share.job.finish" : IsBusy ? "share.job.show" : IsFailed ? "share.tryAgain" : "share.job.open");
 
-    internal void Preparing(double progress) => Set(State.Working, Text.Format("share.job.preparing", (int)Math.Round(progress * 100)));
-    internal void Status(string key) => Set(State.Working, Text.Get(key));
+    internal void Preparing(double progress)
+    {
+        _posting = false;
+        Set(State.Working, Text.Format("share.job.preparing", (int)Math.Round(progress * 100)));
+    }
+
+    internal void Status(string key)
+    {
+        _posting = true;
+        // X's window is up for its Post (it says so itself): the narrow row says it short.
+        Set(State.Working, Text.Get(key == "share.pub.pressPost" ? "share.job.pressPost" : key));
+    }
 
     internal void Finished(PublishOutcome outcome)
     {

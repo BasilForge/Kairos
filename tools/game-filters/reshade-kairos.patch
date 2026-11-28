@@ -1,0 +1,214 @@
+diff --git a/ReShade.vcxproj b/ReShade.vcxproj
+index 1948e3e..b395473 100644
+--- a/ReShade.vcxproj
++++ b/ReShade.vcxproj
+@@ -255,7 +255,7 @@
+       <IntrinsicFunctions>true</IntrinsicFunctions>
+       <FunctionLevelLinking>true</FunctionLevelLinking>
+       <AdditionalIncludeDirectories>$(SolutionDir)res;$(SolutionDir)source;$(SolutionDir)include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+-      <PreprocessorDefinitions>RESHADE_GUI;RESHADE_API_LIBRARY_EXPORT;RESHADE_ADDON=2;RESHADE_LOCALIZATION;_HAS_EXCEPTIONS=0;_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
++      <PreprocessorDefinitions>RESHADE_KAIROS;_HAS_EXCEPTIONS=0;_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+       <DisableSpecificWarnings>6387;26812;28251;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+       <ObjectFileName>$(IntDir)%(RelativeDir)</ObjectFileName>
+       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+@@ -297,7 +297,7 @@
+       <IntrinsicFunctions>true</IntrinsicFunctions>
+       <FunctionLevelLinking>true</FunctionLevelLinking>
+       <AdditionalIncludeDirectories>$(SolutionDir)res;$(SolutionDir)source;$(SolutionDir)include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+-      <PreprocessorDefinitions>RESHADE_GUI;RESHADE_API_LIBRARY_EXPORT;RESHADE_ADDON=2;RESHADE_LOCALIZATION;_HAS_EXCEPTIONS=0;_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
++      <PreprocessorDefinitions>RESHADE_KAIROS;_HAS_EXCEPTIONS=0;_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+       <DisableSpecificWarnings>6387;26812;28251;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+       <ObjectFileName>$(IntDir)%(RelativeDir)</ObjectFileName>
+       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+diff --git a/source/dll_main.cpp b/source/dll_main.cpp
+index f1652b4..49f5491 100644
+--- a/source/dll_main.cpp
++++ b/source/dll_main.cpp
+@@ -57,6 +57,12 @@ std::filesystem::path get_base_path(bool default_to_target_executable_path = fal
+ 	const std::filesystem::path reshade_dll_parent_path = g_reshade_dll_path.parent_path();
+ 	const std::filesystem::path target_executable_parent_path = g_target_executable_path.parent_path();
+ 
++#ifdef RESHADE_KAIROS
++	// Kairos's game filters live beside their DLL; another ReShade's base path settings are not theirs
++	(void)target_executable_parent_path;
++	(void)default_to_target_executable_path;
++	return reshade_dll_parent_path;
++#else
+ 	std::error_code ec;
+ 	std::filesystem::path path_override;
+ 
+@@ -71,6 +77,7 @@ std::filesystem::path get_base_path(bool default_to_target_executable_path = fal
+ 		return path_override;
+ 
+ 	return default_to_target_executable_path ? target_executable_parent_path : reshade_dll_parent_path;
++#endif
+ }
+ 
+ /// <summary>
+diff --git a/source/ini_file.cpp b/source/ini_file.cpp
+index 277d1fd..ab451cf 100644
+--- a/source/ini_file.cpp
++++ b/source/ini_file.cpp
+@@ -16,7 +16,12 @@ static std::unordered_map<std::filesystem::path::string_type, std::unique_ptr<re
+ 
+ reshade::ini_file &reshade::global_config()
+ {
++#ifdef RESHADE_KAIROS
++	// Kairos's game filters: own file names, so a ReShade the user put beside the game keeps its own
++	return ini_file::load_cache(g_reshade_base_path / L"KairosFilters.ini");
++#else
+ 	return ini_file::load_cache(g_reshade_base_path / L"ReShade.ini");
++#endif
+ }
+ 
+ reshade::ini_file::ini_file(const std::filesystem::path &path) : _path(path)
+diff --git a/source/input.hpp b/source/input.hpp
+index 7f09ac2..f4b037d 100644
+--- a/source/input.hpp
++++ b/source/input.hpp
+@@ -138,6 +138,10 @@ namespace reshade
+ 		bool is_key_repeated(unsigned int keycode) const;
+ 		bool is_any_key_down() const;
+ 		bool is_any_key_pressed() const;
++#ifdef RESHADE_KAIROS
++		/// <summary>Kairos's compare key, read in <see cref="next_frame"/> from the keyboard itself too while this game is in front.</summary>
++		void kairos_watch_key(unsigned int keycode) { _kairos_key = keycode; }
++#endif
+ 		bool is_any_key_released() const;
+ 		unsigned int last_key_pressed() const;
+ 		unsigned int last_key_released() const;
+@@ -224,6 +228,9 @@ namespace reshade
+ 		unsigned int _last_mouse_position[2] = {};
+ 		uint64_t _frame_count = 0; // Keep track of frame count to identify windows with a lot of rendering
+ 		std::wstring _text_input;
++#ifdef RESHADE_KAIROS
++		unsigned int _kairos_key = 0;
++#endif
+ 	};
+ 
+ 	class input_gamepad
+diff --git a/source/input_windows.cpp b/source/input_windows.cpp
+index d022aeb..f6707c3 100644
+--- a/source/input_windows.cpp
++++ b/source/input_windows.cpp
+@@ -343,6 +343,22 @@ void reshade::input::next_frame()
+ 		(_keys[VK_SNAPSHOT] = 0x88),
+ 		(_keys_time[VK_SNAPSHOT] = time);
+ 
++#ifdef RESHADE_KAIROS
++	// Kairos's compare key from the keyboard itself too, as print screen above: a game that takes its keys as raw input with no
++	// key messages, or on a window not known here, never shows it to the messages. Only while this game is in front.
++	// Elsewhere in front, the messages alone say it (a key held there must not look pressed again with each repeat).
++	if (DWORD front = 0; _kairos_key > 7 && _kairos_key < 256 && GetWindowThreadProcessId(GetForegroundWindow(), &front) && front == GetCurrentProcessId())
++	{
++		const unsigned int key = _kairos_key;
++		const bool down = (GetAsyncKeyState_trampoline(key) & 0x8000) != 0;
++		if (down && (_keys[key] & 0x80) == 0)
++			(_keys[key] = 0x88),
++			(_keys_time[key] = time);
++		else if (!down && (_keys[key] & 0x80) != 0)
++			_keys[key] = 0x08; // up again, with no key message to say so
++	}
++#endif
++
+ 	// Run through all forms of input blocking for all windows and establish whether any of them are blocking input
+ 	const std::shared_lock<std::shared_mutex> lock(s_windows_mutex);
+ 
+diff --git a/source/runtime.cpp b/source/runtime.cpp
+index 9ad4b62..c13ea7b 100644
+--- a/source/runtime.cpp
++++ b/source/runtime.cpp
+@@ -722,6 +722,22 @@ void reshade::runtime::on_present()
+ 		}
+ 	}
+ 
++#ifdef RESHADE_KAIROS
++	// Kairos writes the preset as its sliders move: read it again when its write time changed (looked at ten times a second)
++	if (const auto now = std::chrono::high_resolution_clock::now(); !is_loading() && now - _kairos_last_look > std::chrono::milliseconds(100))
++	{
++		_kairos_last_look = now;
++		std::error_code ec;
++		const std::filesystem::file_time_type written = std::filesystem::last_write_time(_current_preset_path, ec);
++		if (!ec && written != _kairos_preset_time)
++		{
++			if (_kairos_preset_time != std::filesystem::file_time_type())
++				load_current_preset();
++			_kairos_preset_time = written;
++		}
++	}
++#endif
++
+ 	// Lock input so it cannot be modified by other threads while we are reading it here
+ 	std::unique_lock<std::recursive_mutex> input_lock;
+ 	if (_input != nullptr)
+@@ -774,6 +790,9 @@ void reshade::runtime::on_present()
+ 	// Handle keyboard shortcuts
+ 	if (!_ignore_shortcuts && _input != nullptr)
+ 	{
++#ifdef RESHADE_KAIROS
++		_input->kairos_watch_key(_effects_key_data[0]);
++#endif
+ 		if (_input->is_key_pressed(_effects_key_data, _force_shortcut_modifiers))
+ 		{
+ #if RESHADE_ADDON
+@@ -1033,6 +1052,15 @@ void reshade::runtime::load_config()
+ 			log::message(log::level::error, "Failed to create effect cache directory '%s' with error code %d!", _effect_cache_path.u8string().c_str(), ec.value());
+ 	}
+ 
++#ifdef RESHADE_KAIROS
++	// Kairos gone (taken off while the game held this file): load no effects, so the game looks as its own
++	if (std::filesystem::path kairos_app; !config_get("KAIROS", "App", kairos_app) || !std::filesystem::exists(kairos_app, ec))
++	{
++		log::message(log::level::warning, "Kairos is not on this PC any more, so no effects are loaded.");
++		_effect_search_paths.clear();
++	}
++#endif
++
+ 	// Use startup preset instead of last selection
+ 	if (!_startup_preset_path.empty() && resolve_preset_path(_startup_preset_path, ec))
+ 		_current_preset_path = _startup_preset_path;
+diff --git a/source/runtime.hpp b/source/runtime.hpp
+index 5c204b2..80d81cd 100644
+--- a/source/runtime.hpp
++++ b/source/runtime.hpp
+@@ -275,6 +275,11 @@ namespace reshade
+ 		uint64_t _frame_count = 0;
+ 		std::chrono::high_resolution_clock::duration _last_frame_duration;
+ 		std::chrono::high_resolution_clock::time_point _start_time, _last_present_time;
++#ifdef RESHADE_KAIROS
++		// When Kairos's preset file was last looked at, and its write time then (it is read again when that changes)
++		std::chrono::high_resolution_clock::time_point _kairos_last_look;
++		std::filesystem::file_time_type _kairos_preset_time;
++#endif
+ 		#pragma endregion
+ 
+ 		#pragma region Effect Loading
+diff --git a/source/runtime_manager.cpp b/source/runtime_manager.cpp
+index 1f3da30..762fb09 100644
+--- a/source/runtime_manager.cpp
++++ b/source/runtime_manager.cpp
+@@ -20,7 +20,11 @@ void reshade::create_effect_runtime(api::swapchain *swapchain, api::command_queu
+ 	assert((graphics_queue->get_type() & api::command_queue_type::graphics) != 0);
+ 
+ 	// Try to find a unique configuration name for this effect runtime instance
++#ifdef RESHADE_KAIROS
++	std::string config_name = "KairosFilters"; // the first runtime uses the global KairosFilters.ini, never a ReShade.ini beside it
++#else
+ 	std::string config_name = "ReShade";
++#endif
+ 	if (vr)
+ 		config_name += "VR";
+ 	{
+diff --git a/source/runtime_update_check.cpp b/source/runtime_update_check.cpp
+index 5cf83c6..3cc4656 100644
+--- a/source/runtime_update_check.cpp
++++ b/source/runtime_update_check.cpp
+@@ -22,7 +22,7 @@ unsigned int reshade::runtime::s_latest_version[3] = {};
+ 
+ void reshade::runtime::check_for_update()
+ {
+-#if defined(NDEBUG) && !defined(RESHADE_TEST_APPLICATION)
++#if defined(NDEBUG) && !defined(RESHADE_TEST_APPLICATION) && !defined(RESHADE_KAIROS) // Kairos's game filters never go online
+ 	if (s_latest_version[0] != 0)
+ 		return;
+ 

@@ -19,12 +19,13 @@ public static class UpdateBarTests
     {
         const string notes = "https://github.com/BasilForge/Kairos/releases/tag/v1.0.1";
         var vm = With(new UpdateStatus("1.0.1", UpdateState.Available, 0, notes));
-        Assert.True(vm.UpdateBarVisible, "shown");
+        Assert.True(!vm.UpdateBarVisible, "found: its card over the window instead");
         Assert.Equal("Kairos 1.0.1 is available", vm.UpdateText, "available");
         Assert.Equal("Update", vm.UpdateActionText, "its button");
         Assert.True(vm.UpdateActionVisible, "with a button");
 
         vm = With(new UpdateStatus("1.0.1", UpdateState.Downloading, 40, notes));
+        Assert.True(vm.UpdateBarVisible, "downloading: the bar");
         Assert.Equal("Downloading the update… 40%", vm.UpdateText, "downloading");
         Assert.True(!vm.UpdateActionVisible, "no button while downloading");
 
@@ -50,7 +51,7 @@ public static class UpdateBarTests
     {
         var vm = With(new UpdateStatus("1.0.1", UpdateState.Available, 0, null));
         Assert.True(vm.UpdateCommand.CanExecute(null), "nothing unsaved: can update");
-        vm.StartWithWindows = !vm.StartWithWindows;
+        vm.Fps = vm.Fps == 30 ? 60 : 30; // waits for Save (a live change is written at once)
         Assert.True(vm.IsDirty && !vm.UpdateCommand.CanExecute(null), "a change not saved: not yet");
         vm.RevertCommand.Execute(null);
         Assert.True(!vm.IsDirty && vm.UpdateCommand.CanExecute(null), "undone: can update");
@@ -65,7 +66,7 @@ public static class UpdateBarTests
     {
         var vm = With(new UpdateStatus("1.0.1", UpdateState.Downloading, 50, null));
         Assert.Equal("status", vm.StatusQuestion, "nothing under way");
-        vm.StartWithWindows = !vm.StartWithWindows;
+        vm.Fps = vm.Fps == 30 ? 60 : 30;
         Assert.Equal("status busy", vm.StatusQuestion, "a change not saved");
         vm.RevertCommand.Execute(null);
         Assert.Equal("status", vm.StatusQuestion, "undone");

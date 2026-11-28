@@ -1,0 +1,104 @@
+<UserControl x:Class="Kairos.Ui.Pages.DonatePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Kairos.Ui"
+             xmlns:edit="clr-namespace:Kairos.Ui.Edit">
+    <UserControl.Resources>
+        <!-- A card that is itself the button: lit when pointed at, as a hub row -->
+        <Style x:Key="HelpTile" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{DynamicResource Surface}" CornerRadius="24">
+                            <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="24" Padding="20,18">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverFill}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PressFill}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="HelpIcon" TargetType="Border">
+            <Setter Property="Width" Value="48"/>
+            <Setter Property="Height" Value="48"/>
+            <Setter Property="CornerRadius" Value="24"/>
+            <Setter Property="Background" Value="{DynamicResource BoxFill}"/>
+            <Setter Property="Margin" Value="0,0,14,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <TextBlock Style="{StaticResource Title}" Text="{l:T nav.donate}"/>
+
+        <!-- The project's support page: a few words, its button and link, and its code for a phone -->
+        <Border Style="{StaticResource Card}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,24,0">
+                    <l:PhIcon Kind="heart" Size="28" Foreground="{DynamicResource AccentText}" HorizontalAlignment="Left"/>
+                    <TextBlock Text="{l:T donate.text}" TextWrapping="Wrap" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource TextPrimary}"/>
+                    <Button Style="{StaticResource Primary}" Content="{l:T donate.open}" Click="OnDonate" HorizontalAlignment="Left" Margin="0,18,0,0"/>
+                    <TextBlock x:Name="Link" Style="{StaticResource Caption}" Margin="0,10,0,0" HorizontalAlignment="Left" FlowDirection="LeftToRight"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <Image x:Name="Code" Width="168" Height="168" RenderOptions.BitmapScalingMode="NearestNeighbor"
+                           AutomationProperties.Name="{l:T donate.scan}"/>
+                    <TextBlock Style="{StaticResource Caption}" Text="{l:T donate.scan}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Help: Kairos's Discord, and the report to send there when something goes wrong; each card is its button -->
+        <TextBlock Style="{StaticResource Section}" Text="{l:T general.community}" Margin="4,12,0,10"/>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Button Style="{StaticResource HelpTile}" Command="{Binding OpenDiscordCommand}" AutomationProperties.Name="{l:T general.discord}">
+                <DockPanel>
+                    <Border Style="{StaticResource HelpIcon}">
+                        <Image Source="{x:Static edit:TrackLogos.DiscordMark}" Width="28" Height="28"/>
+                    </Border>
+                    <l:PhIcon DockPanel.Dock="Right" Kind="arrow-square-out" Size="16" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{l:T general.discord}" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock Style="{StaticResource Caption}" Text="{l:T donate.discordNote}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Button>
+            <!-- The logs, settings and what the engine says, in a zip on the Desktop -->
+            <Button Grid.Column="2" Style="{StaticResource HelpTile}" Command="{Binding ReportCommand}" AutomationProperties.Name="{l:T status.report}">
+                <DockPanel>
+                    <Border Style="{StaticResource HelpIcon}">
+                        <l:PhIcon Kind="bug" Size="24" Foreground="{DynamicResource AccentText}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{l:T status.report}" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock Style="{StaticResource Caption}" Text="{l:T status.reportTip}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Button>
+        </Grid>
+    </StackPanel>
+</UserControl>

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -79,6 +80,37 @@ public partial class ColourPicker : UserControl
             _own = false;
         }
         Place();
+    }
+
+    /// <summary>What the eyedropper button runs: the screen's dropper (a test puts its own here, so none shows a window).</summary>
+    internal static Func<Task<uint?>> DropperPick = ScreenDropper.Pick;
+
+    void OnDropper(object sender, RoutedEventArgs e) => _ = TakeDrop();
+
+    /// <summary>A colour from the screen: it becomes <see cref="Colour"/>; cancelled, nothing changes.</summary>
+    internal async Task TakeDrop()
+    {
+        // The pickers sit in popups that close when another window is activated: this one stays while the dropper runs.
+        Popup? host = null;
+        for (DependencyObject? d = this; d != null && host == null; d = LogicalTreeHelper.GetParent(d) ?? VisualTreeHelper.GetParent(d))
+            host = d as Popup;
+        bool stays = host?.StaysOpen ?? false;
+        if (host != null)
+            host.StaysOpen = true;
+        uint? picked;
+        try
+        {
+            picked = await DropperPick();
+        }
+        finally
+        {
+            if (host != null)
+                host.StaysOpen = stays;
+        }
+        if (picked is not { } rgb)
+            return;
+        string hex = $"#{rgb:X6}";
+        Colour = hex; // Show() moves the marks, the preview and the code
     }
 
     void OnFieldDown(object sender, MouseButtonEventArgs e)

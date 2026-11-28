@@ -8,10 +8,16 @@ namespace Kairos.Engine;
 public sealed class SaveWatch
 {
     /// <summary>What a save request found.</summary>
-    public enum Request { Started, Off, Starting, Busy }
+    public enum Request { Started, Off, Starting, Busy, NoRoom }
 
     /// <summary>Under this, a save is followed by a "low disk space" note.</summary>
     public const long LowDiskBytes = 10L << 30;
+
+    /// <summary>
+    /// A recording is stopped with this little left on its disk, while its file can still close properly (a user's ran
+    /// 21 h 52 min until the disk was full).
+    /// </summary>
+    public static bool RecordingMustStop(long freeBytes) => freeBytes is >= 0 and < 1L << 30;
 
     /// <summary>Under this after a save, the disk ran out while the clip was written.</summary>
     public const long FullDiskBytes = 64L << 20;
@@ -33,21 +39,34 @@ public sealed class SaveWatch
         !enabled ? "toast.notSaved.off" : paused ? "toast.notSaved.paused" : waiting ? "toast.notSaved.waiting"
         : failed ? "toast.notSaved.failed" : "toast.notSaved.off";
 
+    /// <summary>
+    /// How long a save of the disk replay may take before it counts as failed: it always says how its save went, but writes
+    /// in Windows's background mode, which a game loading from that disk can starve for minutes (audit, 2026-11-27: called
+    /// failed at <see cref="WriteLimit"/>, an Exit or a rebuild then went while it was still written). Ten times longer:
+    /// a write stuck past that is said, and Exit no longer waits for it.
+    /// </summary>
+    public static TimeSpan DiskWriteLimit(long bufferBytes) => WriteLimit(bufferBytes) * 10;
+
     /// <summary>A save was asked for: the reason to show (a text key), or null.</summary>
-    public string? Requested(Request request, DateTime now, long bufferBytes, string? offReason)
+    /// <param name="onDisk">The disk replay writes it (<see cref="DiskWriteLimit"/>).</param>
+    public string? Requested(Request request, DateTime now, long bufferBytes, string? offReason, bool onDisk = false)
     {
         switch (request)
         {
             case Request.Started:
                 _since = now;
-                _limit = WriteLimit(bufferBytes);
+                _limit = onDisk ? DiskWriteLimit(bufferBytes) : WriteLimit(bufferBytes);
                 return null;
             case Request.Off:
                 return offReason ?? "toast.notSaved.off";
             case Request.Starting:
                 return "toast.notSaved.starting";
+            case Request.NoRoom:
+                return "toast.notSaved.disk";
+            case Request.Busy:
+                return "toast.notSaved.busy"; // pressed again while one is written: said, so the second moment is never taken as saved (audit 2026-11-28)
             default:
-                return null; // pressed again while one is being written: that one reports
+                return null;
         }
     }
 
@@ -88,6 +107,23 @@ public sealed class SaveWatch
             return false;
         _lowDiskSaid = now;
         return true;
+    }
+
+    /// <summary>Kept free beside a clip a save writes (NVIDIA's own floor): the system and the game keep room.</summary>
+    public const long SaveMarginBytes = 300L << 20;
+
+    /// <summary>A clip of <paramref name="clipBytes"/> fits on a disk with <paramref name="freeBytes"/> left (-1: unknown, tried).</summary>
+    public static bool Fits(long freeBytes, long clipBytes) => freeBytes < 0 || freeBytes >= clipBytes + SaveMarginBytes;
+
+    /// <summary>
+    /// About how big a clip of the last <paramref name="heldSeconds"/> is: at the rate the disk ring was written
+    /// (<paramref name="ringBytes"/> over <paramref name="ringSeconds"/>), never over the top bitrate's size; the top
+    /// bitrate's size alone with no ring (in RAM) or under 5 s of it.
+    /// </summary>
+    public static long ClipBytes(long ringBytes, double ringSeconds, double heldSeconds, int maxKbps)
+    {
+        long top = (long)(maxKbps * 1000L / 8.0 * heldSeconds);
+        return ringBytes > 0 && ringSeconds >= 5 ? Math.Min(top, (long)(ringBytes / ringSeconds * heldSeconds)) : top;
     }
 
     /// <summary>Free space on the disk holding <paramref name="path"/>, or -1 when it cannot be read.</summary>

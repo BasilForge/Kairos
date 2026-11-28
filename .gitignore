@@ -3,7 +3,9 @@ obj/
 *.user
 .vs/
 dist/
-third_party/whisper/bin/
+third_party/crispasr/bin/
 releases/
 # Microsoft's Visual C++ runtime installer, carried by the wizard (tools\release.ps1 checks it)
 installer/redist/
+# Design notes and plans made while building Kairos: kept on the developer's PC, never published
+docs/superpowers/

@@ -26,17 +26,47 @@ public sealed class TrayController : IDisposable
         _icon.Icon = _icons["waiting"];
         _icon.Text = Tooltip;
         _icon.Visible = true;
-        _icon.DoubleClick += (_, _) => SettingsClicked?.Invoke();
+        // One click opens the window, or brings the open one forward (a double click raises one MouseClick).
+        _icon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                SettingsClicked?.Invoke();
+        };
         _flashTimer.Tick += (_, _) => { _flashTimer.Stop(); ApplyIcon(); };
     }
 
-    /// <summary>The tray icon's tooltip: just the name (the icon's color already tells the state).</summary>
+    /// <summary>The tray icon's tooltip before the first state: just the name.</summary>
     public static string Tooltip => Text.Get("app");
 
-    /// <summary>Everything the menu's items depend on. The tooltip is not part of it.</summary>
+    /// <summary>
+    /// The icon's tooltip: the state and the key that acts on it ("Kairos · Instant replay on (5:00) · Alt+F8 saves a clip"),
+    /// changing only with them (no clock in it). <paramref name="keys"/>: the keys the engine watches, by action. Right to left
+    /// as a whole in a right-to-left language (the shell lays tooltips out left to right), never past the 127 characters
+    /// Windows takes.
+    /// </summary>
+    public static string Tip(TrayState state, bool replayOff, int replaySeconds, IReadOnlyDictionary<string, string> keys)
+    {
+        string With(string key, string id) => keys.TryGetValue(id, out var k) && k.Length > 0 ? Text.Format(key, k) : "";
+        string[] parts = state switch
+        {
+            TrayState.Active => [Text.Format("tray.tipOn", Text.Duration(replaySeconds)), With("tray.tipSave", "save")],
+            TrayState.Waiting => [Text.Get("status.waiting")],
+            TrayState.Paused when replayOff => [Text.Get("status.off")],
+            TrayState.Paused => [Text.Get("status.paused"), With("tray.tipResume", "toggle")],
+            TrayState.Recording => [Text.Get("status.recording"), With("toast.recordHint", "record")],
+            TrayState.Error => [Text.Get("status.error")],
+            _ => [Text.Get("status.starting")],
+        };
+        string tip = Text.Format("tray.tip", string.Join(" · ", parts.Where(p => p.Length > 0)));
+        if (Text.IsRightToLeft)
+            tip = "\u202B" + tip + "\u202C"; // right-to-left embedding: the parts keep their reading order
+        return tip.Length <= 127 ? tip : tip[..127];
+    }
+
+    /// <summary>Everything the menu's items depend on (<paramref name="keys"/>: their keys, joined). The tooltip is not part of it.</summary>
     public static string MenuKey(TrayState state, bool quickEnabled, int quickSeconds, bool paused, bool recording, string language,
-        bool canUndo = false, bool canShare = false, bool recordingPaused = false, bool lastIsShot = false, string? update = null) =>
-        $"{state}|{quickEnabled}|{quickSeconds}|{paused}|{recording}|{language}|{canUndo}|{canShare}|{recordingPaused}|{lastIsShot}|{update}";
+        bool canUndo = false, bool canShare = false, bool recordingPaused = false, bool lastIsShot = false, string? update = null, string keys = "") =>
+        $"{state}|{quickEnabled}|{quickSeconds}|{paused}|{recording}|{language}|{canUndo}|{canShare}|{recordingPaused}|{lastIsShot}|{update}|{keys}|{Settings.ThemeColors.Current.Id}:{Settings.ThemeColors.Background:X6}:{Settings.ThemeColors.AccentText:X6}";
 
     /// <summary>Updates the icon; rebuilds the menu only when its items change (so an open menu stays open).</summary>
     /// <param name="canUndo">A clip saved in this session can still be sent to the Recycle Bin from the menu.</param>
@@ -44,53 +74,76 @@ public sealed class TrayController : IDisposable
     /// <param name="recordingPaused">The full recording is paused: its menu item resumes it.</param>
     /// <param name="lastIsShot">The last thing saved is a screenshot: the share and delete items say so.</param>
     /// <param name="update">A newer Kairos's version, shown as offered; null when there is none.</param>
+    /// <param name="tip">The tooltip (<see cref="Tip"/>); null: just the name.</param>
+    /// <param name="keys">The keys the engine watches, by action: shown beside their items.</param>
     public void Update(TrayState state, bool quickEnabled, int quickSeconds, bool paused, bool recording, bool canUndo = false,
-        bool canShare = false, bool recordingPaused = false, bool lastIsShot = false, string? update = null)
+        bool canShare = false, bool recordingPaused = false, bool lastIsShot = false, string? update = null, string? tip = null,
+        IReadOnlyDictionary<string, string>? keys = null)
     {
         _state = state;
         _update = update;
-        _icon.Text = Tooltip;
+        _icon.Text = tip ?? Tooltip;
         if (!_flashTimer.Enabled)
             ApplyIcon();
 
-        string key = MenuKey(state, quickEnabled, quickSeconds, paused, recording, Text.Language, canUndo, canShare, recordingPaused, lastIsShot, update);
+        keys ??= new Dictionary<string, string>();
+        string key = MenuKey(state, quickEnabled, quickSeconds, paused, recording, Text.Language, canUndo, canShare, recordingPaused, lastIsShot, update,
+            string.Join("|", keys.Select(k => $"{k.Key}={k.Value}")));
         if (key == _menuKey)
             return;
         _menuKey = key;
 
+        var old = _icon.ContextMenuStrip;
+        _icon.ContextMenuStrip = Menu(this, quickEnabled, quickSeconds, paused, recording, canUndo, canShare, recordingPaused, lastIsShot, update, keys);
+        old?.Dispose();
+    }
+
+    /// <summary>The menu for these inputs, each action's key beside it; <paramref name="owner"/> hears the clicks (none: a picture of it).</summary>
+    internal static ContextMenuStrip Menu(TrayController? owner, bool quickEnabled, int quickSeconds, bool paused, bool recording,
+        bool canUndo, bool canShare, bool recordingPaused, bool lastIsShot, string? update, IReadOnlyDictionary<string, string> keys)
+    {
         var menu = TrayMenu.Create(Text.IsRightToLeft);
+        void Add(string text, Func<TrayController, Action?> clicked, string? keyOf = null)
+        {
+            var item = new ToolStripMenuItem(text, null, (_, _) =>
+            {
+                if (owner != null)
+                    clicked(owner)?.Invoke();
+            });
+            if (keyOf != null && keys.TryGetValue(keyOf, out var k) && k.Length > 0)
+                item.ShortcutKeyDisplayString = k;
+            menu.Items.Add(item);
+        }
         if (update != null)
         {
-            var item = new ToolStripMenuItem(Text.Format("tray.update", update), null, (_, _) => UpdateClicked?.Invoke())
+            var item = new ToolStripMenuItem(Text.Format("tray.update", update), null, (_, _) => owner?.UpdateClicked?.Invoke())
             {
-                ForeColor = TrayMenu.Rgb(Settings.ThemeColors.Accent),
+                ForeColor = TrayMenu.Rgb(Settings.ThemeColors.AccentText),
                 Font = TrayMenu.AccentFont,
             };
             menu.Items.Add(item);
             menu.Items.Add(new ToolStripSeparator());
         }
-        menu.Items.Add(Text.Get("tray.save"), null, (_, _) => SaveClicked?.Invoke());
+        Add(Text.Get("tray.save"), o => o.SaveClicked, "save");
         if (quickEnabled)
-            menu.Items.Add(Text.Format("tray.quick", Text.Count("count.seconds", quickSeconds)), null, (_, _) => QuickClicked?.Invoke());
-        menu.Items.Add(Text.Get("tray.screenshot"), null, (_, _) => ScreenshotClicked?.Invoke());
+            Add(Text.Format("tray.quick", Text.Count("count.seconds", quickSeconds)), o => o.QuickClicked, "quick");
+        Add(Text.Get("tray.screenshot"), o => o.ScreenshotClicked, "screenshot");
         // While a full recording runs, pause is for the recording (as on the Status page).
         if (recording)
-            menu.Items.Add(Text.Get(recordingPaused ? "tray.resumeRecord" : "tray.pauseRecord"), null, (_, _) => PauseRecordClicked?.Invoke());
+            Add(Text.Get(recordingPaused ? "tray.resumeRecord" : "tray.pauseRecord"), o => o.PauseRecordClicked, "pauseRecord");
         else
-            menu.Items.Add(Text.Get(paused ? "tray.resume" : "tray.pause"), null, (_, _) => PauseClicked?.Invoke());
-        menu.Items.Add(Text.Get(recording ? "tray.recordStop" : "tray.recordStart"), null, (_, _) => RecordClicked?.Invoke());
+            Add(Text.Get(paused ? "tray.resume" : "tray.pause"), o => o.PauseClicked, "toggle");
+        Add(Text.Get(recording ? "tray.recordStop" : "tray.recordStart"), o => o.RecordClicked, "record");
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Text.Get("tray.openFolder"), null, (_, _) => FolderClicked?.Invoke());
+        Add(Text.Get("tray.openFolder"), o => o.FolderClicked);
         if (canShare)
-            menu.Items.Add(Text.Get(lastIsShot ? "tray.shareLastShot" : "tray.share"), null, (_, _) => ShareClicked?.Invoke());
+            Add(Text.Get(lastIsShot ? "tray.shareLastShot" : "tray.share"), o => o.ShareClicked);
         if (canUndo)
-            menu.Items.Add(Text.Get(lastIsShot ? "tray.deleteLastShot" : "tray.deleteLast"), null, (_, _) => DeleteLastClicked?.Invoke());
-        menu.Items.Add(Text.Get("tray.settings"), null, (_, _) => SettingsClicked?.Invoke());
+            Add(Text.Get(lastIsShot ? "tray.deleteLastShot" : "tray.deleteLast"), o => o.DeleteLastClicked);
+        Add(Text.Get("tray.settings"), o => o.SettingsClicked);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Text.Get("tray.exit"), null, (_, _) => ExitClicked?.Invoke());
-        var old = _icon.ContextMenuStrip;
-        _icon.ContextMenuStrip = menu;
-        old?.Dispose();
+        Add(Text.Get("tray.exit"), o => o.ExitClicked);
+        return menu;
     }
 
     void DrawIcons()
@@ -102,9 +155,9 @@ public sealed class TrayController : IDisposable
     /// <summary>Active and recording use the theme color; saved, error and idle keep their meaning colors.</summary>
     public static uint ColorFor(string kind) => kind switch
     {
-        "active" or "recording" => Settings.ThemeColors.Accent,
-        "saved" => Settings.ThemeColors.Saved,
-        "error" => Settings.ThemeColors.Warning,
+        "active" or "recording" => Settings.ThemeColors.Brand,
+        "saved" => 0x2ED47A,
+        "error" => 0xFFB020,
         _ => 0xA3928F,
     };
 
@@ -182,9 +235,9 @@ public sealed class TrayController : IDisposable
             }
             if (updateDot)
             {
-                // Amber (the theme's Warning), ringed in the icon's background so it reads on any taskbar.
-                using var ring = new SolidBrush(TrayMenu.Rgb(Settings.ThemeColors.Background));
-                using var dot = new SolidBrush(TrayMenu.Rgb(Settings.ThemeColors.Warning));
+                // Amber, ringed in the icon's background so it reads on any taskbar.
+                using var ring = new SolidBrush(TrayMenu.Rgb(Settings.ThemeColors.BrandPlate));
+                using var dot = new SolidBrush(TrayMenu.Rgb(0xFFB020));
                 g.FillEllipse(ring, 19, 0, 13, 13);
                 g.FillEllipse(dot, 21, 2, 9, 9);
             }
