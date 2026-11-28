@@ -799,7 +799,9 @@ public static partial class SettingsApp
             // Auto captions with a stand-in (no model, no process, no download).
             var captions = new RenderCaptionMaker(present: state != "captions-ask", listening: state == "captions-listening", tracks: state.StartsWith("captions-sources", StringComparison.Ordinal));
             if (state.StartsWith("captions-sources", StringComparison.Ordinal) && clip != null)
-                source = Path.Combine(Path.GetDirectoryName(clip)!, "clip-h264-5tracks.mp4"); // the test clip with Kairos's own tracks: game, Discord, microphone, other sounds
+                // the test clip with Kairos's own tracks: game, Discord, microphone, other sounds (KAIROS_RENDER_TRACKS: another such clip)
+                source = Environment.GetEnvironmentVariable("KAIROS_RENDER_TRACKS") is { } tracks && File.Exists(tracks) ? tracks
+                    : Path.Combine(Path.GetDirectoryName(clip)!, "clip-h264-5tracks.mp4");
             if (state == "vertical-camera" && clip != null)
             {
                 // The test clip in a folder of its own with the upright test clip as its camera file (never the user's files).
