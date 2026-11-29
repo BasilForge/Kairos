@@ -251,8 +251,11 @@ public static class DiskReplayPageTests
     [Test]
     public static void This_pcs_drives_say_ssd_or_hdd()
     {
-        var drives = Kairos.App.DriveKinds.Fixed();
-        Assert.True(drives.Any(d => d.Name.Equals("C:", StringComparison.OrdinalIgnoreCase) && d.Hdd != null), "Windows's drive answers");
+        var c = Kairos.App.DriveKinds.Fixed().FirstOrDefault(d => d.Name.Equals("C:", StringComparison.OrdinalIgnoreCase));
+        Assert.True(c != null, "Windows's drive is listed");
+        // Some virtual disks (a build machine's) do not answer the seek-penalty question: the page then names no kind.
+        if (c!.Hdd == null)
+            Assert.Skip("Windows does not say whether C: is an SSD or an HDD (a virtual disk)");
     }
 }
 
