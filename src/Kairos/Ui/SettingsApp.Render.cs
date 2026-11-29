@@ -616,19 +616,19 @@ public static partial class SettingsApp
             caps = new CapsDto([], [new("Roblox", "Roblox:WINDOWSCLIENT:RobloxPlayerBeta.exe"), new("Discord", "Discord:Chrome_WidgetWin_1:Discord.exe"),
                 new("Spotify Premium", "Spotify Premium:Chrome_WidgetWin_1:Spotify.exe")], [], [], [], "32.2.2");
         }
-        // looks colours: Game colours with two listed games (made-up levels) and the same colours in clips on.
+        // looks colours: Game colours with two listed Steam games (their art shows when on this PC; made-up levels) and the same colours in clips on.
         if (page is "capture" or "looks" && voiceState == "colours")
         {
             SettingsViewModel.ColourCards = () => true;
             var made = new AppSettings();
-            made.Colours.Games = [new() { Exe = "r5apex_dx12", Label = "Apex Legends", Level = 85 }, new() { Exe = "VALORANT-Win64-Shipping", Label = "VALORANT", Level = 100 }];
+            made.Colours.Games = [new() { Exe = "r5apex_dx12", Label = "Apex Legends", Level = 85 }, new() { Exe = "nightreign", Label = "ELDEN RING NIGHTREIGN", Level = 100 }];
             made.Colours.OnRecording = true;
             made.Normalize();
             vm.SeedSettings(made);
         }
-        // looks filters: Game looks with one screen-colours game and three filter games: one on (its looks on the made-up
-        // scene, Film picked, so its Cinematic tab open), one with an anti-cheat waiting for its warning, one with another ReShade in the way
-        // (made-up programs).
+        // looks filters: Game looks with one screen-colours game and three filter games: one on (its looks on a picture from
+        // inside it, KAIROS_RENDER_PICTURE, else the made-up scene; Film picked, so its Cinematic tab open), one with an anti-cheat
+        // waiting for its warning, one with another ReShade in the way (made-up programs).
         if (page == "looks" && voiceState == "filters")
         {
             SettingsViewModel.ColourCards = () => true;
@@ -636,18 +636,28 @@ public static partial class SettingsApp
             made.Colours.Games = [new() { Exe = "Cyberpunk2077", Label = "Cyberpunk 2077", Level = 80 }];
             made.Filters.Games =
             [
-                new() { Exe = @"D:\Games\Hollow Knight\hollow_knight.exe", Label = "Hollow Knight", Confirmed = true, On = true, Look = Engine.Filters.FilterLook.Film },
+                new() { Exe = @"D:\Games\Hollow Knight Silksong\Hollow Knight Silksong.exe", Label = "Hollow Knight: Silksong", Confirmed = true, On = true, Look = Engine.Filters.FilterLook.Film },
                 new() { Exe = @"D:\Games\ELDEN RING\Game\eldenring.exe", Label = "ELDEN RING" },
                 new() { Exe = @"D:\Games\Blasphemous\Blasphemous.exe", Label = "Blasphemous", Confirmed = true },
             ];
+            foreach (var game in made.Filters.Games) // its Steam art when it is on this PC, as a game added from Steam keeps
+                game.Picture = Engine.Filters.GameLibrary.SteamPictureFor(Path.GetFileNameWithoutExtension(game.Exe));
             made.Normalize();
             FilterGameRow.ForRender = g => g.Label switch
             {
-                "Hollow Knight" => (FilterRowState.On, Engine.Filters.GameGuard.Free),
+                "Hollow Knight: Silksong" => (FilterRowState.On, Engine.Filters.GameGuard.Free),
                 "ELDEN RING" => (FilterRowState.Confirm, Engine.Filters.GameGuard.AntiCheat),
                 _ => (FilterRowState.Taken, Engine.Filters.GameGuard.Free),
             };
-            FilterGameRow.ForRenderPicture = (Engine.Filters.FilterPreview.Sample(960, 540), 960, 540, Engine.Filters.PictureFrom.None);
+            if (Environment.GetEnvironmentVariable("KAIROS_RENDER_PICTURE") is { } shot && File.Exists(shot))
+            {
+                var picture = new FormatConvertedBitmap(new BitmapImage(new Uri(Path.GetFullPath(shot))), PixelFormats.Bgra32, null, 0);
+                var pixels = new byte[picture.PixelWidth * picture.PixelHeight * 4];
+                picture.CopyPixels(pixels, picture.PixelWidth * 4, 0);
+                FilterGameRow.ForRenderPicture = (pixels, picture.PixelWidth, picture.PixelHeight, Engine.Filters.PictureFrom.Clip);
+            }
+            else
+                FilterGameRow.ForRenderPicture = (Engine.Filters.FilterPreview.Sample(960, 540), 960, 540, Engine.Filters.PictureFrom.None);
             vm.SeedSettings(made);
         }
         // looks trophies: Trophy notifications on (a clip of each), no game listed above it.
