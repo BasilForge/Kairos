@@ -31,7 +31,15 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-https://github.com/user-attachments/assets/c7afb475-f4a2-4356-acc5-327935e879e2
+https://github.com/user-attachments/assets/c1c0469e-4331-4e90-b703-7340f47f7824
+
+## 1.2 新功能
+
+- 全新编辑器：**简易模式**或完整**工作室**
+- 自动字幕识别每个声音，也支持阿拉伯语
+- 奖杯、ReShade、Vibrance 和自定义颜色
+
+[1.2.0 的全部更新](https://github.com/BasilForge/Kairos/releases/tag/v1.2.0)
 
 ## 为什么选择 Kairos
 

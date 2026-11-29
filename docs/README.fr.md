@@ -31,7 +31,15 @@
   <b>Français</b>
 </p>
 
-https://github.com/user-attachments/assets/c7afb475-f4a2-4356-acc5-327935e879e2
+https://github.com/user-attachments/assets/c1c0469e-4331-4e90-b703-7340f47f7824
+
+## Nouveautés de la 1.2
+
+- Un nouvel éditeur : **Simple** ou en **studio**
+- Des sous-titres automatiques pour chaque voix, en arabe aussi
+- Trophées, ReShade, Vibrance et vos propres couleurs
+
+[Toutes les nouveautés de la 1.2.0](https://github.com/BasilForge/Kairos/releases/tag/v1.2.0)
 
 ## Pourquoi Kairos
 

@@ -31,7 +31,15 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-https://github.com/user-attachments/assets/c7afb475-f4a2-4356-acc5-327935e879e2
+https://github.com/user-attachments/assets/c1c0469e-4331-4e90-b703-7340f47f7824
+
+## Neu in 1.2
+
+- Ein neuer Editor: **Einfach** oder als **Studio**
+- Automatische Untertitel für jede Stimme, auch Arabisch
+- Trophäen, ReShade, Vibrance und eigene Farben
+
+[Alle Neuerungen in 1.2.0](https://github.com/BasilForge/Kairos/releases/tag/v1.2.0)
 
 ## Warum Kairos
 

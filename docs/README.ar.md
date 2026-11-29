@@ -31,7 +31,15 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-https://github.com/user-attachments/assets/c7afb475-f4a2-4356-acc5-327935e879e2
+https://github.com/user-attachments/assets/c1c0469e-4331-4e90-b703-7340f47f7824
+
+## الجديد في 1.2
+
+- محرر جديد: وضع **بسيط** و**استوديو** متقدم
+- تسميات توضيحية تلقائية لكل صوت، والعربية أيضًا
+- الكؤوس وReShade وحيوية الألوان وألوانك أنت
+
+[كل الجديد في 1.2.0](https://github.com/BasilForge/Kairos/releases/tag/v1.2.0)
 
 <div dir="rtl">
 
