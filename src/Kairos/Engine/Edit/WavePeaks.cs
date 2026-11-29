@@ -27,7 +27,8 @@ public static class WavePeaks
                     break;
                 if (bucket < 0)
                     continue;
-                float value = Math.Abs((short)(sound[i] | sound[i + 1] << 8)) / 32768f;
+                // In int: Math.Abs of the short -32768 (a clipped sample) overflows and closed the editor in 1.2.0.
+                float value = Math.Abs((int)(short)(sound[i] | sound[i + 1] << 8)) / 32768f;
                 if (value > peaks[bucket])
                     peaks[bucket] = value;
             }

@@ -40,6 +40,27 @@ public static class TrackCutTests
         Assert.True(late < early / 4, $"quiet after ({late})");
     }
 
+    /// <summary>A clipped clip (samples at -32768, full scale down) closed the editor in 1.2.0: Math.Abs of a short overflows.</summary>
+    [Test]
+    public static void A_clipped_track_peaks_at_full_without_a_crash()
+    {
+        TestFfmpeg.Load();
+        string wav = Path.Combine(Path.GetTempPath(), "kairos-tests", Guid.NewGuid().ToString("N"), "clipped.wav");
+        Directory.CreateDirectory(Path.GetDirectoryName(wav)!);
+        // A second of 16-bit stereo at 48 kHz, as SoundReader hands it on (a mono file would come out 3 dB lower).
+        const int samples = 48000 * 2;
+        using (var w = new BinaryWriter(File.Create(wav)))
+        {
+            w.Write("RIFF"u8); w.Write(36 + samples * 2); w.Write("WAVE"u8);
+            w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)2); w.Write(48000); w.Write(48000 * 4); w.Write((short)4); w.Write((short)16);
+            w.Write("data"u8); w.Write(samples * 2);
+            for (int i = 0; i < samples; i++)
+                w.Write(short.MinValue);
+        }
+        var peaks = WavePeaks.Read(wav, ClipTranscoder.AudioStreamIndex(wav, 0), 1, CancellationToken.None);
+        Assert.True(peaks.Max() > 0.99f, $"full scale ({peaks.Max()})");
+    }
+
     [Test]
     public static void Pieces_split_keep_their_level_and_undo_with_the_project()
     {
