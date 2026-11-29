@@ -25,7 +25,8 @@ public static class PipeClientTests
         using var server = new PipeServer(command => "ok:" + command, () => [], name);
         using var client = new System.IO.Pipes.NamedPipeClientStream(".", name, System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.CurrentUserOnly);
         client.Connect(2000);
-        var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        // CurrentUserOnly grants the token's owner: the user, or Administrators when the process runs elevated (as on CI).
+        var me = System.Security.Principal.WindowsIdentity.GetCurrent().Owner!;
         var rules = System.IO.Pipes.PipesAclExtensions.GetAccessControl(client)
             .GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.AccessRule>().ToList();
         Assert.True(rules.Count > 0 && rules.All(r => r.IdentityReference.Equals(me) && r.AccessControlType == System.Security.AccessControl.AccessControlType.Allow),

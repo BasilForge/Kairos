@@ -198,6 +198,8 @@ public static class AudioPartitionTests
     {
         // This test process plays the self-test's tone for a moment (7 kHz at -85 dBFS: nobody hears it). Its session
         // stays listed after the sound ends, until the process does.
+        if (CoreAudio.DefaultRenderId() is null)
+            Assert.Skip("this PC has no sound output (a build machine)");
         Kairos.Engine.SelfTest.Tone(["--tone", "0.3"]);
         var pids = CoreAudio.ProcessesWithSound();
         Assert.True(pids.Contains((uint)Environment.ProcessId), $"this process ({Environment.ProcessId}) among {pids.Count}");
