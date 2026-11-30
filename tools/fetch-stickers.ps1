@@ -4,7 +4,7 @@
   Apache-2.0, https://github.com/googlefonts/noto-emoji) at one pinned release. Downloads each listed picture and the set's
   LICENSE into a new empty temp folder, checks all of it against one pinned SHA-256, draws each picture whole in the middle
   of a transparent 160 px square into src\Kairos\Assets\Stickers\<name>.png, writes names.json there (name, group and the
-  words in the eight languages) and licenses\NotoEmoji-Apache-2.0.txt, and deletes the temp folder.
+  words in the nine languages) and licenses\NotoEmoji-Apache-2.0.txt, and deletes the temp folder.
 
   RUN ONLY AFTER THE OWNER'S YES TO THIS DOWNLOAD (the spec's section 8: "the fetch needs the owner's yes once"). Until
   then Kairos builds, tests and ships the same without the set: the Stickers pane offers From this PC alone.
@@ -25,20 +25,20 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $repo = Split-Path $PSScriptRoot
 $out = Join-Path $repo 'src\Kairos\Assets\Stickers'
-$languages = 'en', 'ar', 'de', 'es', 'fr', 'pt-BR', 'ru', 'zh-Hans'
+$languages = 'en', 'ar', 'de', 'es', 'fr', 'pt-BR', 'ru', 'zh-Hans', 'it'
 $groups = 'faces', 'hands', 'nature', 'food', 'things', 'symbols'
 $side = 160
 
-# The list: code|name|group|words in the eight languages. A name becomes a file's name and a code part of a URL: both are checked.
+# The list: code|name|group|words in the nine languages. A name becomes a file's name and a code part of a URL: both are checked.
 $rows = foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'sticker-list.txt'), [Text.Encoding]::UTF8)) {
     if (-not $line -or $line.StartsWith('#')) { continue }
     $f = $line.Split('|')
-    if ($f.Count -ne 11) { throw "sticker-list.txt: not code|name|group and eight languages: $line" }
+    if ($f.Count -ne 12) { throw "sticker-list.txt: not code|name|group and nine languages: $line" }
     if ($f[0] -cnotmatch '^[0-9a-f]{4,5}$') { throw "sticker-list.txt: not one code point in small hex: $line" }
     if ($f[1] -cnotmatch '^[a-z0-9-]+$') { throw "sticker-list.txt: not a sticker's name: $line" }
     if ($f[2] -cnotin $groups) { throw "sticker-list.txt: not one of the six groups: $line" }
-    if ($f[3..10] | Where-Object { -not $_.Split(',')[0].Trim() }) { throw "sticker-list.txt: a language without a name: $line" }
-    [pscustomobject]@{ Code = $f[0]; Name = $f[1]; Group = $f[2]; Words = $f[3..10] }
+    if ($f[3..11] | Where-Object { -not $_.Split(',')[0].Trim() }) { throw "sticker-list.txt: a language without a name: $line" }
+    [pscustomobject]@{ Code = $f[0]; Name = $f[1]; Group = $f[2]; Words = $f[3..11] }
 }
 if (@($rows.Name | Sort-Object -Unique).Count -ne $rows.Count -or @($rows.Code | Sort-Object -Unique).Count -ne $rows.Count) {
     throw 'sticker-list.txt lists a name or a code twice'

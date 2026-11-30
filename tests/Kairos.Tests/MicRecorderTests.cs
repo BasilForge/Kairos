@@ -248,7 +248,7 @@ public static class MicRecorderTests
             Directory.Delete(dir, true);
         }
 
-        Assert.Equal(8, Text.Languages.Count, "eight languages");
+        Assert.Equal(9, Text.Languages.Count, "nine languages");
         foreach (var language in Text.Languages)
             LanguageTests.WithLanguage(language.Code, () =>
             {

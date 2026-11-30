@@ -93,7 +93,7 @@ public static class KairosSoundsTests
         Assert.Equal(@"kairos:sound/..\..\secret", KairosSounds.Resolve(@"kairos:sound/..\..\secret"), "a name that is not one of the twenty leads nowhere");
         Assert.Equal(@"C:\Music\tune.wav", KairosSounds.Resolve(@"C:\Music\tune.wav"), "a file of the user's is itself");
 
-        Assert.Equal(8, Text.Languages.Count, "eight languages");
+        Assert.Equal(9, Text.Languages.Count, "nine languages");
         foreach (var language in Text.Languages)
             LanguageTests.WithLanguage(language.Code, () =>
             {

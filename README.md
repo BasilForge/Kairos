@@ -17,7 +17,7 @@
   <a href="https://discord.gg/QgqsGEWzaF"><img src="https://img.shields.io/badge/Discord-Join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
   <a href="https://creators.sa/bas2l"><img src="https://img.shields.io/badge/Support-%E2%9D%A4-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support Kairos"></a>
   <img src="https://img.shields.io/badge/license-GPL--2.0-3A3130?style=for-the-badge" alt="License: GPL-2.0">
-  <img src="https://img.shields.io/badge/languages-8-3A3130?style=for-the-badge" alt="8 languages">
+  <img src="https://img.shields.io/badge/languages-9-3A3130?style=for-the-badge" alt="9 languages">
 </p>
 
 <p align="center">
@@ -28,7 +28,8 @@
   <a href="docs/README.es.md">Español</a> ·
   <a href="docs/README.pt-BR.md">Português (Brasil)</a> ·
   <a href="docs/README.de.md">Deutsch</a> ·
-  <a href="docs/README.fr.md">Français</a>
+  <a href="docs/README.fr.md">Français</a> ·
+  <a href="docs/README.it.md">Italiano</a>
 </p>
 
 https://github.com/user-attachments/assets/c1c0469e-4331-4e90-b703-7340f47f7824
@@ -108,7 +109,7 @@ Come say hi in our [Discord](https://discord.gg/QgqsGEWzaF) too: ask, share idea
 - **Share:** X, TikTok, Instagram and YouTube, or all of them, through each site's own page; a Discord link in one press (no account, it lasts two days); **Send to phone** with one QR code for many clips and screenshots; Copy made to fit Discord's 20, 50 or 500 MB; trim on a frame strip, crop to 9:16 or make a vertical clip with a blurred background; copies kept in your clips folder's Shared.
 - **Look:** a dark or light theme in Kairos's colours or your own: one colour or two blended, with an eyedropper and Random colours.
 - **Help:** **Save a report** on the Donate page (and on the Status page when something goes wrong) puts the logs and settings in a zip on your Desktop, to send on Discord.
-- **Eight languages:** English, Arabic, Chinese, Russian, Spanish, Portuguese, German and French. The first run follows your Windows language.
+- **Nine languages:** English, Arabic, Chinese, Russian, Spanish, Portuguese, German, French and Italian. The first run follows your Windows language.
 - **Quiet:** starts with Windows in the tray, with no pop-ups or sounds unless you turn them on, and starts again by itself if it ever stops.
 
 </details>

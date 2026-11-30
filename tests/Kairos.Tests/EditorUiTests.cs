@@ -2560,7 +2560,7 @@ public static class EditorUiTests
         Assert.True(!xaml.Contains("Scroll", StringComparison.Ordinal) && !xaml.Contains("Expander", StringComparison.Ordinal), "the page neither scrolls nor folds a part away");
         var sizes = new[] { (W: 1600, H: 900), (W: 1280, H: 720), (W: 1024, H: 600) }; // the editor's size levels, down to its floor
         var off = new List<string>();
-        foreach (string language in new[] { "en", "ar", "de", "es", "fr", "pt-BR", "ru", "zh-Hans" })
+        foreach (string language in new[] { "en", "ar", "de", "es", "fr", "pt-BR", "ru", "zh-Hans", "it" })
             LanguageTests.WithLanguage(language, () =>
             {
                 // The fullest page: ten minutes for 20 MB (its warning shows), an original that can be replaced.

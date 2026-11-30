@@ -788,7 +788,7 @@ public static class GameFiltersTests
         var row = vm.FilterGames.Single();
         try
         {
-            foreach (string code in new[] { "en", "ar", "de", "es", "fr", "pt-BR", "ru", "zh-Hans" })
+            foreach (string code in new[] { "en", "ar", "de", "es", "fr", "pt-BR", "ru", "zh-Hans", "it" })
             {
                 Text.Language = code;
                 var labels = row.Tiles.Select(t => t.Label).Concat(row.Groups.Select(g => g.Name)).ToList();

@@ -6,7 +6,7 @@ public static class CaptionLanguage
     public const string Auto = "auto";
 
     /// <summary>Whisper's codes for Kairos's own languages (Text.Languages, cut at "-").</summary>
-    public static IReadOnlyList<string> Codes { get; } = ["ar", "en", "zh", "ru", "es", "pt", "de", "fr"];
+    public static IReadOnlyList<string> Codes { get; } = ["ar", "en", "zh", "ru", "es", "pt", "de", "fr", "it"];
 
     static string DefaultPath => Path.Combine(Settings.SettingsStore.LocalDataDir, "captions", "language.txt");
 
