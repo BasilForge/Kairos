@@ -27,6 +27,18 @@ public static class ScreenCheckTests
         Assert.True(!ScreenCheck.IsBlack(new ScreenshotFrame([], 0, 0)), "nothing seen is no proof of black (the screen method stays)");
     }
 
+    /// <summary>
+    /// a user's report (1.2.0, an RX 7800 XT): after the screens changed, the screen copy gave no picture at all; each look
+    /// said "no look", was taken for a picture, and three hours of clips were black with no other way tried.
+    /// </summary>
+    [Test]
+    public static void A_screen_copy_with_no_picture_at_all_counts_as_black()
+    {
+        Assert.True(ScreenCheck.CopiesNothing(0, 0), "no size: it draws nothing, the clip is black");
+        Assert.True(ScreenCheck.CopiesNothing(2560, 0), "no height either");
+        Assert.True(!ScreenCheck.CopiesNothing(2560, 1440), "a copy with its size: its look decides");
+    }
+
     [Test]
     public static void Only_a_picture_with_no_light_counts_as_black()
     {

@@ -589,7 +589,8 @@ public sealed class CapturePipeline : IDisposable
     /// Once a second: the game capture has <paramref name="wanted"/> ("" for none) only when it may start a helper for
     /// it or needs none (<see cref="HookAttempts"/>), <paramref name="maxTries"/> helpers at most (<see cref="GameDetect.HookTries"/>).
     /// </summary>
-    void SteerHook(IntPtr source, string wanted, uint pid, bool mayTry, DateTime now, int maxTries = HookAttempts.MaxTries)
+    /// <param name="inFront">The game is in front: only then does its hook giving no picture count against it.</param>
+    void SteerHook(IntPtr source, string wanted, uint pid, bool mayTry, DateTime now, int maxTries = HookAttempts.MaxTries, bool inFront = true)
     {
         string held = wanted;
         // The hook freed its capture and made no new one: libobs keeps showing the last picture as if it were the game's (a
@@ -605,7 +606,7 @@ public sealed class CapturePipeline : IDisposable
             bool hookIn = GameHook.In(pid);
             mayTry &= hookIn || now >= FirstTry(pid, now);
             bool helper = mayTry && !hookIn && !_hookTries.GaveUpOn(pid) && GameHook.HelperRunning();
-            var step = _hookTries.Update(pid, hookIn, helper, mayTry, now, maxTries);
+            var step = _hookTries.Update(pid, hookIn, helper, mayTry, now, maxTries, inFront);
             if (step.EndHelper && GameHook.EndHelpers() is var ended and > 0)
                 ObsLog.Info($"capture: {ended} inject helper(s) did not end by themselves: ended them");
             if (!step.Target)
@@ -685,7 +686,7 @@ public sealed class CapturePipeline : IDisposable
         if (front != null)
             _layerTries = tries;
         if (front != null || _hookHeld.Length > 0) // no game in front and none held: nothing to look at
-            SteerHook(_gameLayerSource, _layerWanted, _layerPid, front != null && mayTry, now, _layerTries);
+            SteerHook(_gameLayerSource, _layerWanted, _layerPid, front != null && mayTry, now, _layerTries, inFront: front != null && mayTry);
         if (show != Obs.obs_sceneitem_visible(_gameLayer))
             Obs.obs_sceneitem_set_visible(_gameLayer, show);
     }
@@ -813,7 +814,7 @@ public sealed class CapturePipeline : IDisposable
         // The kept game fills its screen in front now: its hook's picture can be told from that screen's (GameWatch).
         _hookedFront = front != null && App.WindowTarget.ExeName(GameTargetNow) is { } held && front.Exe.Equals(held, StringComparison.OrdinalIgnoreCase)
             ? front : null;
-        SteerHook(_game, GameTargetNow, (uint)(_gameProcess?.Id ?? 0), mayTry: true, now, _gameTries);
+        SteerHook(_game, GameTargetNow, (uint)(_gameProcess?.Id ?? 0), mayTry: true, now, _gameTries, inFront: _hookedFront != null);
         KeepGameSound();
         PlaceScreen(gamePicture: hooked && !_unhookableInFront);
         LeaveOtherScreen();

@@ -44,6 +44,18 @@ public static class ScreenCheck
     /// One small look at <paramref name="screen"/>'s own picture, not the canvas: a camera over the canvas lights far more
     /// than half a percent of it, so a black screen copy under it read as a picture (review 2026-11-14).
     /// </summary>
-    public static async Task<double?> LookLitScreen(IntPtr screen) =>
-        await ScreenshotGrabber.GrabSource(screen, mayWarm: false, TimeSpan.FromSeconds(2), Width, Height) is { } frame ? LitShare(frame) : null;
+    public static async Task<double?> LookLitScreen(IntPtr screen)
+    {
+        if (screen == IntPtr.Zero)
+            return null;
+        if (CopiesNothing(Native.Obs.obs_source_get_width(screen), Native.Obs.obs_source_get_height(screen)))
+            return 0;
+        return await ScreenshotGrabber.GrabSource(screen, mayWarm: false, TimeSpan.FromSeconds(2), Width, Height) is { } frame ? LitShare(frame) : null;
+    }
+
+    /// <summary>
+    /// A screen copy with no size draws nothing, so the clip is black: it counts as black without a look (a user's 1.2.0
+    /// log, an RX 7800 XT: after the screens changed every look found no picture, was taken for one, and the clips were black).
+    /// </summary>
+    public static bool CopiesNothing(uint width, uint height) => width == 0 || height == 0;
 }

@@ -54,9 +54,46 @@ public static class HookAttemptsTests
         var tries = new HookAttempts();
         Assert.True(tries.Update(Game, false, false, true, At(0)).Target, "the first try");
         Assert.True(!tries.Update(Game, false, true, true, At(1)).Target, "no hook yet: libobs must not start another in a second");
-        for (int t = 2; t < 600; t++)
+        // The engine looks only while the capture has no picture: the hook in, a picture comes within seconds (looks stop).
+        for (int t = 2; t < 6; t++)
             Assert.True(tries.Update(Game, true, t < 4, true, At(t)).Target, $"the hook is in: libobs takes it, no helper ({t} s)");
         Assert.True(!tries.GaveUpOn(Game), "it is hooked");
+    }
+
+    /// <summary>
+    /// a user's EA SPORTS FC 27 (1.2.0): the hook went in and the game stopped each capture at once, 1,665 tries in 95
+    /// minutes and never a picture. After a minute of that it is left to the screen, as one Kairos cannot open.
+    /// </summary>
+    [Test]
+    public static void A_hook_that_is_in_but_never_gives_a_picture_is_left_to_the_screen()
+    {
+        var tries = new HookAttempts();
+        Assert.True(tries.Update(Game, false, false, true, At(0)).Target, "the first helper");
+        for (int t = 2; t < 61; t++)
+            Assert.True(tries.Update(Game, true, false, true, At(t)).Target, $"the hook is in, no picture yet ({t} s)");
+        Assert.True(!tries.Update(Game, true, false, true, At(62)).Target, "a minute in with no picture: let go");
+        Assert.True(tries.GaveUpOn(Game), "left to the screen");
+    }
+
+    [Test]
+    public static void A_hooked_game_with_short_gaps_in_its_picture_is_kept()
+    {
+        var tries = new HookAttempts();
+        // Looks come only while the capture has no picture: a few seconds now and then over ten minutes (a loading screen).
+        for (int t = 0; t < 600; t += 30)
+            for (int s = 0; s < 5; s++)
+                Assert.True(tries.Update(Game, true, false, true, At(t + s)).Target, $"the hook is in ({t + s} s)");
+        Assert.True(!tries.GaveUpOn(Game), "it gives its picture");
+    }
+
+    [Test]
+    public static void A_hooked_game_left_behind_another_window_is_kept()
+    {
+        var tries = new HookAttempts();
+        for (int t = 0; t < 600; t++)
+            Assert.True(tries.Update(Game, true, false, true, At(t), inFront: false).Target, $"alt-tabbed out, no picture ({t} s)");
+        Assert.True(tries.Update(Game, true, false, true, At(600)).Target, "back in front");
+        Assert.True(!tries.GaveUpOn(Game), "ten minutes behind another window are not held against it");
     }
 
     [Test]

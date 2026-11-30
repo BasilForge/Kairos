@@ -27,11 +27,18 @@ public sealed class HookAttempts
     /// <summary>A helper still there after this has hung: it is ended; and one that cannot be means no more tries.</summary>
     static readonly TimeSpan HelperHung = TimeSpan.FromSeconds(15), HelperStays = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// The hook in with no picture for this long, looked at once a second: the game stops each capture (a user's EA SPORTS
+    /// FC 27, 1,665 tries in 95 minutes, never a picture). A look missing for longer than <see cref="InGap"/> starts it over.
+    /// </summary>
+    static readonly TimeSpan InNoPicture = TimeSpan.FromSeconds(60), InGap = TimeSpan.FromSeconds(3);
+
     sealed class Tried
     {
         public int Count;
         public DateTime Last;
         public bool GaveUp;
+        public DateTime InSince, InLast;
     }
 
     readonly Dictionary<uint, Tried> _games = [];
@@ -72,15 +79,20 @@ public sealed class HookAttempts
     /// <param name="helperRunning">One of Kairos's helpers is running, for any game.</param>
     /// <param name="mayTry">A helper may start now (the game is where the capture looks at it).</param>
     /// <param name="maxTries">The tries this game gets (<see cref="GameDetect.HookTries"/>): one for an app not known as a game.</param>
-    public Step Update(uint pid, bool hookIn, bool helperRunning, bool mayTry, DateTime now, int maxTries = MaxTries)
+    /// <param name="inFront">The game is in front: only then does a hook with no picture count against it (alt-tabbed out, none is drawn).</param>
+    public Step Update(uint pid, bool hookIn, bool helperRunning, bool mayTry, DateTime now, int maxTries = MaxTries, bool inFront = true)
     {
         _helperSince = helperRunning ? _helperSince ?? now : null;
         if (!_games.TryGetValue(pid, out var game))
             _games[pid] = game = new Tried();
         if (hookIn)
         {
-            game.GaveUp = false;
-            return new Step(true);
+            // Looks come only while the capture has no picture: one missing for a while means the hook gave one meanwhile.
+            if (!inFront || now - game.InLast > InGap)
+                game.InSince = now;
+            game.InLast = now;
+            game.GaveUp = now - game.InSince >= InNoPicture;
+            return new Step(!game.GaveUp);
         }
         if (game.Count > 0 && now - game.Last < StartingHelper)
             return new Step(true);
