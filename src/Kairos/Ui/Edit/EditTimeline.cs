@@ -565,6 +565,11 @@ public sealed partial class EditTimeline : FrameworkElement
                 {
                     // No waveform for it: the row shows plain.
                 }
+                catch (Exception e)
+                {
+                    // The next tracks still get theirs.
+                    Engine.ObsLog.Warn($"editor: track {j} wave not read: {e.GetType().Name}: {e.Message}");
+                }
             }
         }, stop);
     }
@@ -626,6 +631,11 @@ public sealed partial class EditTimeline : FrameworkElement
             catch (Exception e) when (e is ShareException or IOException or InvalidOperationException or OperationCanceledException)
             {
                 // No wave: the pictures show alone.
+            }
+            catch (Exception e)
+            {
+                // Anything else thrown on this raw thread would end the app: a missing wave is not worth that.
+                Engine.ObsLog.Warn($"editor: clip sound wave not read: {e.GetType().Name}: {e.Message}");
             }
         }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Timeline sound" }.Start();
     }
