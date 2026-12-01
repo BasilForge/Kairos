@@ -30,24 +30,24 @@ public static class Report
         string logs = Path.Combine(dataDir, "logs");
         // No clips folder (it may hold a name: D:\Sara\Clips), then no user's folder (which may hold the clips folder).
         string Hide(string text) => ObsLog.Redact(clips is { Length: > 0 } c ? ObsLog.Redact(text, c.TrimEnd('\\', '/'), "%CLIPS%") : text, profile);
-        // The six newest that say something. A running engine's log is listed as empty until it is closed, so its size is
-        // read from the file itself.
+        // Each kind's newest that say something: the engine's six, the window's two (the editor and the share panel run
+        // there) and the last three things .NET said as it ended a process (a stack overflow's calls): a user's window
+        // closed four times saving an edit and their report held the engine's logs only (2026-12-01). A running engine's
+        // log is listed as empty until it is closed, so its size is read from the file itself.
         string CleanLog(string text) => Hide(HideDevices(text));
-        // A run's black box read-out (blackbox-<time>.log) goes with that run's log, never in its place.
-        IEnumerable<FileInfo> newest = Directory.Exists(logs) ? new DirectoryInfo(logs).GetFiles("*.log")
-            .Where(f => !f.Name.StartsWith("blackbox-", StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(f => f.Name.StartsWith("kairos", StringComparison.OrdinalIgnoreCase)).ThenByDescending(f => f.LastWriteTimeUtc) : [];
-        int added = 0;
-        foreach (var log in newest)
-            if (added < 6 && Add(zip, Read(log.FullName), "logs/" + log.Name, CleanLog))
-            {
-                added++;
-                if (log.Name.StartsWith("kairos-", StringComparison.OrdinalIgnoreCase))
+        var all = Directory.Exists(logs) ? new DirectoryInfo(logs).GetFiles("*.log") : [];
+        foreach (var (kind, most) in new[] { ("kairos-", 6), ("settings-", 2), ("runtime-", 3) })
+        {
+            int added = 0;
+            foreach (var log in all.Where(f => f.Name.StartsWith(kind, StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.LastWriteTimeUtc))
+                if (added < most && Add(zip, Read(log.FullName), "logs/" + log.Name, CleanLog))
                 {
-                    string readOut = "blackbox-" + log.Name["kairos-".Length..];
-                    Add(zip, Read(Path.Combine(logs, readOut)), "logs/" + readOut, CleanLog);
+                    added++;
+                    // A run's black box read-out (blackbox-<time>.log) goes with that run's log, never in its place.
+                    if (kind == "kairos-")
+                        Add(zip, Read(Path.Combine(logs, "blackbox-" + log.Name[kind.Length..])), "logs/blackbox-" + log.Name[kind.Length..], CleanLog);
                 }
-            }
+        }
         // The newest box as it is now (the running engine's, read without marking it read out).
         if (Directory.Exists(logs) && new DirectoryInfo(logs).GetFiles("box-*.bin").OrderByDescending(f => f.Name, StringComparer.Ordinal).FirstOrDefault() is { } box)
             Add(zip, BoxLog.Lines(BlackBox.Read(box.FullName, markReadOut: false, whole: true)), "logs/blackbox-running.log", CleanLog);

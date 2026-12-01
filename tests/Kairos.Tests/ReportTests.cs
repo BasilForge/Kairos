@@ -81,6 +81,39 @@ public static class ReportTests
         Assert.True(running.Contains(@"window [info] saved to %USERPROFILE%\x.mp4") && !running.Contains("Sam"), "the box as it is now, no one's name: " + running);
     }
 
+    /// <summary>
+    /// A user's window closed four times saving a 120 fps clip at 60 (a stack overflow, 2026-12-01), and their report held
+    /// only the engine's logs: the window's own (the editor's) and what .NET said as it ended it come too.
+    /// </summary>
+    [Test]
+    public static void A_report_takes_the_windows_logs_and_the_runtimes_last_words()
+    {
+        string data = TestKit.Folder(), desktop = TestKit.Folder(), logs = Directory.CreateDirectory(Path.Combine(data, "logs")).FullName;
+        var at = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        void Log(string name, string text, int hour)
+        {
+            string path = Path.Combine(logs, name);
+            File.WriteAllText(path, text);
+            File.SetLastWriteTimeUtc(path, at.AddHours(hour));
+        }
+        for (int i = 1; i <= 7; i++)
+            Log($"kairos-2026-12-01 0{i}-00-00.log", "00:00:00.000 [info] engine\n", i);
+        for (int i = 1; i <= 3; i++)
+            Log($"settings-2026-12-01 0{i}-30-00.log", "00:00:00.000 [info] editor: saved\n", i);
+        Log("runtime-2026-12-01 08-37-00.log", "Stack overflow.\nRepeat 9000 times:\n   at Kairos.Ui.Edit.X()\n", 8);
+        Log("runtime-2026-12-01 08-38-00.log", "", 8);
+        string zip = Report.Save(data, desktop, new DateTime(2026, 12, 1, 9, 0, 0));
+        using var archive = ZipFile.OpenRead(zip);
+        var names = archive.Entries.Select(e => e.FullName).ToList();
+        string all = string.Join(", ", names);
+        Assert.Equal(6, names.Count(n => n.StartsWith("logs/kairos-", StringComparison.Ordinal)), "the engine's six newest: " + all);
+        Assert.True(!names.Contains("logs/kairos-2026-12-01 01-00-00.log"), "not its oldest: " + all);
+        Assert.True(names.Contains("logs/settings-2026-12-01 03-30-00.log") && names.Contains("logs/settings-2026-12-01 02-30-00.log")
+                    && !names.Contains("logs/settings-2026-12-01 01-30-00.log"), "the window's two newest: " + all);
+        Assert.True(names.Contains("logs/runtime-2026-12-01 08-37-00.log") && !names.Contains("logs/runtime-2026-12-01 08-38-00.log"),
+            "what .NET said as it ended a process, an empty one left: " + all);
+    }
+
     /// <summary>A clips folder chosen anywhere can hold a name (D:\Sara\Clips): the report's settings and status say %CLIPS%, as the logs do.</summary>
     [Test]
     public static void The_clips_folder_is_hidden_in_the_reports_settings_and_status()
