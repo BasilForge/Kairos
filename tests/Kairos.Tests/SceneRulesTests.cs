@@ -187,6 +187,20 @@ public static class SceneRulesTests
         Assert.True(MayHook("PioneerGame"), "ARC Raiders is");
     }
 
+    /// <summary>
+    /// Full screen records the screen: a user alt-tabbed from their game to the desktop and VLC, and the clips and
+    /// screenshots held the game behind (the owner, 2026-12-01). Another app in front lets the game's hook go.
+    /// </summary>
+    [Test]
+    public static void Alt_tabbing_out_of_the_game_records_the_screen()
+    {
+        Assert.True(SceneRules.LeftGame("ffplay", "explorer"), "the desktop in front: the screen");
+        Assert.True(SceneRules.LeftGame("re9", "vlc"), "another app in front: the screen");
+        Assert.True(!SceneRules.LeftGame("re9", "RE9"), "the game itself in front, in a window or not: the game");
+        Assert.True(!SceneRules.LeftGame("re9", null), "the app in front not known: left as it was");
+        Assert.True(!SceneRules.LeftGame(null, "vlc"), "no game kept: nothing to leave");
+    }
+
     [Test]
     public static void A_window_string_is_written_the_way_libobs_reads_it()
     {

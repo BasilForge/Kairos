@@ -47,6 +47,12 @@ public sealed partial class EngineApp : ApplicationContext
     readonly BorderlessTips _tips = new();
     /// <summary>One app and Games modes only: the pipeline's once-a-second look at its scene.</summary>
     System.Windows.Forms.Timer? _sceneTimer;
+    /// <summary>
+    /// Games and screen: that look again the moment the window in front changes (Alt+Tab shows on the screen at once, not
+    /// at the next second), and once more a moment later, when the screen copy has its picture and the game's hook goes.
+    /// </summary>
+    ForegroundHook? _frontHook;
+    EventHandler? _frontLook;
     /// <summary>Separate sources only: which processes each sound row captures, every 2 s.</summary>
     AudioWatcher? _audioWatcher;
     /// <summary>The encoders that could not start on this PC (left out of the next pipeline), kept in hardware.json.</summary>
@@ -633,6 +639,7 @@ public sealed partial class EngineApp : ApplicationContext
         _builtOnce = true;
         _sceneTimer?.Dispose();
         _sceneTimer = null;
+        _frontLook = null;
         _audioWatcher?.Dispose();
         _audioWatcher = null;
         _cursor.Run(false);
@@ -734,6 +741,13 @@ public sealed partial class EngineApp : ApplicationContext
                 _cursor.Run(_pipeline is { BufferActive: true, GameHooked: false });
             };
             _sceneTimer.Start();
+            _frontLook = p.BuiltMode == CaptureMode.Window ? null : look;
+            _frontHook ??= new ForegroundHook((_, _) =>
+            {
+                _frontLook?.Invoke(null, EventArgs.Empty);
+                Once(150, () => _frontLook?.Invoke(null, EventArgs.Empty)); // the screen copy has its picture by then
+            });
+            _frontHook.On = _frontLook != null;
             if (_settings.Audio.Layout == AudioLayout.Separate)
             {
                 _audioWatcher = new AudioWatcher(() => _settings, (assignment, heardOn, offDefault) => _pipeline?.UpdateAudioTargets(assignment, heardOn, offDefault), () => ChosenWindow);
@@ -2717,6 +2731,9 @@ public sealed partial class EngineApp : ApplicationContext
             CloseSettingsWindows();
         _trayTimer.Stop();
         _sceneTimer?.Dispose();
+        _frontLook = null;
+        if (_frontHook != null)
+            _frontHook.On = false;
         _audioWatcher?.Dispose();
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;

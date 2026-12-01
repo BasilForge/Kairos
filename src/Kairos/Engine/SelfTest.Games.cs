@@ -57,6 +57,7 @@ public static partial class SelfTest
             : helpers.Started != 1 ? $"{helpers.Started} helpers for a game that takes the hook"
             : colours <= 1 ? "the canvas is black"
             : HookedGame(pipeline, folder, output, window, screenLit);
+        why ??= helpers.Started != 1 ? $"{helpers.Started} helpers: going back into the game started one" : null;
         pipeline.WatchGame();
         why ??= pipeline.ScreenCopied ? null : "the game gone, the screen is not copied";
         output.WriteLine(why == null ? "scene ok" : $"scene: FAIL {why}");
@@ -374,6 +375,30 @@ public static partial class SelfTest
         IntPtr game = FindWindowW(WindowTarget.ClassName(window), WindowTarget.Title(window));
         if (game == IntPtr.Zero)
             return "the game window is not found";
+        // Alt-tabbed out to the desktop: Full screen records the screen again, with no black (the owner, 2026-12-01); back
+        // in the game, its hook is taken again (with no new helper: GamesGameScene counts them).
+        var (left, leftBack) = RecordAround(pipeline, folder, "alt-tab", () =>
+        {
+            pipeline.WatchGame(null, "explorer"); // the window in front changed: the screen copied under the game's picture
+            Thread.Sleep(150);
+            pipeline.WatchGame(null, "explorer"); // the engine's look 150 ms later: the hook let go
+        }, () => pipeline.ScreenCopied);
+        if (Judge("alt-tabbed out", left, leftBack, maxBlack: 0, screenDark, output) is { } outWhy)
+            return outWhy;
+        if (pipeline.GameHooked)
+            return "alt-tabbed out, the game is still recorded";
+        bool backIn = false;
+        for (int i = 0; i < 20 && !backIn; i++)
+        {
+            pipeline.WatchGame(null, WindowTarget.ExeName(window));
+            Thread.Sleep(250);
+            backIn = pipeline.GameHooked;
+        }
+        pipeline.WatchGame(null, WindowTarget.ExeName(window));
+        Thread.Sleep(1500); // the screen copy lets its duplication go on its next frame
+        output.WriteLine($"alt-tab: back in the game, hooked again {backIn}, the screen copied under it {pipeline.ScreenCopied}");
+        if (!backIn || pipeline.ScreenCopied)
+            return !backIn ? "back in the game, its hook is not taken again" : "back in the game, the screen is still copied under it";
         var (closed, closedBack) = RecordAround(pipeline, folder, "close", () => PostMessageW(game, WmClose, IntPtr.Zero, IntPtr.Zero),
             () => pipeline.ScreenCopied);
         return Judge("game closed", closed, closedBack, maxBlack: 4, screenDark, output);

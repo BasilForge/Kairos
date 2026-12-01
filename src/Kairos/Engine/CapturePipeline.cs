@@ -696,6 +696,15 @@ public sealed class CapturePipeline : IDisposable
     /// Desktop Duplication is let go, not only left out of the picture); shown again, it starts copying on its next tick.
     /// It goes too while another screen records a game (<see cref="OtherScreenRecords"/>).
     /// </summary>
+    /// <summary>libobs's frames drawn when <see cref="PlaceScreen"/> last showed the screen (null: hidden since, or shown from the start).</summary>
+    uint? _screenShownAt;
+
+    /// <summary>
+    /// The screen copy has its picture: shown for more than <see cref="SceneRules.PreRollFrames"/> frames (its first tick
+    /// draws black), so a game left for another app is let go with no black frame in the video.
+    /// </summary>
+    bool ScreenHasPicture => ScreenCopied && (_screenShownAt is not { } at || Obs.obs_get_total_frames() - at > SceneRules.PreRollFrames);
+
     void PlaceScreen(bool gamePicture)
     {
         bool show, other;
@@ -708,6 +717,7 @@ public sealed class CapturePipeline : IDisposable
             if (Obs.obs_sceneitem_visible(_screenLayer) == show)
                 return;
             Obs.obs_sceneitem_set_visible(_screenLayer, show);
+            _screenShownAt = show ? Obs.obs_get_total_frames() : null;
         }
         // From libobs's signal too: the log only queues the line (a frame never waits on the disk).
         ObsLog.Info(show ? "capture: the screen is copied (no picture from a game)"
@@ -756,8 +766,9 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>
     /// Games and screen, once a second: the game capture takes the game in front as its window, on any screen, and only a
     /// game Kairos can open (<see cref="GameDetect"/>); never libobs's "any fullscreen", which hooked a full-screen
-    /// browser and then never tried the game. It stays on the game when the game is left (its hook lets go and comes back
-    /// by itself, as OBS's does) and lets go once the game closes. The screen goes off under a hooked game and is copied
+    /// browser and then never tried the game. It keeps the game while it runs and lets go once it closes; while another
+    /// app is in front (<see cref="SceneRules.LeftGame"/>) its hook is let go, so the screen records what is on it, and
+    /// taken again (no new helper) once the game is back in front. The screen goes off under a hooked game and is copied
     /// whenever no game gives a picture (<see cref="PlaceScreen"/>), a game Kairos cannot open
     /// (<see cref="CannotEnterGame"/>) included.
     /// </summary>
@@ -814,9 +825,13 @@ public sealed class CapturePipeline : IDisposable
         // The kept game fills its screen in front now: its hook's picture can be told from that screen's (GameWatch).
         _hookedFront = front != null && App.WindowTarget.ExeName(GameTargetNow) is { } held && front.Exe.Equals(held, StringComparison.OrdinalIgnoreCase)
             ? front : null;
-        SteerHook(_game, GameTargetNow, (uint)(_gameProcess?.Id ?? 0), mayTry: true, now, _gameTries, inFront: _hookedFront != null);
+        bool left = SceneRules.LeftGame(App.WindowTarget.ExeName(GameTargetNow), front?.Exe ?? frontExe);
+        // Left: the screen is copied first, under the game's picture, and the hook let go at a later look (the engine's comes
+        // 150 ms after the window in front changed) once the copy has its picture: let go together, its first tick was a
+        // black frame in the video.
+        SteerHook(_game, left && ScreenHasPicture ? "" : GameTargetNow, (uint)(_gameProcess?.Id ?? 0), mayTry: true, now, _gameTries, inFront: _hookedFront != null);
         KeepGameSound();
-        PlaceScreen(gamePicture: hooked && !_unhookableInFront);
+        PlaceScreen(gamePicture: hooked && !left && !_unhookableInFront);
         LeaveOtherScreen();
         SmoothScaling(_gameItem, _game, "Game");
         SmoothScaling(_screenLayer, _screenSource, "Screen");

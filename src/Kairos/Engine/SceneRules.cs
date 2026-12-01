@@ -43,6 +43,14 @@ public static class SceneRules
     public static bool ScreenUnderGame(bool gamePicture) => !gamePicture;
 
     /// <summary>
+    /// Games and screen: another app is in front than the game the capture keeps (alt-tabbed out to the desktop, VLC, a
+    /// browser). Full screen records the screen then, the game's hook let go until the game is in front again: a user's
+    /// clips and screenshots held the game behind (the owner, 2026-12-01). The app in front not known: left as it was.
+    /// </summary>
+    public static bool LeftGame(string? keptExe, string? frontExe) =>
+        keptExe != null && frontExe != null && !frontExe.Equals(keptExe, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// The capture a screenshot takes, at its own size (no camera, no 9:16 band): the game's while it shows and gives its
     /// picture, else One app's window while it gives one, else the screen. A game capture the scene does not show (nothing
     /// records) is never taken: a screen or a window is made to show for the shot, but a game's capture would hook the
