@@ -5,16 +5,17 @@ using Kairos.Engine.Trophies;
 namespace Kairos.App;
 
 /// <summary>
-/// A trophy's sound: the tier's own from the trophy theme (taken from another trophy notifier, see
-/// <see cref="TrophyTheme"/>), else Kairos's own bell chimes (no sound files shipped).
+/// A trophy's sound: the tier's own from the trophy theme the user took from another trophy notifier (see
+/// <see cref="TrophyTheme"/>), else the shipped theme's, else Kairos's own bell chimes.
 /// </summary>
 public static class TrophySound
 {
     static readonly Lazy<byte[]> BuiltIn = new(BuildTrophy), BuiltInPlatinum = new(BuildPlatinum);
     static SoundPlayer? _player;
 
-    /// <summary>The tier's sound: the theme's, else the built-in bells (its length is the capture's mute, <see cref="SaveSound.MuteMs"/>).</summary>
-    public static byte[] Of(TrophyTier tier) => SaveSound.ReadValid(TrophyTheme.SoundPath(tier)) ?? Own(tier);
+    /// <summary>The tier's sound: the user's theme's, the shipped one's, else the bells (its length is the capture's mute, <see cref="SaveSound.MuteMs"/>).</summary>
+    public static byte[] Of(TrophyTier tier, string? own = null, string? builtIn = null) =>
+        SaveSound.ReadValid(TrophyTheme.SoundPath(tier, own)) ?? SaveSound.ReadValid(TrophyTheme.SoundPath(tier, builtIn ?? TrophyTheme.BuiltIn)) ?? Own(tier);
 
     static byte[] Own(TrophyTier tier) => tier == TrophyTier.Platinum ? BuiltInPlatinum.Value : BuiltIn.Value;
 

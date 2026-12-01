@@ -23,10 +23,16 @@ public sealed partial class TrophyTheme : IDisposable
 
     public static string Folder => Path.Combine(SettingsStore.AppDataDir, "trophy-theme");
 
+    /// <summary>The owner's theme, shipped in the program folder: everyone's look and sounds (2026-12-01).</summary>
+    public static string BuiltIn => Path.Combine(AppContext.BaseDirectory, "trophy-theme");
+
+    /// <summary>The theme whose look shows: the one the user took (<paramref name="own"/>), else the shipped one.</summary>
+    public static string LookFolder(string? own = null, string? builtIn = null) => Ready(own ?? Folder) ? own ?? Folder : builtIn ?? BuiltIn;
+
     /// <summary>The platinum trophy's picture of the theme in <paramref name="folder"/>; null: no theme, or one without it.</summary>
     public static string? PlatinumPath(string? folder = null)
     {
-        folder ??= Folder;
+        folder ??= LookFolder();
         try
         {
             return Ready(folder) && JsonSerializer.Deserialize<Files>(File.ReadAllText(Path.Combine(folder, FilesName)))?.PlatinumIcon is { } name
@@ -193,7 +199,7 @@ public sealed partial class TrophyTheme : IDisposable
     /// <summary>The theme in <paramref name="folder"/>; null when it was never taken or a file of it is damaged.</summary>
     public static TrophyTheme? Load(string? folder = null)
     {
-        folder ??= Folder;
+        folder ??= LookFolder();
         if (!Ready(folder))
             return null;
         var opened = new List<IDisposable>(); // let go when a later file fails: no picture left holding its file

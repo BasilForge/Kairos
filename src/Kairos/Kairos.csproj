@@ -52,6 +52,8 @@
     <Content Include="Ui\Assets\Fonts\*.ttf" Link="fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- Kairos's own sound effects for the editor (made by tools\make-sounds.py, nothing of anyone else's), loaded from the program folder's sounds\ -->
     <Content Include="Assets\Sounds\*.wav" Link="sounds\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The trophy look and sounds the owner made (App\TrophyTheme.cs BuiltIn), loaded from the program folder's trophy-theme\ -->
+    <Content Include="Assets\TrophyTheme\*" Link="trophy-theme\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- The editor's stickers and their names.json (brought by tools\fetch-stickers.ps1), loaded from the program folder's
          stickers\ -->
     <Content Include="Assets\Stickers\*.png;Assets\Stickers\*.json" Link="stickers\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

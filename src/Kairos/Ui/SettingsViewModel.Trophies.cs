@@ -22,8 +22,8 @@ public sealed partial class SettingsViewModel
     System.Windows.Media.ImageSource? _platinum;
 
     /// <summary>
-    /// The Gaming hub's trophy picture: the platinum trophy of the theme taken (<see cref="App.TrophyTheme.PlatinumPath"/>),
-    /// as its picture ends; null (the star shows): none taken. Read off the UI thread once.
+    /// The Gaming hub's trophy picture: the platinum trophy of the theme shown, the user's or the shipped one
+    /// (<see cref="App.TrophyTheme.PlatinumPath"/>), as its picture ends; null (the star shows): none. Read off the UI thread once.
     /// </summary>
     public System.Windows.Media.ImageSource? TrophyPicture
     {

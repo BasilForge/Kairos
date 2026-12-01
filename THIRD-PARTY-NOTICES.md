@@ -96,7 +96,14 @@ The other icons in the interface come from the Segoe Fluent Icons font that ship
 
 The X, TikTok and Instagram marks in the share panel are trademarks of their owners and only identify where a clip is posted. The round logo images were supplied by the project owner (TikTok's note filled in white and Instagram's circle trimmed to the image edge, for the dark tiles).
 
-The Gaming page's colour ring (`src/Kairos/Ui/Assets/Gaming`) was supplied by the project owner. The Vibrance picture beside it is cut from VALORANT art (Jett), supplied by the project owner: Kairos was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project. The Steam achievements badge is drawn in the page itself. The platinum trophy is read on the user's own PC and never ships: it is the trophy look taken from the user's other trophy notifier.
+The Gaming page's colour ring (`src/Kairos/Ui/Assets/Gaming`) was supplied by the project owner. The Vibrance picture beside it is cut from VALORANT art (Jett), supplied by the project owner: Kairos was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project. The Steam achievements badge is drawn in the page itself. The platinum trophy is the one of the trophy look below.
+
+The trophy notification's look and sounds (`trophy-theme`, from `src/Kairos/Assets/TrophyTheme`: the moving background, the
+bronze, silver, gold and platinum trophies and the four sounds) were made and supplied by the project owner; a look the
+user set up in Steam Achievement Notifier shows in its place. Its two fonts (`title.ttf`, `text.ttf`) are **Source Sans
+Pro** Light and ExtraLight 2.045, © 2010 - 2018 Adobe Systems Incorporated, with Reserved Font Name 'Source', SIL Open
+Font License 1.1, <https://github.com/adobe-fonts/source-sans>, unchanged. Its license text ships as
+`licenses/SourceSansPro-OFL.txt`.
 
 The emoji pictures in the caption picker (`src/Kairos/Ui/Assets/Emoji`) are Microsoft's Fluent Emoji designs as Windows 11 draws them (Segoe UI Emoji), MIT License, Copyright (c) Microsoft Corporation, <https://github.com/microsoft/fluentui-emoji>. Its license text ships as `licenses/FluentEmoji-MIT.txt`.
 

@@ -272,6 +272,37 @@ public static class TrophyTests
         watcher.Configure(false);
     }
 
+    /// <summary>
+    /// The owner's trophy look ships with Kairos (the program folder's trophy-theme\), so everyone sees and hears what the
+    /// owner made (2026-12-01); one the user took from Steam Achievement Notifier shows in its place.
+    /// </summary>
+    [Test]
+    public static void The_shipped_theme_shows_unless_the_user_took_their_own()
+    {
+        using (var shipped = TrophyTheme.Load(TrophyTheme.BuiltIn))
+            Assert.True(shipped is { PlatinumIcon: not null } && shipped.Cups.All(cup => cup != null), "the shipped look is whole: background, three cups, the platinum");
+        foreach (var tier in Enum.GetValues<TrophyTier>())
+            Assert.True(SaveSound.ReadValid(TrophyTheme.SoundPath(tier, TrophyTheme.BuiltIn)) != null, $"its {tier} sound");
+        Assert.True(TrophyTheme.PlatinumPath(TrophyTheme.BuiltIn) != null, "the Gaming hub's trophy picture");
+
+        string own = Temp("own"), builtIn = Temp("built-in");
+        Assert.Equal(builtIn, TrophyTheme.LookFolder(own, builtIn), "none taken: the shipped look");
+        File.WriteAllText(Path.Combine(own, "theme.json"), "{}");
+        Assert.Equal(own, TrophyTheme.LookFolder(own, builtIn), "their own taken: theirs");
+    }
+
+    [Test]
+    public static void A_trophy_sounds_as_the_user_took_it_else_as_Kairos_ships_it()
+    {
+        string own = Temp("own-sound"), builtIn = Temp("built-in-sound");
+        byte[] bells = TrophySound.Of(TrophyTier.Gold, own, builtIn), tip = Chime.TipWav();
+        Assert.True(bells.Length > 44 && !bells.SequenceEqual(tip), "neither: Kairos's bells");
+        File.WriteAllBytes(TrophyTheme.SoundPath(TrophyTier.Gold, builtIn), tip);
+        Assert.True(TrophySound.Of(TrophyTier.Gold, own, builtIn).SequenceEqual(tip), "none taken: the shipped one");
+        File.WriteAllBytes(TrophyTheme.SoundPath(TrophyTier.Gold, own), bells);
+        Assert.True(TrophySound.Of(TrophyTier.Gold, own, builtIn).SequenceEqual(bells), "their own taken: theirs");
+    }
+
     /// <summary>The PS5 card held in place: drawn once, not again every 15 ms over the game.</summary>
     [Test]
     public static void The_ps5_card_draws_again_only_when_its_picture_changes()

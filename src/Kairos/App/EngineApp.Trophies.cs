@@ -18,7 +18,7 @@ public sealed partial class EngineApp
     const int TrophyEachMs = 6200;
     /// <summary>A quick clip this long after an unlock: the moment and the whole card, which is in the video too.</summary>
     const int TrophyClipDelayMs = TrophyEachMs + 800;
-    /// <summary>The other notifier's look, loaded once it is taken (null: Kairos's own card).</summary>
+    /// <summary>The look shown: the other notifier's once taken, else the shipped one (null: neither loads, Kairos's own card).</summary>
     TrophyTheme? _trophyTheme;
     bool _trophyThemeTaking;
 
@@ -85,7 +85,7 @@ public sealed partial class EngineApp
         _trophyThemeTaking = true;
         Task.Run(() =>
         {
-            Engine.ObsLog.Info($"trophy theme: {(TrophyTheme.Import() ? "taken" : "none (Kairos's own card)")}");
+            Engine.ObsLog.Info($"trophy theme: {(TrophyTheme.Import() ? "taken" : "none (the shipped look)")}");
         });
     }
 
