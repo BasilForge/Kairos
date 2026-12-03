@@ -1181,7 +1181,7 @@ public sealed partial class EngineApp : ApplicationContext
     /// <summary>When Windows last said the screens changed (looked at once they settled).</summary>
     DateTime? _displaysChangedAt;
 
-    string DisplaysKey() => Displays.Key(Displays.All(), d => Displays.Mode(d), _settings.Capture.MonitorId, Displays.Hdr);
+    string DisplaysKey() => Displays.Key(Displays.All(), d => Displays.ShownMode(d), _settings.Capture.MonitorId, Displays.Hdr);
 
     void OnDisplaysChanged(object? sender, EventArgs e) => _ui.BeginInvoke(() =>
     {

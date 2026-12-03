@@ -201,6 +201,19 @@ public sealed class CapturePipeline : IDisposable
     {
         var monitor = VideoMath.PickMonitor(ObsHost.Monitors(), _s.Capture.MonitorId);
         int baseW = monitor?.Width ?? 1920, baseH = monitor?.Height ?? 1080;
+        // A "stretched resolution" (4:3 on a 16:9 panel the card or the screen stretches): the clip in the shape the
+        // screen shows it, as 1.1 made it by keeping the canvas it started with; the screen's picture stretched onto it
+        // too (FitLikeTheScreen).
+        _screenDevice = Displays.For(monitor?.Id)?.Device;
+        _screenSize = (baseW, baseH);
+        _screenSeen = _windowSeen = default; // this build's items are new: each fitted again
+        if (monitor != null && Displays.Panel(_screenDevice) is { } p) // no screen from libobs: the 1080p placeholder, as before
+        {
+            var shown = VideoMath.ShownSize(baseW, baseH, p.W, p.H, p.KeepsShape);
+            ObsLog.Info($"screen: {baseW}x{baseH} on a {p.W}x{p.H} panel that {(p.KeepsShape ? "keeps a picture's shape" : "stretches a picture")}" +
+                        (shown != (baseW, baseH) ? $": recorded {shown.W}x{shown.H}, as it shows it" : ""));
+            (baseW, baseH) = shown;
+        }
         if (WindowsCaptureFrame.Shown)
         {
             // A probe at the lock screen (a rebuild after sleep) fails: a screen DXGI copied this session keeps it, and
@@ -356,6 +369,7 @@ public sealed class CapturePipeline : IDisposable
                 // now: the screen from the first frame, not black until the first check.
                 _presence = new WindowPresence(showScreen: !App.WindowTarget.IsOpen(_target));
                 _screenLayer = AddToScene(CreateMonitorSource(monitorId), baseW, baseH);
+                FitLikeTheScreen(_screenLayer, _screenSize, ref _screenSeen);
                 Obs.obs_sceneitem_set_visible(_screenLayer, _presence.ShowScreen);
                 if (_presence.ShowScreen)
                 {
@@ -370,6 +384,7 @@ public sealed class CapturePipeline : IDisposable
                 // copying. It takes the game in front, on any screen, and keeps it while it runs (WatchGame).
                 _game = CreateGameCapture("Game");
                 _screenLayer = AddToScene(_screenSource = CreateMonitorSource(monitorId), baseW, baseH);
+                FitLikeTheScreen(_screenLayer, _screenSize, ref _screenSeen);
                 _otherItem = AddToScene(_otherSource = CreateMonitorSource(monitorId), baseW, baseH); // its screen set when needed
                 Obs.obs_sceneitem_set_visible(_otherItem, false);
                 _gameItem = AddToScene(_game, baseW, baseH);
@@ -834,14 +849,15 @@ public sealed class CapturePipeline : IDisposable
         PlaceScreen(gamePicture: hooked && !left && !_unhookableInFront);
         LeaveOtherScreen();
         SmoothScaling(_gameItem, _game, "Game");
+        FitLikeTheScreen(_screenLayer, PictureSize(_screenSource), ref _screenSeen);
         SmoothScaling(_screenLayer, _screenSource, "Screen");
         SmoothScaling(_otherItem, _otherSource, "Other screen");
     }
 
-    /// <summary>A game's screen's size as Windows has it set (the primary screen's when it is not known).</summary>
+    /// <summary>A game's screen's size as Windows has it set, in the shape the screen shows it (<see cref="App.Displays.ShownMode"/>; the primary screen's when it is not known).</summary>
     static (int W, int H) ScreenShape(string device)
     {
-        var (w, h, _) = App.Displays.Mode(device.Length > 0 ? device : null);
+        var (w, h, _) = App.Displays.ShownMode(device.Length > 0 ? device : null);
         return (w, h);
     }
 
@@ -867,8 +883,10 @@ public sealed class CapturePipeline : IDisposable
             ObsLog.Info("capture: back to the chosen screen");
             return;
         }
-        if (App.Displays.All().FirstOrDefault(s => s.Device.Equals(device, StringComparison.OrdinalIgnoreCase))?.MonitorId is not { Length: > 0 } id)
+        if (App.Displays.All().FirstOrDefault(s => s.Device.Equals(device, StringComparison.OrdinalIgnoreCase)) is not { } screen)
             return; // not attached now: the chosen screen records, as before
+        // No interface from Windows: libobs takes the GDI device itself (its own id then, "falling back to szDevice").
+        string id = screen.MonitorId is { Length: > 0 } interfaceId ? interfaceId : screen.Device;
         using (var d = new ObsData().Set("monitor_id", id))
             Obs.obs_source_update(_otherSource, d.Handle);
         lock (_underGate)
@@ -1952,6 +1970,32 @@ public sealed class CapturePipeline : IDisposable
         return item;
     }
 
+    /// <summary>The chosen screen's device ("\\.\DISPLAY1", null when unknown) and its size when the pipeline was built.</summary>
+    string? _screenDevice;
+    (int W, int H) _screenSize;
+
+    /// <summary>The picture size each item was last fitted for (<see cref="FitLikeTheScreen"/>): read again only on a change.</summary>
+    (int W, int H) _screenSeen, _windowSeen;
+
+    /// <summary>
+    /// The chosen screen's picture (its copy, or a window filling it) at <paramref name="size"/>: stretched onto the canvas
+    /// while the screen shows it stretched to the canvas's shape (a "stretched resolution" fills the clip as it fills the
+    /// screen, <see cref="VideoMath.StretchesOnto"/>), else fitted with bars as before. The panel is read again only when
+    /// the picture's size changes (a game's exclusive full screen, the resolution turned on or off). The 9:16 band keeps
+    /// its cover.
+    /// </summary>
+    void FitLikeTheScreen(IntPtr item, (int W, int H) size, ref (int W, int H) seen, bool fillsScreen = true)
+    {
+        if (item == IntPtr.Zero || _gameBand != null || size.W <= 0 || size == seen)
+            return;
+        seen = size;
+        bool stretch = fillsScreen && VideoMath.StretchesOnto(size.W, size.H, Displays.Shown(_screenDevice, size.W, size.H), Base.W, Base.H);
+        Obs.obs_sceneitem_set_bounds_type(item, stretch ? ObsConst.BoundsStretch : ObsConst.BoundsScaleInner);
+    }
+
+    static (int W, int H) PictureSize(IntPtr source) =>
+        source == IntPtr.Zero ? (0, 0) : ((int)Obs.obs_source_get_width(source), (int)Obs.obs_source_get_height(source));
+
     /// <summary>
     /// A game's picture on the canvas: a full-screen one stretched in its screen's shape (<paramref name="screen"/>: as
     /// that screen shows it), a windowed one fitted with bars. The 9:16 band keeps its cover.
@@ -2036,7 +2080,10 @@ public sealed class CapturePipeline : IDisposable
             mayTry: exe != null && exe.Equals(frontExe, StringComparison.OrdinalIgnoreCase));
         PlaceWindow(gamePicture: AppTargets.HookGivesPicture(kind, fullscreen) && GameLayerShown);
         SmoothScaling(_gameLayer, _gameLayerSource, "Game layer");
+        var windowSize = PictureSize(_window);
+        FitLikeTheScreen(_windowItem, windowSize, ref _windowSeen, fillsScreen: windowSize == Displays.Current(_screenDevice));
         SmoothScaling(_windowItem, _window, "Window");
+        FitLikeTheScreen(_screenLayer, PictureSize(Obs.obs_sceneitem_get_source(_screenLayer)), ref _screenSeen);
         SmoothScaling(_screenLayer, Obs.obs_sceneitem_get_source(_screenLayer), "Screen");
         bool hasPicture = windowPicture || (open && GameLayerShown);
         if (!_presence.Update(hasPicture))

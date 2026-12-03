@@ -29,6 +29,52 @@ public static class DisplaysTests
         Assert.Equal(20, Marshal.SizeOf<Displays.DISPLAYCONFIG_DEVICE_INFO_HEADER>(), "DISPLAYCONFIG_DEVICE_INFO_HEADER");
         Assert.Equal(84, Marshal.SizeOf<Displays.DISPLAYCONFIG_SOURCE_DEVICE_NAME>(), "DISPLAYCONFIG_SOURCE_DEVICE_NAME");
         Assert.Equal(24, Marshal.SizeOf<Displays.DISPLAYCONFIG_SDR_WHITE_LEVEL>(), "DISPLAYCONFIG_SDR_WHITE_LEVEL");
+        Assert.Equal(80, Marshal.SizeOf<Displays.DISPLAYCONFIG_TARGET_PREFERRED_MODE>(), "DISPLAYCONFIG_TARGET_PREFERRED_MODE");
+    }
+
+    const uint Hdmi = 5, IndirectWired = 16, IndirectVirtual = 17;
+
+    [Test]
+    public static void A_panel_is_read_turned_and_with_its_scaling()
+    {
+        Assert.True(Displays.PanelOf(1920, 1080, rotation: 1, scaling: 3, Hdmi) == (1920, 1080, false), "stretched by the card");
+        Assert.True(Displays.PanelOf(1920, 1080, rotation: 1, scaling: 1, Hdmi) == (1920, 1080, false), "left to the screen, which stretches");
+        Assert.True(Displays.PanelOf(1920, 1080, rotation: 2, scaling: 1, Hdmi) == (1080, 1920, false), "turned 90 degrees: portrait");
+        Assert.True(Displays.PanelOf(1920, 1080, rotation: 4, scaling: 1, Hdmi) == (1080, 1920, false), "turned 270 degrees: portrait");
+        Assert.True(Displays.PanelOf(1920, 1080, rotation: 1, scaling: 4, Hdmi) == (1920, 1080, true), "aspect ratio: bars");
+        Assert.True(Displays.PanelOf(1920, 1080, rotation: 1, scaling: 2, Hdmi) == (1920, 1080, true), "no scaling: centred");
+        Assert.True(Displays.PanelOf(1920, 1080, rotation: 1, scaling: 5, Hdmi) == (1920, 1080, true), "the card's own (integer scaling): centred");
+        Assert.True(Displays.PanelOf(0, 0, rotation: 1, scaling: 1, Hdmi) == null, "unknown");
+    }
+
+    /// <summary>A virtual screen (Parsec's, a streaming host's) has no panel of its own: its preferred mode is a list entry, nothing stretches.</summary>
+    [Test]
+    public static void A_virtual_screen_keeps_its_picture()
+    {
+        Assert.True(Displays.PanelOf(1920, 1080, rotation: 1, scaling: 1, IndirectVirtual) == (1920, 1080, true), "indirect virtual");
+        Assert.True(Displays.PanelOf(1920, 1080, rotation: 1, scaling: 1, IndirectWired) == (1920, 1080, true), "indirect wired");
+    }
+
+    /// <summary>
+    /// libobs names a screen by its GDI device when Windows does not give its interface ("EnumDisplayDevices failed for
+    /// monitor, falling back to szDevice", a stretched-resolution reporter's PC): two screens, no MonitorId read.
+    /// </summary>
+    [Test]
+    public static void A_screen_libobs_names_by_its_device_is_found()
+    {
+        var one = One with { MonitorId = "" };
+        var two = Two with { MonitorId = "" };
+        Assert.Equal(one, Displays.Pick([one, two], @"\\.\DISPLAY1"), "DISPLAY1");
+        Assert.Equal(two, Displays.Pick([one, two], @"\\.\display2"), "DISPLAY2, any case");
+        Assert.Equal(null, Displays.Pick([one, two], @"\\.\DISPLAY3"), "a screen gone: none, as before");
+    }
+
+    [Test]
+    public static void This_pcs_panel_is_read_or_unknown()
+    {
+        var panel = Displays.Panel(Displays.For(null)?.Device);
+        Assert.True(panel is null or { W: > 0, H: > 0 }, $"the primary screen: {panel}");
+        Assert.True(Displays.Panel(null) == null && Displays.Panel(@"\\.\DISPLAY99") == null, "no screen: unknown");
     }
 
     [Test]

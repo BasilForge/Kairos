@@ -61,6 +61,45 @@ public static class VideoMathTests
         Assert.Equal((0f, 0f, 1920f, 1080f), VideoMath.FitBox(1920, 1080, 0, 0), "unknown: the whole canvas");
     }
 
+    /// <summary>
+    /// A "stretched resolution": Windows at 1568x1080 or 1440x1080 on a 16:9 panel the card stretches. 1.2 built the
+    /// canvas again at Windows's size, so two VALORANT players' clips came out 4:3 where 1.1 kept them 16:9 as their
+    /// screens show them (a report of 2026-12-02: "displays changed: 1920x1080 -> 1568x1080: built again").
+    /// </summary>
+    [Test]
+    public static void A_stretched_resolution_is_recorded_in_the_shape_the_screen_shows()
+    {
+        Assert.Equal((1920, 1080), VideoMath.ShownSize(1568, 1080, 1920, 1080, keepsShape: false), "1568x1080 on a 1080p panel: 16:9");
+        Assert.Equal((1920, 1080), VideoMath.ShownSize(1440, 1080, 1920, 1080, keepsShape: false), "1440x1080: 16:9");
+        Assert.Equal((1706, 960), VideoMath.ShownSize(1280, 960, 1920, 1080, keepsShape: false), "1280x960: 16:9 at its own height, even");
+        Assert.Equal((1440, 1080), VideoMath.ShownSize(1440, 1080, 1920, 1080, keepsShape: true), "bars on the screen (aspect ratio): 4:3 kept");
+    }
+
+    [Test]
+    public static void A_screen_in_its_own_shape_records_as_before()
+    {
+        Assert.Equal((1920, 1080), VideoMath.ShownSize(1920, 1080, 1920, 1080, keepsShape: false), "its own size");
+        Assert.Equal((2560, 1440), VideoMath.ShownSize(2560, 1440, 3840, 2160, keepsShape: false), "1440p on a 4K panel: the same shape");
+        Assert.Equal((1366, 768), VideoMath.ShownSize(1366, 768, 1920, 1080, keepsShape: false), "under 1 % apart");
+        Assert.Equal((1600, 1200), VideoMath.ShownSize(1600, 1200, 0, 0, keepsShape: false), "the panel unknown");
+        Assert.Equal((1080, 1920), VideoMath.ShownSize(1080, 1920, 1920, 1080, keepsShape: false), "a portrait screen against a landscape panel: never stretched across");
+    }
+
+    /// <summary>
+    /// The screen's copy (or a window filling it) is stretched onto the canvas only while its screen shows it stretched to
+    /// the canvas's shape; any other picture keeps its shape with bars, as before (an exclusive 4:3 game on a screen that
+    /// keeps the shape).
+    /// </summary>
+    [Test]
+    public static void A_screen_picture_is_stretched_only_as_its_screen_stretches_it()
+    {
+        Assert.True(VideoMath.StretchesOnto(1568, 1080, (1920, 1080), 1920, 1080), "the stretched desktop on its 16:9 canvas");
+        Assert.True(VideoMath.StretchesOnto(1280, 960, (1706, 960), 1920, 1080), "1280x960 shown 16:9, on a 1080p canvas");
+        Assert.True(!VideoMath.StretchesOnto(1920, 1080, (1920, 1080), 1920, 1080), "its own size: fitted as before");
+        Assert.True(!VideoMath.StretchesOnto(1280, 960, (1280, 960), 1920, 1080), "the screen keeps the 4:3 shape: bars, as before");
+        Assert.True(!VideoMath.StretchesOnto(1600, 1200, (2133, 1200), 1080, 1920), "stretched, but not to the canvas's shape (9:16): bars");
+    }
+
     [Test]
     public static void The_filter_is_off_at_one_to_one_area_down_and_bicubic_up()
     {

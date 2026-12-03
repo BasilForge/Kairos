@@ -26,8 +26,10 @@ public static class Displays
     /// <summary>The screen libobs captures for <paramref name="monitorId"/> (empty: the primary one); null when unknown.</summary>
     public static Screen? For(string? monitorId) => Pick(All(), monitorId);
 
+    /// <summary>The screen <paramref name="monitorId"/> names: its interface, or its GDI device (libobs's id when Windows does not give the interface).</summary>
     public static Screen? Pick(IReadOnlyList<Screen> screens, string? monitorId) =>
-        screens.FirstOrDefault(s => monitorId is { Length: > 0 } && s.MonitorId.Equals(monitorId, StringComparison.OrdinalIgnoreCase))
+        screens.FirstOrDefault(s => monitorId is { Length: > 0 } && (s.MonitorId.Equals(monitorId, StringComparison.OrdinalIgnoreCase)
+                                                                    || s.Device.Equals(monitorId, StringComparison.OrdinalIgnoreCase)))
         ?? (monitorId is { Length: > 0 } && screens.Count > 1 ? null : screens.FirstOrDefault(s => s.Primary) ?? screens.FirstOrDefault());
 
     /// <summary>
@@ -174,6 +176,91 @@ public static class Displays
     /// </summary>
     public static float? SdrWhiteNits(string? device)
     {
+        if (PathOf(device) is not { } path)
+            return null;
+        var white = new DISPLAYCONFIG_SDR_WHITE_LEVEL
+        {
+            Header = new() { Type = 11 /* GET_SDR_WHITE_LEVEL */, Size = Marshal.SizeOf<DISPLAYCONFIG_SDR_WHITE_LEVEL>(), AdapterLow = path.TargetAdapterLow, AdapterHigh = path.TargetAdapterHigh, Id = path.TargetId },
+        };
+        return DisplayConfigGetDeviceInfo(ref white) == 0 ? Nits(white.SdrWhiteLevel) : null;
+    }
+
+    /// <summary>
+    /// Screen <paramref name="device"/>'s panel: its own size (the mode it prefers, turned as Windows turns the screen) and
+    /// whether it keeps a picture of another shape in that shape (bars: "aspect ratio" or "no scaling" in the card's
+    /// settings) rather than stretching it; null when Windows cannot tell. Read from DisplayConfig, no handle opened.
+    /// </summary>
+    public static (int W, int H, bool KeepsShape)? Panel(string? device)
+    {
+        if (device == null)
+            return null;
+        if (PathOf(device) is { } path)
+        {
+            var preferred = new DISPLAYCONFIG_TARGET_PREFERRED_MODE
+            {
+                Header = new() { Type = 3 /* GET_TARGET_PREFERRED_MODE */, Size = Marshal.SizeOf<DISPLAYCONFIG_TARGET_PREFERRED_MODE>(), AdapterLow = path.TargetAdapterLow, AdapterHigh = path.TargetAdapterHigh, Id = path.TargetId },
+            };
+            if (DisplayConfigGetDeviceInfo(ref preferred) == 0 && PanelOf(preferred.Width, preferred.Height, path.Rotation, path.Scaling, path.OutputTechnology) is { } read)
+                return Panels[device] = read;
+        }
+        // A read refused for a moment (the screens changing between two calls, the lock screen): the last one, so a
+        // rebuild then neither drops the panel's shape nor changes the key.
+        return Panels.TryGetValue(device, out var last) ? last : null;
+    }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int W, int H, bool KeepsShape)> Panels = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A panel <paramref name="w"/>x<paramref name="h"/> as Windows shows it: turned 90 or 270 degrees (rotation 2, 4) it
+    /// is portrait. It keeps a picture's shape when its scaling is centred (2), aspect ratio (4) or the card's own (5: integer
+    /// scaling centres), and on a virtual or remote screen (output Miracast 15, indirect 16, 17), whose preferred mode is
+    /// no panel. Identity (1: the screen's own scaler decides, which stretches by default) and stretched (3) stretch.
+    /// shortcut: an HDMI dummy plug's identity reads as stretching; Windows tells it from a real screen by nothing here.
+    /// </summary>
+    internal static (int W, int H, bool KeepsShape)? PanelOf(uint w, uint h, uint rotation, uint scaling, uint output)
+    {
+        if (w == 0 || h == 0)
+            return null;
+        bool keeps = scaling is 2 or 4 or 5 || output is 15 or 16 or 17;
+        return rotation is 2 or 4 ? ((int)h, (int)w, keeps) : ((int)w, (int)h, keeps);
+    }
+
+    /// <summary>Screen <paramref name="device"/>'s <paramref name="w"/>x<paramref name="h"/> picture in the shape it shows it (<see cref="Engine.VideoMath.ShownSize"/>).</summary>
+    public static (int W, int H) Shown(string? device, int w, int h) =>
+        Panel(device) is { } p ? Engine.VideoMath.ShownSize(w, h, p.W, p.H, p.KeepsShape) : (w, h);
+
+    /// <summary>
+    /// <see cref="Mode"/> in the shape the screen shows it: a "stretched resolution" at the screen's own height (1568x1080
+    /// or 1440x1080 on a 1080p panel that stretches it) keeps the panel's shape and size, so turning it on or off
+    /// (VALORANT's own setting) neither changes the key nor builds the pipeline again. While a game's exclusive full screen
+    /// holds another mode, the panel's scaling is that mode's, not the desktop's: the size last shown for this mode
+    /// then (the key and a game's shape stay as they were), <see cref="Mode"/> itself when none was read yet.
+    /// </summary>
+    public static (int Width, int Height, int Hz) ShownMode(string? device)
+    {
+        var mode = Mode(device);
+        if (Current(device) is { } now && now != (mode.Width, mode.Height))
+            return device != null && ShownModes.TryGetValue(device, out var kept) && kept.Mode == mode ? kept.Shown : mode;
+        var (w, h) = Shown(device, mode.Width, mode.Height);
+        if (device != null)
+            ShownModes[device] = (mode, (w, h, mode.Hz));
+        return (w, h, mode.Hz);
+    }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ((int, int, int) Mode, (int, int, int) Shown)> ShownModes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The screen's size now (a game's exclusive full screen's while it holds one); null when unknown.</summary>
+    public static (int W, int H)? Current(string? device)
+    {
+        var mode = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+        return device != null && EnumDisplaySettings(device, -1 /* ENUM_CURRENT_SETTINGS */, ref mode) && mode.dmPelsWidth > 0
+            ? (mode.dmPelsWidth, mode.dmPelsHeight)
+            : null;
+    }
+
+    /// <summary>The active DisplayConfig path showing screen <paramref name="device"/> ("\\.\DISPLAY1"); null when unknown.</summary>
+    static DISPLAYCONFIG_PATH_INFO? PathOf(string? device)
+    {
         if (device == null || GetDisplayConfigBufferSizes(OnlyActivePaths, out uint pathCount, out uint modeCount) != 0)
             return null;
         var paths = new DISPLAYCONFIG_PATH_INFO[pathCount];
@@ -186,13 +273,8 @@ public static class Displays
             {
                 Header = new() { Type = 1 /* GET_SOURCE_NAME */, Size = Marshal.SizeOf<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(), AdapterLow = path.SourceAdapterLow, AdapterHigh = path.SourceAdapterHigh, Id = path.SourceId },
             };
-            if (DisplayConfigGetDeviceInfo(ref source) != 0 || !device.Equals(source.ViewGdiDeviceName, StringComparison.OrdinalIgnoreCase))
-                continue;
-            var white = new DISPLAYCONFIG_SDR_WHITE_LEVEL
-            {
-                Header = new() { Type = 11 /* GET_SDR_WHITE_LEVEL */, Size = Marshal.SizeOf<DISPLAYCONFIG_SDR_WHITE_LEVEL>(), AdapterLow = path.TargetAdapterLow, AdapterHigh = path.TargetAdapterHigh, Id = path.TargetId },
-            };
-            return DisplayConfigGetDeviceInfo(ref white) == 0 ? Nits(white.SdrWhiteLevel) : null;
+            if (DisplayConfigGetDeviceInfo(ref source) == 0 && device.Equals(source.ViewGdiDeviceName, StringComparison.OrdinalIgnoreCase))
+                return path;
         }
         return null;
     }
@@ -244,10 +326,21 @@ public static class Displays
         public uint SdrWhiteLevel;
     }
 
+    /// <summary>The panel's preferred mode: its size, then the signal it takes there (DISPLAYCONFIG_VIDEO_SIGNAL_INFO, unused).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DISPLAYCONFIG_TARGET_PREFERRED_MODE
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER Header;
+        public uint Width, Height;
+        public ulong PixelRate;
+        public uint HSyncNumerator, HSyncDenominator, VSyncNumerator, VSyncDenominator, ActiveWidth, ActiveHeight, TotalWidth, TotalHeight, VideoStandard, ScanLineOrdering;
+    }
+
     [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
     [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint pathCount, [Out] DISPLAYCONFIG_PATH_INFO[] paths, ref uint modeCount, [Out] DISPLAYCONFIG_MODE_INFO[] modes, IntPtr topology);
     [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DEVICE_NAME request);
     [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SDR_WHITE_LEVEL request);
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_TARGET_PREFERRED_MODE request);
 
     /// <summary>The work area (the screen less the taskbar) of the screen under the mouse, in WPF's units; null when unknown.</summary>
     public static System.Windows.Size? WorkAreaAtCursor()

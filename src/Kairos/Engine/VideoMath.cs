@@ -36,6 +36,31 @@ public static class VideoMath
     }
 
     /// <summary>
+    /// The size a screen's <paramref name="w"/>x<paramref name="h"/> picture is recorded at: in the shape the screen shows
+    /// it. A screen that stretches a picture of another shape onto its panel (<paramref name="panelW"/>x<paramref name="panelH"/>,
+    /// a 4:3 "stretched resolution" on a 16:9 panel) shows it in the panel's shape: as wide as that at the picture's height
+    /// (even). As it is when the screen keeps its shape (bars on it), the panel is unknown, the shapes are under 1 % apart,
+    /// or one is portrait and the other landscape (a panel read unturned).
+    /// </summary>
+    public static (int W, int H) ShownSize(int w, int h, int panelW, int panelH, bool keepsShape)
+    {
+        if (keepsShape || w <= 0 || h <= 0 || panelW <= 0 || panelH <= 0)
+            return (w, h);
+        double panel = (double)panelW / panelH, picture = (double)w / h;
+        if (Math.Abs(panel / picture - 1) < 0.01 || panel > 1 != picture > 1)
+            return (w, h);
+        return ((int)Math.Round(h * panel / 2) * 2, h);
+    }
+
+    /// <summary>
+    /// Whether a screen's <paramref name="w"/>x<paramref name="h"/> picture, which the screen shows as
+    /// <paramref name="shown"/> (<see cref="ShownSize"/>), is stretched onto the canvas: only while the screen stretches it
+    /// and to the canvas's shape. Any other picture is fitted with bars, as before.
+    /// </summary>
+    public static bool StretchesOnto(int w, int h, (int W, int H) shown, int canvasW, int canvasH) =>
+        shown != (w, h) && FitBox(canvasW, canvasH, shown.W, shown.H) == (0f, 0f, canvasW, canvasH);
+
+    /// <summary>
     /// The scale filter of a scene item showing a <paramref name="srcW"/>x<paramref name="srcH"/> picture in its bounds
     /// (<paramref name="boundsType"/>, an <see cref="Native.ObsConst"/> Bounds* value): Bicubic while it is drawn over 1 %
     /// larger on either side (a smaller game or window: sharper than bilinear), Area while it is drawn over 1 % smaller on
