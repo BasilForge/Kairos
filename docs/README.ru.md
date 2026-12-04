@@ -28,7 +28,8 @@
   <a href="README.es.md">Español</a> ·
   <a href="README.pt-BR.md">Português (Brasil)</a> ·
   <a href="README.de.md">Deutsch</a> ·
-  <a href="README.fr.md">Français</a>
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.it.md">Italiano</a>
 </p>
 
 https://github.com/user-attachments/assets/c1c0469e-4331-4e90-b703-7340f47f7824

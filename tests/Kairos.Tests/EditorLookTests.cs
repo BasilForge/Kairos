@@ -737,15 +737,15 @@ public static class EditorLookTests
 
     /// <summary>
     /// The library has a tab for each kind of thing (a screenshot: only what a still picture can take), each with its icon, its
-    /// name and its hint in all eight languages, and a pane of its own.
+    /// name and its hint in all nine languages, and a pane of its own.
     /// </summary>
     [Test]
-    public static void Every_library_tab_has_a_pane_and_a_name_in_eight_languages() => TestKit.OnSta(() =>
+    public static void Every_library_tab_has_a_pane_and_a_name_in_nine_languages() => TestKit.OnSta(() =>
     {
         SectionStackTests.Theme();
         Assert.Equal("Media,Sound,Text,Captions,Stickers,Effects,Transitions,Colour,Draw", Names(LibraryTabs.For(picture: false).Cast<object>()), "a clip's tabs, in order");
         Assert.Equal("Text,Stickers,Colour,Draw", Names(LibraryTabs.For(picture: true).Cast<object>()), "a screenshot has no time, no sound, nothing said");
-        foreach (string language in new[] { "en", "ar", "de", "es", "fr", "pt-BR", "ru", "zh-Hans" })
+        foreach (string language in new[] { "en", "ar", "de", "es", "fr", "pt-BR", "ru", "zh-Hans", "it" })
         {
             var words = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(System.IO.File.ReadAllText(EditorLayoutTests.SourceFile("App", "Lang", language + ".json")))!;
             foreach (var tab in Enum.GetValues<LibraryTab>())

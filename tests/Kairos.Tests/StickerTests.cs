@@ -19,7 +19,7 @@ namespace Kairos.Tests;
 public static class StickerTests
 {
     static readonly string Clip = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Share", "clip-h264.mp4");
-    static readonly string[] Codes = ["en", "ar", "de", "es", "fr", "pt-BR", "ru", "zh-Hans"];
+    static readonly string[] Codes = ["en", "ar", "de", "es", "fr", "pt-BR", "ru", "zh-Hans", "it"];
     static readonly string[] Groups = ["faces", "hands", "nature", "food", "things", "symbols"];
 
     /// <summary>Three stickers with a picture, one without, and one whose name is a path out of the folder.</summary>
@@ -73,7 +73,7 @@ public static class StickerTests
         }
     }
 
-    /// <summary>The list the fetch script reads: a line a sticker, <c>code|name|group|</c> then its words in the eight languages.</summary>
+    /// <summary>The list the fetch script reads: a line a sticker, <c>code|name|group|</c> then its words in the nine languages.</summary>
     static List<string[]> List() =>
         [.. File.ReadAllLines(EditorLayoutTests.SourceFile("..", "..", "tools", "sticker-list.txt")).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('|'))];
 
@@ -129,11 +129,11 @@ public static class StickerTests
         foreach (var line in list)
         {
             string name = line.Length > 1 ? line[1] : string.Join("|", line);
-            Assert.Equal(11, line.Length, $"{name}: code, name, group and the words in eight languages");
+            Assert.Equal(12, line.Length, $"{name}: code, name, group and the words in nine languages");
             Assert.True(line[0].Length is 4 or 5 && line[0].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'), $"{name}: one code point in small hex ({line[0]})");
             Assert.True(name.Length > 0 && name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'), $"{name}: small letters, digits and dashes only");
             Assert.True(Groups.Contains(line[2]), $"{name}: its group is one of the six ({line[2]})");
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < Codes.Length; i++)
                 Assert.True(line[3 + i].Split(',')[0].Trim() is { Length: > 0 and <= 24 }, $"{name}: a short name in {Codes[i]} ({line[3 + i]})");
         }
         Assert.True(list.Select(l => l[1]).Distinct().Count() == list.Count && list.Select(l => l[0]).Distinct().Count() == list.Count, "no name and no picture twice");
@@ -151,7 +151,7 @@ public static class StickerTests
         {
             Assert.True(ImageCache.PixelSize(Stickers.File(sticker.Name)) is { } px && Math.Max(px.Width, px.Height) == 160, $"{sticker.Name}: a picture 160 px at its longer side");
             Assert.Equal(line[2], sticker.Group, $"{sticker.Name}: its group");
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < Codes.Length; i++)
                 Assert.Equal(line[3 + i], sticker.WordsIn(Codes[i]), $"{sticker.Name}: its words in {Codes[i]}");
         }
         ImageCache.Clear();

@@ -10,7 +10,8 @@
       "fr": "Grand sourire, content",
       "pt-BR": "Sorriso largo, feliz",
       "ru": "Широкая улыбка, радость",
-      "zh-Hans": "咧嘴笑, 开心"
+      "zh-Hans": "咧嘴笑, 开心",
+      "it": "Sorriso largo, felice"
     }
   },
   {
@@ -24,7 +25,8 @@
       "fr": "Sourire, joie",
       "pt-BR": "Sorriso, alegre",
       "ru": "Улыбка, веселье",
-      "zh-Hans": "微笑, 高兴"
+      "zh-Hans": "微笑, 高兴",
+      "it": "Sorriso, contento"
     }
   },
   {
@@ -38,7 +40,8 @@
       "fr": "Rayonnant, dents",
       "pt-BR": "Radiante, dentes",
       "ru": "Сияю, зубы",
-      "zh-Hans": "露齿笑, 牙齿"
+      "zh-Hans": "露齿笑, 牙齿",
+      "it": "Raggiante, denti"
     }
   },
   {
@@ -52,7 +55,8 @@
       "fr": "Rire, haha",
       "pt-BR": "Risada, haha",
       "ru": "Смех, ха-ха",
-      "zh-Hans": "大笑, 哈哈"
+      "zh-Hans": "大笑, 哈哈",
+      "it": "Risata, ahah"
     }
   },
   {
@@ -66,7 +70,8 @@
       "fr": "Rire gêné, sueur",
       "pt-BR": "Riso nervoso, suor",
       "ru": "Нервный смех, пот",
-      "zh-Hans": "苦笑, 汗"
+      "zh-Hans": "苦笑, 汗",
+      "it": "Risata nervosa, sudore"
     }
   },
   {
@@ -80,7 +85,8 @@
       "fr": "Mort de rire, mdr",
       "pt-BR": "Rolando de rir, kkk",
       "ru": "Валяюсь от смеха, лол",
-      "zh-Hans": "笑翻了, 笑死"
+      "zh-Hans": "笑翻了, 笑死",
+      "it": "Morto dal ridere, lol"
     }
   },
   {
@@ -94,7 +100,8 @@
       "fr": "Larmes de joie, mdr",
       "pt-BR": "Lágrimas de alegria, kkk",
       "ru": "Слёзы радости, ржу",
-      "zh-Hans": "笑哭, 喜极而泣"
+      "zh-Hans": "笑哭, 喜极而泣",
+      "it": "Lacrime di gioia, lol"
     }
   },
   {
@@ -108,7 +115,8 @@
       "fr": "Léger sourire, bien",
       "pt-BR": "Sorriso leve, bem",
       "ru": "Лёгкая улыбка, норм",
-      "zh-Hans": "浅笑, 还好"
+      "zh-Hans": "浅笑, 还好",
+      "it": "Sorrisetto, tutto ok"
     }
   },
   {
@@ -122,7 +130,8 @@
       "fr": "Clin d'œil, blague",
       "pt-BR": "Piscadela, brincadeira",
       "ru": "Подмигивание, шутка",
-      "zh-Hans": "眨眼, 玩笑"
+      "zh-Hans": "眨眼, 玩笑",
+      "it": "Occhiolino, scherzo"
     }
   },
   {
@@ -136,7 +145,8 @@
       "fr": "Rougir, timide",
       "pt-BR": "Corado, tímido",
       "ru": "Румянец, стесняюсь",
-      "zh-Hans": "脸红, 害羞"
+      "zh-Hans": "脸红, 害羞",
+      "it": "Arrossito, timido"
     }
   },
   {
@@ -150,7 +160,8 @@
       "fr": "Ange, innocent",
       "pt-BR": "Anjo, inocente",
       "ru": "Ангел, невинный",
-      "zh-Hans": "天使, 无辜"
+      "zh-Hans": "天使, 无辜",
+      "it": "Angelo, innocente"
     }
   },
   {
@@ -164,7 +175,8 @@
       "fr": "Amoureux, cœurs",
       "pt-BR": "Apaixonado, corações",
       "ru": "Влюблён, сердечки",
-      "zh-Hans": "喜爱, 爱心"
+      "zh-Hans": "喜爱, 爱心",
+      "it": "Amato, cuori"
     }
   },
   {
@@ -178,7 +190,8 @@
       "fr": "Yeux en cœur, j'adore",
       "pt-BR": "Olhos de coração, amei",
       "ru": "Глаза-сердечки, обожаю",
-      "zh-Hans": "花痴, 好喜欢"
+      "zh-Hans": "花痴, 好喜欢",
+      "it": "Occhi a cuore, adoro"
     }
   },
   {
@@ -192,7 +205,8 @@
       "fr": "Yeux étoilés, waouh",
       "pt-BR": "Olhos de estrela, uau",
       "ru": "Глаза-звёзды, вау",
-      "zh-Hans": "星星眼, 哇"
+      "zh-Hans": "星星眼, 哇",
+      "it": "Occhi a stella, wow"
     }
   },
   {
@@ -206,7 +220,8 @@
       "fr": "Bisou, baiser",
       "pt-BR": "Beijo, smack",
       "ru": "Поцелуй, чмок",
-      "zh-Hans": "飞吻, 亲亲"
+      "zh-Hans": "飞吻, 亲亲",
+      "it": "Bacio, smack"
     }
   },
   {
@@ -220,7 +235,8 @@
       "fr": "Miam, délicieux",
       "pt-BR": "Delícia, hmm",
       "ru": "Вкусно, ням",
-      "zh-Hans": "好吃, 美味"
+      "zh-Hans": "好吃, 美味",
+      "it": "Gnam, buono"
     }
   },
   {
@@ -234,7 +250,8 @@
       "fr": "Langue tirée, blague",
       "pt-BR": "Língua de fora, zoeira",
       "ru": "Язык, шучу",
-      "zh-Hans": "吐舌, 调皮"
+      "zh-Hans": "吐舌, 调皮",
+      "it": "Linguaccia, scherzo"
     }
   },
   {
@@ -248,7 +265,8 @@
       "fr": "Dingue, fou",
       "pt-BR": "Maluco, doido",
       "ru": "Чокнутый, дурачусь",
-      "zh-Hans": "搞怪, 疯狂"
+      "zh-Hans": "搞怪, 疯狂",
+      "it": "Buffo, pazzo"
     }
   },
   {
@@ -262,7 +280,8 @@
       "fr": "Tête à fric, riche",
       "pt-BR": "Cara de dinheiro, rico",
       "ru": "Деньги в глазах, богач",
-      "zh-Hans": "财迷, 有钱"
+      "zh-Hans": "财迷, 有钱",
+      "it": "Faccia da soldi, ricco"
     }
   },
   {
@@ -276,7 +295,8 @@
       "fr": "Câlin, merci",
       "pt-BR": "Abraço, obrigado",
       "ru": "Обнимаю, спасибо",
-      "zh-Hans": "拥抱, 谢谢"
+      "zh-Hans": "拥抱, 谢谢",
+      "it": "Abbraccio, grazie"
     }
   },
   {
@@ -290,7 +310,8 @@
       "fr": "Chut, silence",
       "pt-BR": "Psiu, silêncio",
       "ru": "Тсс, тихо",
-      "zh-Hans": "嘘, 安静"
+      "zh-Hans": "嘘, 安静",
+      "it": "Silenzio, zitto"
     }
   },
   {
@@ -304,7 +325,8 @@
       "fr": "Réflexion, hum",
       "pt-BR": "Pensando, hmm",
       "ru": "Думаю, хм",
-      "zh-Hans": "思考, 嗯"
+      "zh-Hans": "思考, 嗯",
+      "it": "Pensieroso, mmm"
     }
   },
   {
@@ -318,7 +340,8 @@
       "fr": "Neutre, bof",
       "pt-BR": "Neutro, tanto faz",
       "ru": "Нейтрально, ну такое",
-      "zh-Hans": "无语, 平淡"
+      "zh-Hans": "无语, 平淡",
+      "it": "Neutro, boh"
     }
   },
   {
@@ -332,7 +355,8 @@
       "fr": "Sourire en coin, malin",
       "pt-BR": "Sorriso maroto, esperto",
       "ru": "Ухмылка, хитро",
-      "zh-Hans": "得意, 坏笑"
+      "zh-Hans": "得意, 坏笑",
+      "it": "Ghigno, furbo"
     }
   },
   {
@@ -346,7 +370,8 @@
       "fr": "Yeux au ciel, peu importe",
       "pt-BR": "Revirar os olhos, tanto faz",
       "ru": "Закатил глаза, ну да",
-      "zh-Hans": "翻白眼, 随便"
+      "zh-Hans": "翻白眼, 随便",
+      "it": "Occhi al cielo, vabbè"
     }
   },
   {
@@ -360,7 +385,8 @@
       "fr": "Grimace, gênant",
       "pt-BR": "Careta, constrangido",
       "ru": "Гримаса, неловко",
-      "zh-Hans": "龇牙, 尴尬"
+      "zh-Hans": "龇牙, 尴尬",
+      "it": "Smorfia, imbarazzo"
     }
   },
   {
@@ -374,7 +400,8 @@
       "fr": "Endormi, fatigué",
       "pt-BR": "Dormindo, cansado",
       "ru": "Сплю, устал",
-      "zh-Hans": "睡觉, 困"
+      "zh-Hans": "睡觉, 困",
+      "it": "Dormire, stanco"
     }
   },
   {
@@ -388,7 +415,8 @@
       "fr": "Malade, beurk",
       "pt-BR": "Enjoado, nojo",
       "ru": "Тошнит, фу",
-      "zh-Hans": "恶心, 想吐"
+      "zh-Hans": "恶心, 想吐",
+      "it": "Nausea, schifo"
     }
   },
   {
@@ -402,7 +430,8 @@
       "fr": "Chaud, en sueur",
       "pt-BR": "Calor, suando",
       "ru": "Жарко, потею",
-      "zh-Hans": "好热, 流汗"
+      "zh-Hans": "好热, 流汗",
+      "it": "Caldo, sudato"
     }
   },
   {
@@ -416,7 +445,8 @@
       "fr": "Froid, gelé",
       "pt-BR": "Frio, congelando",
       "ru": "Холодно, замёрз",
-      "zh-Hans": "好冷, 冻僵"
+      "zh-Hans": "好冷, 冻僵",
+      "it": "Freddo, gelato"
     }
   },
   {
@@ -430,7 +460,8 @@
       "fr": "Époustouflé, choc",
       "pt-BR": "Mente explodida, choque",
       "ru": "Взрыв мозга, шок",
-      "zh-Hans": "震惊, 脑洞大开"
+      "zh-Hans": "震惊, 脑洞大开",
+      "it": "Testa che esplode, shock"
     }
   },
   {
@@ -444,7 +475,8 @@
       "fr": "Cow-boy, chapeau",
       "pt-BR": "Caubói, chapéu",
       "ru": "Ковбой, шляпа",
-      "zh-Hans": "牛仔, 帽子"
+      "zh-Hans": "牛仔, 帽子",
+      "it": "Cowboy, yeehaw"
     }
   },
   {
@@ -458,7 +490,8 @@
       "fr": "Tête de fête, fêter",
       "pt-BR": "Cara de festa, comemorar",
       "ru": "Праздник, отмечаем",
-      "zh-Hans": "庆祝, 派对"
+      "zh-Hans": "庆祝, 派对",
+      "it": "Festa, festeggiare"
     }
   },
   {
@@ -472,7 +505,8 @@
       "fr": "Cool, lunettes de soleil",
       "pt-BR": "Maneiro, óculos escuros",
       "ru": "Круто, тёмные очки",
-      "zh-Hans": "酷, 墨镜"
+      "zh-Hans": "酷, 墨镜",
+      "it": "Figo, occhiali da sole"
     }
   },
   {
@@ -486,7 +520,8 @@
       "fr": "Intello, lunettes",
       "pt-BR": "Nerd, óculos",
       "ru": "Ботан, очки",
-      "zh-Hans": "书呆子, 眼镜"
+      "zh-Hans": "书呆子, 眼镜",
+      "it": "Secchione, occhiali"
     }
   },
   {
@@ -500,7 +535,8 @@
       "fr": "Surpris, oh",
       "pt-BR": "Surpreso, oh",
       "ru": "Удивлён, ого",
-      "zh-Hans": "惊讶, 哦"
+      "zh-Hans": "惊讶, 哦",
+      "it": "Sorpreso, oh"
     }
   },
   {
@@ -514,7 +550,8 @@
       "fr": "Gêné, oups",
       "pt-BR": "Envergonhado, ops",
       "ru": "Смущён, упс",
-      "zh-Hans": "尴尬, 哎呀"
+      "zh-Hans": "尴尬, 哎呀",
+      "it": "Imbarazzato, ops"
     }
   },
   {
@@ -528,7 +565,8 @@
       "fr": "Supplier, s'il te plaît",
       "pt-BR": "Súplica, por favor",
       "ru": "Умоляю, пожалуйста",
-      "zh-Hans": "恳求, 拜托"
+      "zh-Hans": "恳求, 拜托",
+      "it": "Supplica, per favore"
     }
   },
   {
@@ -542,7 +580,8 @@
       "fr": "Pleurer, triste",
       "pt-BR": "Chorando, triste",
       "ru": "Плачу, грустно",
-      "zh-Hans": "哭, 难过"
+      "zh-Hans": "哭, 难过",
+      "it": "Pianto, triste"
     }
   },
   {
@@ -556,7 +595,8 @@
       "fr": "Sanglots, larmes",
       "pt-BR": "Aos prantos, lágrimas",
       "ru": "Рыдаю, слёзы",
-      "zh-Hans": "大哭, 眼泪"
+      "zh-Hans": "大哭, 眼泪",
+      "it": "Singhiozzo, lacrime"
     }
   },
   {
@@ -570,7 +610,8 @@
       "fr": "Cri, peur",
       "pt-BR": "Grito, medo",
       "ru": "Крик, страшно",
-      "zh-Hans": "尖叫, 害怕"
+      "zh-Hans": "尖叫, 害怕",
+      "it": "Urlo, spaventato"
     }
   },
   {
@@ -584,7 +625,8 @@
       "fr": "Rage, en colère",
       "pt-BR": "Raiva, bravo",
       "ru": "Ярость, злой",
-      "zh-Hans": "愤怒, 生气"
+      "zh-Hans": "愤怒, 生气",
+      "it": "Rabbia, arrabbiato"
     }
   },
   {
@@ -598,7 +640,8 @@
       "fr": "Jurons, furieux",
       "pt-BR": "Xingando, furioso",
       "ru": "Ругаюсь, в бешенстве",
-      "zh-Hans": "骂人, 暴怒"
+      "zh-Hans": "骂人, 暴怒",
+      "it": "Imprecazioni, furioso"
     }
   },
   {
@@ -612,7 +655,8 @@
       "fr": "Diable, méchant",
       "pt-BR": "Diabo, malvado",
       "ru": "Чёрт, злодей",
-      "zh-Hans": "恶魔, 坏"
+      "zh-Hans": "恶魔, 坏",
+      "it": "Diavolo, cattivo"
     }
   },
   {
@@ -626,7 +670,8 @@
       "fr": "Crâne, mort",
       "pt-BR": "Caveira, morto",
       "ru": "Череп, мёртв",
-      "zh-Hans": "骷髅, 死了"
+      "zh-Hans": "骷髅, 死了",
+      "it": "Teschio, morto"
     }
   },
   {
@@ -640,7 +685,8 @@
       "fr": "Caca, crotte",
       "pt-BR": "Cocô, droga",
       "ru": "Какашка, отстой",
-      "zh-Hans": "便便, 糟糕"
+      "zh-Hans": "便便, 糟糕",
+      "it": "Cacca, ops"
     }
   },
   {
@@ -654,7 +700,8 @@
       "fr": "Clown, idiot",
       "pt-BR": "Palhaço, bobo",
       "ru": "Клоун, дурак",
-      "zh-Hans": "小丑, 傻瓜"
+      "zh-Hans": "小丑, 傻瓜",
+      "it": "Pagliaccio, sciocco"
     }
   },
   {
@@ -668,7 +715,8 @@
       "fr": "Fantôme, bouh",
       "pt-BR": "Fantasma, bu",
       "ru": "Призрак, бу",
-      "zh-Hans": "幽灵, 鬼"
+      "zh-Hans": "幽灵, 鬼",
+      "it": "Fantasma, buu"
     }
   },
   {
@@ -682,7 +730,8 @@
       "fr": "Extraterrestre, espace",
       "pt-BR": "Alienígena, espaço",
       "ru": "Пришелец, космос",
-      "zh-Hans": "外星人, 太空"
+      "zh-Hans": "外星人, 太空",
+      "it": "Alieno, spazio"
     }
   },
   {
@@ -696,7 +745,8 @@
       "fr": "Robot, bot",
       "pt-BR": "Robô, bot",
       "ru": "Робот, бот",
-      "zh-Hans": "机器人, 机器"
+      "zh-Hans": "机器人, 机器",
+      "it": "Robot, bot"
     }
   },
   {
@@ -710,7 +760,8 @@
       "fr": "Ne rien voir, singe",
       "pt-BR": "Não vejo, macaco",
       "ru": "Не вижу, обезьяна",
-      "zh-Hans": "非礼勿视, 猴子"
+      "zh-Hans": "非礼勿视, 猴子",
+      "it": "Non vedo, scimmia"
     }
   },
   {
@@ -724,7 +775,8 @@
       "fr": "Salut, coucou",
       "pt-BR": "Aceno, olá",
       "ru": "Машу, привет",
-      "zh-Hans": "挥手, 你好"
+      "zh-Hans": "挥手, 你好",
+      "it": "Saluto, ciao"
     }
   },
   {
@@ -738,7 +790,8 @@
       "fr": "OK, parfait",
       "pt-BR": "OK, perfeito",
       "ru": "Окей, отлично",
-      "zh-Hans": "好的, 完美"
+      "zh-Hans": "好的, 完美",
+      "it": "OK, perfetto"
     }
   },
   {
@@ -752,7 +805,8 @@
       "fr": "Paix, victoire",
       "pt-BR": "Paz, vitória",
       "ru": "Мир, победа",
-      "zh-Hans": "胜利, 耶"
+      "zh-Hans": "胜利, 耶",
+      "it": "Pace, vittoria"
     }
   },
   {
@@ -766,7 +820,8 @@
       "fr": "Doigts croisés, chance",
       "pt-BR": "Dedos cruzados, sorte",
       "ru": "Скрестил пальцы, удача",
-      "zh-Hans": "祈祷好运, 运气"
+      "zh-Hans": "祈祷好运, 运气",
+      "it": "Dita incrociate, fortuna"
     }
   },
   {
@@ -780,7 +835,8 @@
       "fr": "Je t'aime, signe",
       "pt-BR": "Te amo, gesto",
       "ru": "Люблю тебя, жест",
-      "zh-Hans": "爱你, 手势"
+      "zh-Hans": "爱你, 手势",
+      "it": "Ti amo, segno"
     }
   },
   {
@@ -794,7 +850,8 @@
       "fr": "Rock, métal",
       "pt-BR": "Rock, metal",
       "ru": "Рок, коза",
-      "zh-Hans": "摇滚, 金属"
+      "zh-Hans": "摇滚, 金属",
+      "it": "Rock, metal"
     }
   },
   {
@@ -808,7 +865,8 @@
       "fr": "Appelle-moi, shaka",
       "pt-BR": "Me liga, hang loose",
       "ru": "Позвони, шака",
-      "zh-Hans": "打给我, 电话"
+      "zh-Hans": "打给我, 电话",
+      "it": "Chiamami, shaka"
     }
   },
   {
@@ -822,7 +880,8 @@
       "fr": "Pointer à gauche, ça",
       "pt-BR": "Apontar à esquerda, isso",
       "ru": "Влево, это",
-      "zh-Hans": "指左, 这个"
+      "zh-Hans": "指左, 这个",
+      "it": "Indica a sinistra, questo"
     }
   },
   {
@@ -836,7 +895,8 @@
       "fr": "Pointer à droite, là",
       "pt-BR": "Apontar à direita, aquilo",
       "ru": "Вправо, то",
-      "zh-Hans": "指右, 那个"
+      "zh-Hans": "指右, 那个",
+      "it": "Indica a destra, quello"
     }
   },
   {
@@ -850,7 +910,8 @@
       "fr": "Pointer en haut, dessus",
       "pt-BR": "Apontar para cima, acima",
       "ru": "Вверх, выше",
-      "zh-Hans": "指上, 上面"
+      "zh-Hans": "指上, 上面",
+      "it": "Indica in alto, sopra"
     }
   },
   {
@@ -864,7 +925,8 @@
       "fr": "Pointer en bas, dessous",
       "pt-BR": "Apontar para baixo, abaixo",
       "ru": "Вниз, ниже",
-      "zh-Hans": "指下, 下面"
+      "zh-Hans": "指下, 下面",
+      "it": "Indica in basso, sotto"
     }
   },
   {
@@ -878,7 +940,8 @@
       "fr": "Pouce levé, j'aime",
       "pt-BR": "Joinha, curti",
       "ru": "Палец вверх, лайк",
-      "zh-Hans": "点赞, 好"
+      "zh-Hans": "点赞, 好",
+      "it": "Pollice su, mi piace"
     }
   },
   {
@@ -892,7 +955,8 @@
       "fr": "Pouce baissé, je n'aime pas",
       "pt-BR": "Polegar para baixo, não curti",
       "ru": "Палец вниз, дизлайк",
-      "zh-Hans": "踩, 差"
+      "zh-Hans": "踩, 差",
+      "it": "Pollice giù, non mi piace"
     }
   },
   {
@@ -906,7 +970,8 @@
       "fr": "Poing levé, force",
       "pt-BR": "Punho erguido, força",
       "ru": "Кулак вверх, сила",
-      "zh-Hans": "举拳, 力量"
+      "zh-Hans": "举拳, 力量",
+      "it": "Pugno alzato, potere"
     }
   },
   {
@@ -920,7 +985,8 @@
       "fr": "Check du poing, coup",
       "pt-BR": "Soquinho, soco",
       "ru": "Кулачок, удар",
-      "zh-Hans": "碰拳, 出拳"
+      "zh-Hans": "碰拳, 出拳",
+      "it": "Pugno contro pugno, colpo"
     }
   },
   {
@@ -934,7 +1000,8 @@
       "fr": "Applaudir, bravo",
       "pt-BR": "Palmas, bravo",
       "ru": "Аплодисменты, браво",
-      "zh-Hans": "鼓掌, 棒"
+      "zh-Hans": "鼓掌, 棒",
+      "it": "Applauso, bravo"
     }
   },
   {
@@ -948,7 +1015,8 @@
       "fr": "Mains levées, hourra",
       "pt-BR": "Mãos para cima, viva",
       "ru": "Руки вверх, ура",
-      "zh-Hans": "举手, 万岁"
+      "zh-Hans": "举手, 万岁",
+      "it": "Mani alzate, evviva"
     }
   },
   {
@@ -962,7 +1030,8 @@
       "fr": "S'il te plaît, merci",
       "pt-BR": "Por favor, obrigado",
       "ru": "Пожалуйста, спасибо",
-      "zh-Hans": "拜托, 感谢"
+      "zh-Hans": "拜托, 感谢",
+      "it": "Per favore, grazie"
     }
   },
   {
@@ -976,7 +1045,8 @@
       "fr": "Poignée de main, accord",
       "pt-BR": "Aperto de mão, fechado",
       "ru": "Рукопожатие, договор",
-      "zh-Hans": "握手, 成交"
+      "zh-Hans": "握手, 成交",
+      "it": "Stretta di mano, affare"
     }
   },
   {
@@ -990,7 +1060,8 @@
       "fr": "Muscle, fort",
       "pt-BR": "Músculo, forte",
       "ru": "Бицепс, сильный",
-      "zh-Hans": "肌肉, 强"
+      "zh-Hans": "肌肉, 强",
+      "it": "Muscolo, forte"
     }
   },
   {
@@ -1004,7 +1075,8 @@
       "fr": "Yeux, regarde",
       "pt-BR": "Olhos, olha",
       "ru": "Глаза, смотри",
-      "zh-Hans": "眼睛, 看"
+      "zh-Hans": "眼睛, 看",
+      "it": "Occhi, guarda"
     }
   },
   {
@@ -1018,7 +1090,8 @@
       "fr": "Cerveau, malin",
       "pt-BR": "Cérebro, esperto",
       "ru": "Мозг, умный",
-      "zh-Hans": "大脑, 聪明"
+      "zh-Hans": "大脑, 聪明",
+      "it": "Cervello, intelligente"
     }
   },
   {
@@ -1032,7 +1105,8 @@
       "fr": "Haussement, aucune idée",
       "pt-BR": "Dar de ombros, sei lá",
       "ru": "Пожал плечами, не знаю",
-      "zh-Hans": "耸肩, 不知道"
+      "zh-Hans": "耸肩, 不知道",
+      "it": "Spallucce, boh"
     }
   },
   {
@@ -1046,7 +1120,8 @@
       "fr": "Facepalm, oh non",
       "pt-BR": "Facepalm, ai não",
       "ru": "Фейспалм, о нет",
-      "zh-Hans": "捂脸, 无语"
+      "zh-Hans": "捂脸, 无语",
+      "it": "Facepalm, oh no"
     }
   },
   {
@@ -1060,7 +1135,8 @@
       "fr": "Chien, chiot",
       "pt-BR": "Cachorro, filhote",
       "ru": "Собака, щенок",
-      "zh-Hans": "狗, 小狗"
+      "zh-Hans": "狗, 小狗",
+      "it": "Cane, cucciolo"
     }
   },
   {
@@ -1074,7 +1150,8 @@
       "fr": "Chat, chaton",
       "pt-BR": "Gato, gatinho",
       "ru": "Кошка, котёнок",
-      "zh-Hans": "猫, 小猫"
+      "zh-Hans": "猫, 小猫",
+      "it": "Gatto, gattino"
     }
   },
   {
@@ -1088,7 +1165,8 @@
       "fr": "Souris, rongeur",
       "pt-BR": "Rato, roedor",
       "ru": "Мышь, пи-пи",
-      "zh-Hans": "老鼠, 鼠"
+      "zh-Hans": "老鼠, 鼠",
+      "it": "Topo, squit"
     }
   },
   {
@@ -1102,7 +1180,8 @@
       "fr": "Lapin, lapinou",
       "pt-BR": "Coelho, coelhinho",
       "ru": "Кролик, зайчик",
-      "zh-Hans": "兔子, 小兔"
+      "zh-Hans": "兔子, 小兔",
+      "it": "Coniglio, coniglietto"
     }
   },
   {
@@ -1116,7 +1195,8 @@
       "fr": "Renard, rusé",
       "pt-BR": "Raposa, esperta",
       "ru": "Лиса, хитрая",
-      "zh-Hans": "狐狸, 狡猾"
+      "zh-Hans": "狐狸, 狡猾",
+      "it": "Volpe, furba"
     }
   },
   {
@@ -1130,7 +1210,8 @@
       "fr": "Ours, nounours",
       "pt-BR": "Urso, ursinho",
       "ru": "Медведь, мишка",
-      "zh-Hans": "熊, 小熊"
+      "zh-Hans": "熊, 小熊",
+      "it": "Orso, orsetto"
     }
   },
   {
@@ -1144,7 +1225,8 @@
       "fr": "Panda, bambou",
       "pt-BR": "Panda, bambu",
       "ru": "Панда, бамбук",
-      "zh-Hans": "熊猫, 竹子"
+      "zh-Hans": "熊猫, 竹子",
+      "it": "Panda, bambù"
     }
   },
   {
@@ -1158,7 +1240,8 @@
       "fr": "Tigre, rugissement",
       "pt-BR": "Tigre, rugido",
       "ru": "Тигр, рык",
-      "zh-Hans": "老虎, 吼"
+      "zh-Hans": "老虎, 吼",
+      "it": "Tigre, ruggito"
     }
   },
   {
@@ -1172,7 +1255,8 @@
       "fr": "Lion, roi",
       "pt-BR": "Leão, rei",
       "ru": "Лев, царь",
-      "zh-Hans": "狮子, 王"
+      "zh-Hans": "狮子, 王",
+      "it": "Leone, re"
     }
   },
   {
@@ -1186,7 +1270,8 @@
       "fr": "Vache, meuh",
       "pt-BR": "Vaca, mu",
       "ru": "Корова, му",
-      "zh-Hans": "奶牛, 哞"
+      "zh-Hans": "奶牛, 哞",
+      "it": "Mucca, muu"
     }
   },
   {
@@ -1200,7 +1285,8 @@
       "fr": "Grenouille, coâ",
       "pt-BR": "Sapo, croac",
       "ru": "Лягушка, ква",
-      "zh-Hans": "青蛙, 呱"
+      "zh-Hans": "青蛙, 呱",
+      "it": "Rana, cra cra"
     }
   },
   {
@@ -1214,7 +1300,8 @@
       "fr": "Singe, ouistiti",
       "pt-BR": "Macaco, mico",
       "ru": "Обезьяна, мартышка",
-      "zh-Hans": "猴子, 猴"
+      "zh-Hans": "猴子, 猴",
+      "it": "Scimmia, primate"
     }
   },
   {
@@ -1228,7 +1315,8 @@
       "fr": "Poule, poulet",
       "pt-BR": "Galinha, frango",
       "ru": "Курица, цыплёнок",
-      "zh-Hans": "鸡, 母鸡"
+      "zh-Hans": "鸡, 母鸡",
+      "it": "Pollo, gallina"
     }
   },
   {
@@ -1242,7 +1330,8 @@
       "fr": "Manchot, glace",
       "pt-BR": "Pinguim, gelo",
       "ru": "Пингвин, лёд",
-      "zh-Hans": "企鹅, 冰"
+      "zh-Hans": "企鹅, 冰",
+      "it": "Pinguino, ghiaccio"
     }
   },
   {
@@ -1256,7 +1345,8 @@
       "fr": "Aigle, oiseau",
       "pt-BR": "Águia, ave",
       "ru": "Орёл, птица",
-      "zh-Hans": "老鹰, 鸟"
+      "zh-Hans": "老鹰, 鸟",
+      "it": "Aquila, uccello"
     }
   },
   {
@@ -1270,7 +1360,8 @@
       "fr": "Hibou, sage",
       "pt-BR": "Coruja, sábia",
       "ru": "Сова, мудрая",
-      "zh-Hans": "猫头鹰, 智慧"
+      "zh-Hans": "猫头鹰, 智慧",
+      "it": "Gufo, saggio"
     }
   },
   {
@@ -1284,7 +1375,8 @@
       "fr": "Licorne, magie",
       "pt-BR": "Unicórnio, magia",
       "ru": "Единорог, магия",
-      "zh-Hans": "独角兽, 魔法"
+      "zh-Hans": "独角兽, 魔法",
+      "it": "Unicorno, magia"
     }
   },
   {
@@ -1298,7 +1390,8 @@
       "fr": "Abeille, miel",
       "pt-BR": "Abelha, mel",
       "ru": "Пчела, мёд",
-      "zh-Hans": "蜜蜂, 蜂蜜"
+      "zh-Hans": "蜜蜂, 蜂蜜",
+      "it": "Ape, miele"
     }
   },
   {
@@ -1312,7 +1405,8 @@
       "fr": "Papillon, joli",
       "pt-BR": "Borboleta, bonita",
       "ru": "Бабочка, красивая",
-      "zh-Hans": "蝴蝶, 漂亮"
+      "zh-Hans": "蝴蝶, 漂亮",
+      "it": "Farfalla, carina"
     }
   },
   {
@@ -1326,7 +1420,8 @@
       "fr": "Tortue, lente",
       "pt-BR": "Tartaruga, lenta",
       "ru": "Черепаха, медленно",
-      "zh-Hans": "乌龟, 慢"
+      "zh-Hans": "乌龟, 慢",
+      "it": "Tartaruga, lenta"
     }
   },
   {
@@ -1340,7 +1435,8 @@
       "fr": "Serpent, vipère",
       "pt-BR": "Cobra, serpente",
       "ru": "Змея, шипит",
-      "zh-Hans": "蛇, 嘶"
+      "zh-Hans": "蛇, 嘶",
+      "it": "Serpente, sss"
     }
   },
   {
@@ -1354,7 +1450,8 @@
       "fr": "Pieuvre, mer",
       "pt-BR": "Polvo, mar",
       "ru": "Осьминог, море",
-      "zh-Hans": "章鱼, 海"
+      "zh-Hans": "章鱼, 海",
+      "it": "Polpo, mare"
     }
   },
   {
@@ -1368,7 +1465,8 @@
       "fr": "Dauphin, océan",
       "pt-BR": "Golfinho, oceano",
       "ru": "Дельфин, океан",
-      "zh-Hans": "海豚, 海洋"
+      "zh-Hans": "海豚, 海洋",
+      "it": "Delfino, mare"
     }
   },
   {
@@ -1382,7 +1480,8 @@
       "fr": "Requin, danger",
       "pt-BR": "Tubarão, perigo",
       "ru": "Акула, опасность",
-      "zh-Hans": "鲨鱼, 危险"
+      "zh-Hans": "鲨鱼, 危险",
+      "it": "Squalo, pericolo"
     }
   },
   {
@@ -1396,7 +1495,8 @@
       "fr": "Dinosaure, T-Rex",
       "pt-BR": "Dinossauro, T-Rex",
       "ru": "Динозавр, тираннозавр",
-      "zh-Hans": "恐龙, 霸王龙"
+      "zh-Hans": "恐龙, 霸王龙",
+      "it": "Dinosauro, T-Rex"
     }
   },
   {
@@ -1410,7 +1510,8 @@
       "fr": "Dragon, mythe",
       "pt-BR": "Dragão, mito",
       "ru": "Дракон, миф",
-      "zh-Hans": "龙, 神话"
+      "zh-Hans": "龙, 神话",
+      "it": "Drago, mito"
     }
   },
   {
@@ -1424,7 +1525,8 @@
       "fr": "Cactus, désert",
       "pt-BR": "Cacto, deserto",
       "ru": "Кактус, пустыня",
-      "zh-Hans": "仙人掌, 沙漠"
+      "zh-Hans": "仙人掌, 沙漠",
+      "it": "Cactus, deserto"
     }
   },
   {
@@ -1438,7 +1540,8 @@
       "fr": "Arbre, forêt",
       "pt-BR": "Árvore, floresta",
       "ru": "Дерево, лес",
-      "zh-Hans": "树, 森林"
+      "zh-Hans": "树, 森林",
+      "it": "Albero, foresta"
     }
   },
   {
@@ -1452,7 +1555,8 @@
       "fr": "Palmier, plage",
       "pt-BR": "Palmeira, praia",
       "ru": "Пальма, пляж",
-      "zh-Hans": "棕榈树, 海滩"
+      "zh-Hans": "棕榈树, 海滩",
+      "it": "Palma, spiaggia"
     }
   },
   {
@@ -1466,7 +1570,8 @@
       "fr": "Trèfle, chance",
       "pt-BR": "Trevo, sorte",
       "ru": "Клевер, удача",
-      "zh-Hans": "四叶草, 幸运"
+      "zh-Hans": "四叶草, 幸运",
+      "it": "Quadrifoglio, fortuna"
     }
   },
   {
@@ -1480,7 +1585,8 @@
       "fr": "Rose, fleur",
       "pt-BR": "Rosa, flor",
       "ru": "Роза, цветок",
-      "zh-Hans": "玫瑰, 花"
+      "zh-Hans": "玫瑰, 花",
+      "it": "Rosa, fiore"
     }
   },
   {
@@ -1494,7 +1600,8 @@
       "fr": "Tournesol, été",
       "pt-BR": "Girassol, verão",
       "ru": "Подсолнух, лето",
-      "zh-Hans": "向日葵, 夏天"
+      "zh-Hans": "向日葵, 夏天",
+      "it": "Girasole, estate"
     }
   },
   {
@@ -1508,7 +1615,8 @@
       "fr": "Fleur de cerisier, printemps",
       "pt-BR": "Flor de cerejeira, primavera",
       "ru": "Сакура, весна",
-      "zh-Hans": "樱花, 春天"
+      "zh-Hans": "樱花, 春天",
+      "it": "Fiore di ciliegio, primavera"
     }
   },
   {
@@ -1522,7 +1630,8 @@
       "fr": "Feuille, automne",
       "pt-BR": "Folha, outono",
       "ru": "Лист, осень",
-      "zh-Hans": "枫叶, 秋天"
+      "zh-Hans": "枫叶, 秋天",
+      "it": "Foglia, autunno"
     }
   },
   {
@@ -1536,7 +1645,8 @@
       "fr": "Soleil, ensoleillé",
       "pt-BR": "Sol, ensolarado",
       "ru": "Солнце, ясно",
-      "zh-Hans": "太阳, 晴"
+      "zh-Hans": "太阳, 晴",
+      "it": "Sole, soleggiato"
     }
   },
   {
@@ -1550,7 +1660,8 @@
       "fr": "Lune, nuit",
       "pt-BR": "Lua, noite",
       "ru": "Луна, ночь",
-      "zh-Hans": "月亮, 夜晚"
+      "zh-Hans": "月亮, 夜晚",
+      "it": "Luna, notte"
     }
   },
   {
@@ -1564,7 +1675,8 @@
       "fr": "Étoile, favori",
       "pt-BR": "Estrela, favorito",
       "ru": "Звезда, избранное",
-      "zh-Hans": "星星, 收藏"
+      "zh-Hans": "星星, 收藏",
+      "it": "Stella, preferito"
     }
   },
   {
@@ -1578,7 +1690,8 @@
       "fr": "Éclair, rapide",
       "pt-BR": "Raio, rápido",
       "ru": "Молния, быстро",
-      "zh-Hans": "闪电, 快"
+      "zh-Hans": "闪电, 快",
+      "it": "Fulmine, veloce"
     }
   },
   {
@@ -1592,7 +1705,8 @@
       "fr": "Feu, flamme",
       "pt-BR": "Fogo, chama",
       "ru": "Огонь, пламя",
-      "zh-Hans": "火, 火焰"
+      "zh-Hans": "火, 火焰",
+      "it": "Fuoco, fiamma"
     }
   },
   {
@@ -1606,7 +1720,8 @@
       "fr": "Goutte, eau",
       "pt-BR": "Gota, água",
       "ru": "Капля, вода",
-      "zh-Hans": "水滴, 水"
+      "zh-Hans": "水滴, 水",
+      "it": "Goccia, acqua"
     }
   },
   {
@@ -1620,7 +1735,8 @@
       "fr": "Vague, océan",
       "pt-BR": "Onda, oceano",
       "ru": "Волна, океан",
-      "zh-Hans": "海浪, 大海"
+      "zh-Hans": "海浪, 大海",
+      "it": "Onda, oceano"
     }
   },
   {
@@ -1634,7 +1750,8 @@
       "fr": "Arc-en-ciel, couleurs",
       "pt-BR": "Arco-íris, cores",
       "ru": "Радуга, цвета",
-      "zh-Hans": "彩虹, 颜色"
+      "zh-Hans": "彩虹, 颜色",
+      "it": "Arcobaleno, colori"
     }
   },
   {
@@ -1648,7 +1765,8 @@
       "fr": "Flocon, hiver",
       "pt-BR": "Floco de neve, inverno",
       "ru": "Снежинка, зима",
-      "zh-Hans": "雪花, 冬天"
+      "zh-Hans": "雪花, 冬天",
+      "it": "Fiocco di neve, inverno"
     }
   },
   {
@@ -1662,7 +1780,8 @@
       "fr": "Nuage, ciel",
       "pt-BR": "Nuvem, céu",
       "ru": "Облако, небо",
-      "zh-Hans": "云, 天空"
+      "zh-Hans": "云, 天空",
+      "it": "Nuvola, cielo"
     }
   },
   {
@@ -1676,7 +1795,8 @@
       "fr": "Terre, monde",
       "pt-BR": "Terra, mundo",
       "ru": "Земля, мир",
-      "zh-Hans": "地球, 世界"
+      "zh-Hans": "地球, 世界",
+      "it": "Terra, mondo"
     }
   },
   {
@@ -1690,7 +1810,8 @@
       "fr": "Pomme, fruit",
       "pt-BR": "Maçã, fruta",
       "ru": "Яблоко, фрукт",
-      "zh-Hans": "苹果, 水果"
+      "zh-Hans": "苹果, 水果",
+      "it": "Mela, frutta"
     }
   },
   {
@@ -1704,7 +1825,8 @@
       "fr": "Banane, fruit",
       "pt-BR": "Banana, fruta",
       "ru": "Банан, фрукт",
-      "zh-Hans": "香蕉, 水果"
+      "zh-Hans": "香蕉, 水果",
+      "it": "Banana, frutta"
     }
   },
   {
@@ -1718,7 +1840,8 @@
       "fr": "Pastèque, été",
       "pt-BR": "Melancia, verão",
       "ru": "Арбуз, лето",
-      "zh-Hans": "西瓜, 夏天"
+      "zh-Hans": "西瓜, 夏天",
+      "it": "Anguria, estate"
     }
   },
   {
@@ -1732,7 +1855,8 @@
       "fr": "Raisin, fruit",
       "pt-BR": "Uvas, fruta",
       "ru": "Виноград, фрукт",
-      "zh-Hans": "葡萄, 水果"
+      "zh-Hans": "葡萄, 水果",
+      "it": "Uva, frutta"
     }
   },
   {
@@ -1746,7 +1870,8 @@
       "fr": "Fraise, baie",
       "pt-BR": "Morango, fruta",
       "ru": "Клубника, ягода",
-      "zh-Hans": "草莓, 莓"
+      "zh-Hans": "草莓, 莓",
+      "it": "Fragola, bacca"
     }
   },
   {
@@ -1760,7 +1885,8 @@
       "fr": "Cerises, fruit",
       "pt-BR": "Cerejas, fruta",
       "ru": "Вишня, ягода",
-      "zh-Hans": "樱桃, 水果"
+      "zh-Hans": "樱桃, 水果",
+      "it": "Ciliegie, frutta"
     }
   },
   {
@@ -1774,7 +1900,8 @@
       "fr": "Ananas, tropical",
       "pt-BR": "Abacaxi, tropical",
       "ru": "Ананас, тропики",
-      "zh-Hans": "菠萝, 热带"
+      "zh-Hans": "菠萝, 热带",
+      "it": "Ananas, tropicale"
     }
   },
   {
@@ -1788,7 +1915,8 @@
       "fr": "Piment, épicé",
       "pt-BR": "Pimenta, picante",
       "ru": "Перец чили, остро",
-      "zh-Hans": "辣椒, 辣"
+      "zh-Hans": "辣椒, 辣",
+      "it": "Peperoncino, piccante"
     }
   },
   {
@@ -1802,7 +1930,8 @@
       "fr": "Maïs, épi",
       "pt-BR": "Milho, espiga",
       "ru": "Кукуруза, початок",
-      "zh-Hans": "玉米, 粟米"
+      "zh-Hans": "玉米, 粟米",
+      "it": "Mais, pannocchia"
     }
   },
   {
@@ -1816,7 +1945,8 @@
       "fr": "Carotte, légume",
       "pt-BR": "Cenoura, legume",
       "ru": "Морковь, овощ",
-      "zh-Hans": "胡萝卜, 蔬菜"
+      "zh-Hans": "胡萝卜, 蔬菜",
+      "it": "Carota, verdura"
     }
   },
   {
@@ -1830,7 +1960,8 @@
       "fr": "Pain, miche",
       "pt-BR": "Pão, forma",
       "ru": "Хлеб, батон",
-      "zh-Hans": "面包, 吐司"
+      "zh-Hans": "面包, 吐司",
+      "it": "Pane, pagnotta"
     }
   },
   {
@@ -1844,7 +1975,8 @@
       "fr": "Fromage, cliché",
       "pt-BR": "Queijo, brega",
       "ru": "Сыр, сырный",
-      "zh-Hans": "奶酪, 芝士"
+      "zh-Hans": "奶酪, 芝士",
+      "it": "Formaggio, cheese"
     }
   },
   {
@@ -1858,7 +1990,8 @@
       "fr": "Burger, fast-food",
       "pt-BR": "Hambúrguer, lanche",
       "ru": "Бургер, фастфуд",
-      "zh-Hans": "汉堡, 快餐"
+      "zh-Hans": "汉堡, 快餐",
+      "it": "Hamburger, fast food"
     }
   },
   {
@@ -1872,7 +2005,8 @@
       "fr": "Frites, patates",
       "pt-BR": "Batata frita, fritas",
       "ru": "Картошка фри, фри",
-      "zh-Hans": "薯条, 炸薯条"
+      "zh-Hans": "薯条, 炸薯条",
+      "it": "Patatine, fritte"
     }
   },
   {
@@ -1886,7 +2020,8 @@
       "fr": "Pizza, part",
       "pt-BR": "Pizza, fatia",
       "ru": "Пицца, кусок",
-      "zh-Hans": "披萨, 一片"
+      "zh-Hans": "披萨, 一片",
+      "it": "Pizza, fetta"
     }
   },
   {
@@ -1900,7 +2035,8 @@
       "fr": "Taco, mexicain",
       "pt-BR": "Taco, mexicano",
       "ru": "Тако, мексиканское",
-      "zh-Hans": "塔可, 墨西哥"
+      "zh-Hans": "塔可, 墨西哥",
+      "it": "Taco, messicano"
     }
   },
   {
@@ -1914,7 +2050,8 @@
       "fr": "Pop-corn, cinéma",
       "pt-BR": "Pipoca, cinema",
       "ru": "Попкорн, кино",
-      "zh-Hans": "爆米花, 电影"
+      "zh-Hans": "爆米花, 电影",
+      "it": "Popcorn, film"
     }
   },
   {
@@ -1928,7 +2065,8 @@
       "fr": "Œuf au plat, petit-déjeuner",
       "pt-BR": "Ovo frito, café da manhã",
       "ru": "Яичница, завтрак",
-      "zh-Hans": "煎蛋, 早餐"
+      "zh-Hans": "煎蛋, 早餐",
+      "it": "Uovo fritto, colazione"
     }
   },
   {
@@ -1942,7 +2080,8 @@
       "fr": "Sushi, japonais",
       "pt-BR": "Sushi, japonês",
       "ru": "Суши, японское",
-      "zh-Hans": "寿司, 日本"
+      "zh-Hans": "寿司, 日本",
+      "it": "Sushi, giapponese"
     }
   },
   {
@@ -1956,7 +2095,8 @@
       "fr": "Glace, sucré",
       "pt-BR": "Sorvete, doce",
       "ru": "Мороженое, сладкое",
-      "zh-Hans": "冰淇淋, 甜"
+      "zh-Hans": "冰淇淋, 甜",
+      "it": "Gelato, dolce"
     }
   },
   {
@@ -1970,7 +2110,8 @@
       "fr": "Donut, beignet",
       "pt-BR": "Rosquinha, doce",
       "ru": "Пончик, сладкое",
-      "zh-Hans": "甜甜圈, 甜点"
+      "zh-Hans": "甜甜圈, 甜点",
+      "it": "Ciambella, dolce"
     }
   },
   {
@@ -1984,7 +2125,8 @@
       "fr": "Cookie, biscuit",
       "pt-BR": "Biscoito, cookie",
       "ru": "Печенье, кукис",
-      "zh-Hans": "曲奇, 饼干"
+      "zh-Hans": "曲奇, 饼干",
+      "it": "Biscotto, cookie"
     }
   },
   {
@@ -1998,7 +2140,8 @@
       "fr": "Gâteau, anniversaire",
       "pt-BR": "Bolo, aniversário",
       "ru": "Торт, день рождения",
-      "zh-Hans": "蛋糕, 生日"
+      "zh-Hans": "蛋糕, 生日",
+      "it": "Torta, compleanno"
     }
   },
   {
@@ -2012,7 +2155,8 @@
       "fr": "Chocolat, sucré",
       "pt-BR": "Chocolate, doce",
       "ru": "Шоколад, сладкое",
-      "zh-Hans": "巧克力, 甜"
+      "zh-Hans": "巧克力, 甜",
+      "it": "Cioccolato, dolce"
     }
   },
   {
@@ -2026,7 +2170,8 @@
       "fr": "Café, thé",
       "pt-BR": "Café, chá",
       "ru": "Кофе, чай",
-      "zh-Hans": "咖啡, 茶"
+      "zh-Hans": "咖啡, 茶",
+      "it": "Caffè, tè"
     }
   },
   {
@@ -2040,7 +2185,8 @@
       "fr": "Soda, cola",
       "pt-BR": "Refrigerante, cola",
       "ru": "Газировка, кола",
-      "zh-Hans": "汽水, 可乐"
+      "zh-Hans": "汽水, 可乐",
+      "it": "Bibita, cola"
     }
   },
   {
@@ -2054,7 +2200,8 @@
       "fr": "Football, but",
       "pt-BR": "Futebol, gol",
       "ru": "Футбол, гол",
-      "zh-Hans": "足球, 进球"
+      "zh-Hans": "足球, 进球",
+      "it": "Pallone, calcio"
     }
   },
   {
@@ -2068,7 +2215,8 @@
       "fr": "Basket, panier",
       "pt-BR": "Basquete, cesta",
       "ru": "Баскетбол, кольцо",
-      "zh-Hans": "篮球, 投篮"
+      "zh-Hans": "篮球, 投篮",
+      "it": "Basket, canestro"
     }
   },
   {
@@ -2082,7 +2230,8 @@
       "fr": "Tennis, raquette",
       "pt-BR": "Tênis, raquete",
       "ru": "Теннис, ракетка",
-      "zh-Hans": "网球, 球拍"
+      "zh-Hans": "网球, 球拍",
+      "it": "Tennis, racchetta"
     }
   },
   {
@@ -2096,7 +2245,8 @@
       "fr": "Gant de boxe, combat",
       "pt-BR": "Luva de boxe, luta",
       "ru": "Боксёрская перчатка, бой",
-      "zh-Hans": "拳击手套, 打架"
+      "zh-Hans": "拳击手套, 打架",
+      "it": "Guantone, lotta"
     }
   },
   {
@@ -2110,7 +2260,8 @@
       "fr": "Trophée, gagnant",
       "pt-BR": "Troféu, vencedor",
       "ru": "Кубок, победитель",
-      "zh-Hans": "奖杯, 冠军"
+      "zh-Hans": "奖杯, 冠军",
+      "it": "Trofeo, vincitore"
     }
   },
   {
@@ -2124,7 +2275,8 @@
       "fr": "Médaille d'or, premier",
       "pt-BR": "Medalha de ouro, primeiro",
       "ru": "Золотая медаль, первый",
-      "zh-Hans": "金牌, 第一"
+      "zh-Hans": "金牌, 第一",
+      "it": "Medaglia d'oro, primo"
     }
   },
   {
@@ -2138,7 +2290,8 @@
       "fr": "Cible, dans le mille",
       "pt-BR": "Alvo, na mosca",
       "ru": "Мишень, в яблочко",
-      "zh-Hans": "靶心, 命中"
+      "zh-Hans": "靶心, 命中",
+      "it": "Bersaglio, centro"
     }
   },
   {
@@ -2152,7 +2305,8 @@
       "fr": "Manette, jeux vidéo",
       "pt-BR": "Controle, games",
       "ru": "Геймпад, игры",
-      "zh-Hans": "手柄, 游戏"
+      "zh-Hans": "手柄, 游戏",
+      "it": "Controller, gaming"
     }
   },
   {
@@ -2166,7 +2320,8 @@
       "fr": "Dé, chance",
       "pt-BR": "Dado, sorte",
       "ru": "Кубик, удача",
-      "zh-Hans": "骰子, 运气"
+      "zh-Hans": "骰子, 运气",
+      "it": "Dadi, fortuna"
     }
   },
   {
@@ -2180,7 +2335,8 @@
       "fr": "Casque, musique",
       "pt-BR": "Fones, música",
       "ru": "Наушники, музыка",
-      "zh-Hans": "耳机, 音乐"
+      "zh-Hans": "耳机, 音乐",
+      "it": "Cuffie, musica"
     }
   },
   {
@@ -2194,7 +2350,8 @@
       "fr": "Micro, chanter",
       "pt-BR": "Microfone, cantar",
       "ru": "Микрофон, петь",
-      "zh-Hans": "麦克风, 唱歌"
+      "zh-Hans": "麦克风, 唱歌",
+      "it": "Microfono, cantare"
     }
   },
   {
@@ -2208,7 +2365,8 @@
       "fr": "Guitare, rock",
       "pt-BR": "Guitarra, rock",
       "ru": "Гитара, рок",
-      "zh-Hans": "吉他, 摇滚"
+      "zh-Hans": "吉他, 摇滚",
+      "it": "Chitarra, rock"
     }
   },
   {
@@ -2222,7 +2380,8 @@
       "fr": "Clap, action",
       "pt-BR": "Claquete, ação",
       "ru": "Хлопушка, мотор",
-      "zh-Hans": "场记板, 开拍"
+      "zh-Hans": "场记板, 开拍",
+      "it": "Ciak, azione"
     }
   },
   {
@@ -2236,7 +2395,8 @@
       "fr": "Appareil photo, photo",
       "pt-BR": "Câmera, foto",
       "ru": "Камера, фото",
-      "zh-Hans": "相机, 照片"
+      "zh-Hans": "相机, 照片",
+      "it": "Fotocamera, foto"
     }
   },
   {
@@ -2250,7 +2410,8 @@
       "fr": "Téléphone, portable",
       "pt-BR": "Celular, telefone",
       "ru": "Телефон, мобильный",
-      "zh-Hans": "手机, 电话"
+      "zh-Hans": "手机, 电话",
+      "it": "Telefono, cellulare"
     }
   },
   {
@@ -2264,7 +2425,8 @@
       "fr": "Portable, ordinateur",
       "pt-BR": "Notebook, computador",
       "ru": "Ноутбук, компьютер",
-      "zh-Hans": "笔记本电脑, 电脑"
+      "zh-Hans": "笔记本电脑, 电脑",
+      "it": "Portatile, computer"
     }
   },
   {
@@ -2278,7 +2440,8 @@
       "fr": "Souris de PC, clic",
       "pt-BR": "Mouse, clique",
       "ru": "Компьютерная мышь, клик",
-      "zh-Hans": "鼠标, 点击"
+      "zh-Hans": "鼠标, 点击",
+      "it": "Mouse, clic"
     }
   },
   {
@@ -2292,7 +2455,8 @@
       "fr": "Ampoule, idée",
       "pt-BR": "Lâmpada, ideia",
       "ru": "Лампочка, идея",
-      "zh-Hans": "灯泡, 主意"
+      "zh-Hans": "灯泡, 主意",
+      "it": "Lampadina, idea"
     }
   },
   {
@@ -2306,7 +2470,8 @@
       "fr": "Batterie, énergie",
       "pt-BR": "Bateria, energia",
       "ru": "Батарея, энергия",
-      "zh-Hans": "电池, 能量"
+      "zh-Hans": "电池, 能量",
+      "it": "Batteria, energia"
     }
   },
   {
@@ -2320,7 +2485,8 @@
       "fr": "Sac d'argent, fric",
       "pt-BR": "Saco de dinheiro, grana",
       "ru": "Мешок денег, наличные",
-      "zh-Hans": "钱袋, 钱"
+      "zh-Hans": "钱袋, 钱",
+      "it": "Sacco di soldi, contanti"
     }
   },
   {
@@ -2334,7 +2500,8 @@
       "fr": "Gemme, diamant",
       "pt-BR": "Gema, diamante",
       "ru": "Самоцвет, алмаз",
-      "zh-Hans": "宝石, 钻石"
+      "zh-Hans": "宝石, 钻石",
+      "it": "Gemma, diamante"
     }
   },
   {
@@ -2348,7 +2515,8 @@
       "fr": "Couronne, roi",
       "pt-BR": "Coroa, rei",
       "ru": "Корона, король",
-      "zh-Hans": "皇冠, 国王"
+      "zh-Hans": "皇冠, 国王",
+      "it": "Corona, re"
     }
   },
   {
@@ -2362,7 +2530,8 @@
       "fr": "Cadeau, surprise",
       "pt-BR": "Presente, surpresa",
       "ru": "Подарок, сюрприз",
-      "zh-Hans": "礼物, 惊喜"
+      "zh-Hans": "礼物, 惊喜",
+      "it": "Regalo, dono"
     }
   },
   {
@@ -2376,7 +2545,8 @@
       "fr": "Ballon, fête",
       "pt-BR": "Balão, festa",
       "ru": "Шарик, вечеринка",
-      "zh-Hans": "气球, 派对"
+      "zh-Hans": "气球, 派对",
+      "it": "Palloncino, festa"
     }
   },
   {
@@ -2390,7 +2560,8 @@
       "fr": "Cotillons, bravo",
       "pt-BR": "Confete, parabéns",
       "ru": "Хлопушка-конфетти, поздравляю",
-      "zh-Hans": "礼花, 恭喜"
+      "zh-Hans": "礼花, 恭喜",
+      "it": "Coriandoli, congratulazioni"
     }
   },
   {
@@ -2404,7 +2575,8 @@
       "fr": "Cloche, notification",
       "pt-BR": "Sino, aviso",
       "ru": "Колокольчик, уведомление",
-      "zh-Hans": "铃铛, 提醒"
+      "zh-Hans": "铃铛, 提醒",
+      "it": "Campanella, notifica"
     }
   },
   {
@@ -2418,7 +2590,8 @@
       "fr": "Bombe, boum",
       "pt-BR": "Bomba, bum",
       "ru": "Бомба, бум",
-      "zh-Hans": "炸弹, 轰"
+      "zh-Hans": "炸弹, 轰",
+      "it": "Bomba, boom"
     }
   },
   {
@@ -2432,7 +2605,8 @@
       "fr": "Épées, bataille",
       "pt-BR": "Espadas, batalha",
       "ru": "Мечи, битва",
-      "zh-Hans": "双剑, 战斗"
+      "zh-Hans": "双剑, 战斗",
+      "it": "Spade, battaglia"
     }
   },
   {
@@ -2446,7 +2620,8 @@
       "fr": "Bouclier, défense",
       "pt-BR": "Escudo, defesa",
       "ru": "Щит, защита",
-      "zh-Hans": "盾牌, 防御"
+      "zh-Hans": "盾牌, 防御",
+      "it": "Scudo, difesa"
     }
   },
   {
@@ -2460,7 +2635,8 @@
       "fr": "Clé, ouvrir",
       "pt-BR": "Chave, abrir",
       "ru": "Ключ, открыть",
-      "zh-Hans": "钥匙, 解锁"
+      "zh-Hans": "钥匙, 解锁",
+      "it": "Chiave, sblocca"
     }
   },
   {
@@ -2474,7 +2650,8 @@
       "fr": "Réveil, heure",
       "pt-BR": "Despertador, hora",
       "ru": "Будильник, время",
-      "zh-Hans": "闹钟, 时间"
+      "zh-Hans": "闹钟, 时间",
+      "it": "Sveglia, tempo"
     }
   },
   {
@@ -2488,7 +2665,8 @@
       "fr": "Fusée, décollage",
       "pt-BR": "Foguete, decolar",
       "ru": "Ракета, запуск",
-      "zh-Hans": "火箭, 发射"
+      "zh-Hans": "火箭, 发射",
+      "it": "Razzo, lancio"
     }
   },
   {
@@ -2502,7 +2680,8 @@
       "fr": "Avion, voyage",
       "pt-BR": "Avião, viagem",
       "ru": "Самолёт, путешествие",
-      "zh-Hans": "飞机, 旅行"
+      "zh-Hans": "飞机, 旅行",
+      "it": "Aereo, viaggio"
     }
   },
   {
@@ -2516,7 +2695,8 @@
       "fr": "Voiture, conduire",
       "pt-BR": "Carro, dirigir",
       "ru": "Машина, ехать",
-      "zh-Hans": "汽车, 开车"
+      "zh-Hans": "汽车, 开车",
+      "it": "Auto, guidare"
     }
   },
   {
@@ -2530,7 +2710,8 @@
       "fr": "OVNI, soucoupe",
       "pt-BR": "OVNI, disco voador",
       "ru": "НЛО, тарелка",
-      "zh-Hans": "飞碟, 不明飞行物"
+      "zh-Hans": "飞碟, 不明飞行物",
+      "it": "UFO, disco volante"
     }
   },
   {
@@ -2544,7 +2725,8 @@
       "fr": "Punaise, note",
       "pt-BR": "Alfinete, nota",
       "ru": "Кнопка, заметка",
-      "zh-Hans": "图钉, 标记"
+      "zh-Hans": "图钉, 标记",
+      "it": "Puntina, nota"
     }
   },
   {
@@ -2558,7 +2740,8 @@
       "fr": "Cœur rouge, amour",
       "pt-BR": "Coração vermelho, amor",
       "ru": "Красное сердце, любовь",
-      "zh-Hans": "红心, 爱"
+      "zh-Hans": "红心, 爱",
+      "it": "Cuore rosso, amore"
     }
   },
   {
@@ -2572,7 +2755,8 @@
       "fr": "Cœur jaune, amitié",
       "pt-BR": "Coração amarelo, amizade",
       "ru": "Жёлтое сердце, дружба",
-      "zh-Hans": "黄心, 友情"
+      "zh-Hans": "黄心, 友情",
+      "it": "Cuore giallo, amico"
     }
   },
   {
@@ -2586,7 +2770,8 @@
       "fr": "Cœur vert, nature",
       "pt-BR": "Coração verde, natureza",
       "ru": "Зелёное сердце, природа",
-      "zh-Hans": "绿心, 自然"
+      "zh-Hans": "绿心, 自然",
+      "it": "Cuore verde, natura"
     }
   },
   {
@@ -2600,7 +2785,8 @@
       "fr": "Cœur bleu, confiance",
       "pt-BR": "Coração azul, confiança",
       "ru": "Синее сердце, доверие",
-      "zh-Hans": "蓝心, 信任"
+      "zh-Hans": "蓝心, 信任",
+      "it": "Cuore blu, fiducia"
     }
   },
   {
@@ -2614,7 +2800,8 @@
       "fr": "Cœur violet, tendresse",
       "pt-BR": "Coração roxo, carinho",
       "ru": "Фиолетовое сердце, забота",
-      "zh-Hans": "紫心, 关爱"
+      "zh-Hans": "紫心, 关爱",
+      "it": "Cuore viola, affetto"
     }
   },
   {
@@ -2628,7 +2815,8 @@
       "fr": "Cœur noir, sombre",
       "pt-BR": "Coração preto, sombrio",
       "ru": "Чёрное сердце, тьма",
-      "zh-Hans": "黑心, 黑暗"
+      "zh-Hans": "黑心, 黑暗",
+      "it": "Cuore nero, oscuro"
     }
   },
   {
@@ -2642,7 +2830,8 @@
       "fr": "Cœur brisé, triste",
       "pt-BR": "Coração partido, triste",
       "ru": "Разбитое сердце, грусть",
-      "zh-Hans": "心碎, 伤心"
+      "zh-Hans": "心碎, 伤心",
+      "it": "Cuore spezzato, triste"
     }
   },
   {
@@ -2656,7 +2845,8 @@
       "fr": "Deux cœurs, romance",
       "pt-BR": "Dois corações, romance",
       "ru": "Два сердца, романтика",
-      "zh-Hans": "两颗心, 浪漫"
+      "zh-Hans": "两颗心, 浪漫",
+      "it": "Due cuori, romantico"
     }
   },
   {
@@ -2670,7 +2860,8 @@
       "fr": "Cent, parfait",
       "pt-BR": "Cem, perfeito",
       "ru": "Сто, идеально",
-      "zh-Hans": "满分, 一百"
+      "zh-Hans": "满分, 一百",
+      "it": "Cento, perfetto"
     }
   },
   {
@@ -2684,7 +2875,8 @@
       "fr": "Boum, explosion",
       "pt-BR": "Bum, explosão",
       "ru": "Бум, взрыв",
-      "zh-Hans": "爆炸, 砰"
+      "zh-Hans": "爆炸, 砰",
+      "it": "Boom, bang"
     }
   },
   {
@@ -2698,7 +2890,8 @@
       "fr": "Colère, énervé",
       "pt-BR": "Raiva, irritado",
       "ru": "Злость, бесит",
-      "zh-Hans": "怒, 生气"
+      "zh-Hans": "怒, 生气",
+      "it": "Rabbia, arrabbiato"
     }
   },
   {
@@ -2712,7 +2905,8 @@
       "fr": "Zzz, dodo",
       "pt-BR": "Zzz, sono",
       "ru": "Zzz, сон",
-      "zh-Hans": "睡觉, 困了"
+      "zh-Hans": "睡觉, 困了",
+      "it": "Zzz, sonno"
     }
   },
   {
@@ -2726,7 +2920,8 @@
       "fr": "Fonce, vitesse",
       "pt-BR": "Disparada, velocidade",
       "ru": "Рывок, скорость",
-      "zh-Hans": "冲, 速度"
+      "zh-Hans": "冲, 速度",
+      "it": "Scatto, velocità"
     }
   },
   {
@@ -2740,7 +2935,8 @@
       "fr": "Bulle, discussion",
       "pt-BR": "Balão de fala, chat",
       "ru": "Реплика, чат",
-      "zh-Hans": "对话框, 聊天"
+      "zh-Hans": "对话框, 聊天",
+      "it": "Fumetto, chat"
     }
   },
   {
@@ -2754,7 +2950,8 @@
       "fr": "Étincelles, éclat",
       "pt-BR": "Brilhos, brilho",
       "ru": "Блёстки, сияние",
-      "zh-Hans": "闪亮, 闪闪"
+      "zh-Hans": "闪亮, 闪闪",
+      "it": "Scintille, brillare"
     }
   },
   {
@@ -2768,7 +2965,8 @@
       "fr": "Coche, fait",
       "pt-BR": "Certo, feito",
       "ru": "Галочка, готово",
-      "zh-Hans": "对勾, 完成"
+      "zh-Hans": "对勾, 完成",
+      "it": "Spunta, fatto"
     }
   },
   {
@@ -2782,7 +2980,8 @@
       "fr": "Croix, faux",
       "pt-BR": "Xis, errado",
       "ru": "Крестик, неверно",
-      "zh-Hans": "叉, 错"
+      "zh-Hans": "叉, 错",
+      "it": "Croce, sbagliato"
     }
   },
   {
@@ -2796,7 +2995,8 @@
       "fr": "Exclamation, important",
       "pt-BR": "Exclamação, importante",
       "ru": "Восклицание, важно",
-      "zh-Hans": "感叹号, 重要"
+      "zh-Hans": "感叹号, 重要",
+      "it": "Esclamativo, importante"
     }
   },
   {
@@ -2810,7 +3010,8 @@
       "fr": "Question, quoi",
       "pt-BR": "Pergunta, o quê",
       "ru": "Вопрос, что",
-      "zh-Hans": "问号, 什么"
+      "zh-Hans": "问号, 什么",
+      "it": "Domanda, cosa"
     }
   },
   {
@@ -2824,7 +3025,8 @@
       "fr": "Avertissement, attention",
       "pt-BR": "Aviso, cuidado",
       "ru": "Предупреждение, осторожно",
-      "zh-Hans": "警告, 小心"
+      "zh-Hans": "警告, 小心",
+      "it": "Avviso, attenzione"
     }
   },
   {
@@ -2838,7 +3040,8 @@
       "fr": "Interdit, non",
       "pt-BR": "Proibido, não",
       "ru": "Запрещено, нет",
-      "zh-Hans": "禁止, 不行"
+      "zh-Hans": "禁止, 不行",
+      "it": "Vietato, no"
     }
   },
   {
@@ -2852,7 +3055,8 @@
       "fr": "Flèche haut, monter",
       "pt-BR": "Seta para cima, subir",
       "ru": "Стрелка вверх, выше",
-      "zh-Hans": "上箭头, 向上"
+      "zh-Hans": "上箭头, 向上",
+      "it": "Freccia su, sopra"
     }
   },
   {
@@ -2866,7 +3070,8 @@
       "fr": "Flèche bas, descendre",
       "pt-BR": "Seta para baixo, descer",
       "ru": "Стрелка вниз, ниже",
-      "zh-Hans": "下箭头, 向下"
+      "zh-Hans": "下箭头, 向下",
+      "it": "Freccia giù, sotto"
     }
   },
   {
@@ -2880,7 +3085,8 @@
       "fr": "Flèche gauche, retour",
       "pt-BR": "Seta à esquerda, voltar",
       "ru": "Стрелка влево, назад",
-      "zh-Hans": "左箭头, 返回"
+      "zh-Hans": "左箭头, 返回",
+      "it": "Freccia sinistra, indietro"
     }
   },
   {
@@ -2894,7 +3100,8 @@
       "fr": "Flèche droite, suivant",
       "pt-BR": "Seta à direita, próximo",
       "ru": "Стрелка вправо, далее",
-      "zh-Hans": "右箭头, 下一个"
+      "zh-Hans": "右箭头, 下一个",
+      "it": "Freccia destra, avanti"
     }
   },
   {
@@ -2908,7 +3115,8 @@
       "fr": "Nouveau, neuf",
       "pt-BR": "Novo, novidade",
       "ru": "Новое, свежее",
-      "zh-Hans": "新, 全新"
+      "zh-Hans": "新, 全新",
+      "it": "Nuovo, fresco"
     }
   },
   {
@@ -2922,7 +3130,8 @@
       "fr": "Contre, VS",
       "pt-BR": "Contra, VS",
       "ru": "Против, VS",
-      "zh-Hans": "对决, VS"
+      "zh-Hans": "对决, VS",
+      "it": "Contro, VS"
     }
   },
   {
@@ -2936,7 +3145,8 @@
       "fr": "Note de musique, chanson",
       "pt-BR": "Nota musical, canção",
       "ru": "Нота, песня",
-      "zh-Hans": "音符, 歌曲"
+      "zh-Hans": "音符, 歌曲",
+      "it": "Nota musicale, canzone"
     }
   }
 ]
