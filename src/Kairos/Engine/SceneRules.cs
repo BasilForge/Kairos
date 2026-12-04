@@ -13,6 +13,13 @@ public static class SceneRules
         c.Mode == CaptureMode.Game || (c.Mode == CaptureMode.Window && !c.Apps.Any(a => !string.IsNullOrWhiteSpace(a))) ? CaptureMode.Screen : c.Mode;
 
     /// <summary>
+    /// The screen the canvas takes its size from, and the one Apps records while its app is closed (libobs's id; empty:
+    /// the primary). Apps shows no screen picker, so it never reads the one Full screen keeps: a VALORANT player who once
+    /// picked his portrait second screen there got tall Apps clips, mostly black (a report, 2026-12-03).
+    /// </summary>
+    public static string CanvasScreen(CaptureSettings c) => c.Mode == CaptureMode.Window ? "" : c.MonitorId;
+
+    /// <summary>
     /// The replay waits for a game (what counts: <see cref="App.GameWatcher"/>, never a browser or a video player): "Only
     /// record while gaming", a Games and screen choice (the switch shows there only), so with no game nothing is kept,
     /// picture or sound. Apps records its apps.
@@ -169,6 +176,12 @@ public sealed class WindowPresence
         ShowScreen = show;
         return true;
     }
+
+    /// <summary>
+    /// The Status page's notice while the screen shows: the app closed, or open with no picture (minimized, it blocks
+    /// capture, it runs as admin); null while the window is recorded.
+    /// </summary>
+    public string? Notice(bool open) => !ShowScreen ? null : open ? "status.captureNoPicture" : "status.captureGone";
 }
 
 /// <summary>
@@ -246,9 +259,9 @@ public sealed class GameOverlay
 
 /// <summary>
 /// Games and screen: the screen that records a game Kairos cannot hook (run as administrator, guarded by its anti-cheat, a
-/// 10-bit picture under Windows HDR) while it is in front on another screen than the chosen one. That screen once the
-/// game has stayed there for an overlay's wait (<see cref="GameOverlay.Settle"/>), the chosen one again once it has been
-/// gone as long: a click on another screen moves nothing.
+/// 10-bit or HDR picture under Windows HDR: <see cref="HdrVideo.LeftToScreen"/>) while it is in front on another screen
+/// than the chosen one. That screen once the game has stayed there for an overlay's wait (<see cref="GameOverlay.Settle"/>),
+/// the chosen one again once it has been gone as long: a click on another screen moves nothing.
 /// </summary>
 public sealed class OtherScreen
 {

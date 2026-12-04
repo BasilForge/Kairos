@@ -48,9 +48,51 @@ public static class Av1ExtensionNoteTests
             Assert.True(vm.Av1NeedsExtension, "AV1 recorded, Windows cannot play it: offered");
             vm.Codec = VideoCodec.H264;
             Assert.True(!vm.Av1NeedsExtension, "H.264: nothing to install");
+            vm.RecordHdr = true;
+            vm.SeedStatus(Recording("obs_nvenc_av1_tex"));
+            Assert.True(vm.Av1NeedsExtension, "H.264 with HDR clips on, AV1 recording under Windows HDR: offered");
+            vm.Codec = VideoCodec.Hevc;
+            Assert.True(!vm.Av1NeedsExtension, "HEVC with HDR clips on: HEVC, nothing to install");
             SettingsViewModel.Plays = _ => true;
             vm.Codec = VideoCodec.Av1;
             Assert.True(!vm.Av1NeedsExtension, "the extension is there: no note");
+        }
+        finally
+        {
+            SettingsViewModel.Plays = CodecPlayback.CanPlay;
+        }
+    }
+
+    /// <summary>A status as the engine sends it while it records with <paramref name="encoder"/>.</summary>
+    static StatusDto Recording(string encoder) =>
+        new(new EngineStatus(true, false, 60, 0, 0, 0, 300, 300, encoder, 1920, 1080, 0, 0, "", false, null), null, null, false, false, "test");
+
+    /// <summary>
+    /// H.264 with HDR clips on records AV1 only under Windows HDR on a card with AV1: the extension was offered on any PC
+    /// with such a card, where every clip stays H.264 (no screen in Windows HDR), and for a moment before the card was known.
+    /// </summary>
+    [Test]
+    public static void HDR_clips_on_H264_offer_the_AV1_extension_only_while_AV1_records()
+    {
+        Text.Language = "en";
+        var s = new AppSettings();
+        s.Video.Auto = false;
+        s.Video.Codec = VideoCodec.H264;
+        s.Video.Hdr = true;
+        s.Normalize();
+        var vm = new SettingsViewModel();
+        vm.SeedSettings(s);
+        SettingsViewModel.Plays = c => c != VideoCodec.Av1;
+        try
+        {
+            Assert.True(!vm.Av1NeedsExtension, "before the card and the engine are known: nothing offered");
+            vm.Seed(null, new Kairos.App.CapsDto([], [], [], [], ["obs_nvenc_av1_tex", "obs_nvenc_hevc_tex", "obs_nvenc_h264_tex", "obs_x264"], "32.2.2"));
+            vm.SeedStatus(Recording("obs_nvenc_h264_tex"));
+            Assert.True(!vm.Av1NeedsExtension, "no screen in Windows HDR: H.264 records, nothing to install");
+            vm.SeedStatus(Recording("obs_nvenc_av1_tex"));
+            Assert.True(vm.Av1NeedsExtension, "under Windows HDR its HDR clips are AV1: offered");
+            vm.SeedStatus(Recording("obs_nvenc_hevc_tex"));
+            Assert.True(!vm.Av1NeedsExtension, "no AV1 on the card (or a failed 10-bit start): HEVC or H.264, nothing to install");
         }
         finally
         {

@@ -18,6 +18,7 @@ public static class SaveWatchTests
         Assert.Equal("toast.notSaved.waiting", SaveWatch.OffReason(enabled: true, paused: false, waiting: true), "waiting for a game");
         Assert.Equal("toast.notSaved.starting", watch.Requested(SaveWatch.Request.Starting, T0, 0, null), "just started");
         Assert.Equal("toast.notSaved.busy", watch.Requested(SaveWatch.Request.Busy, T0, 0, null), "a second press while one is written: said, never taken as saved");
+        Assert.Equal("toast.recordPaused", watch.Requested(SaveWatch.Request.Paused, T0, 0, null), "a replay in RAM with the recording paused: said why");
         Assert.Equal(null, watch.Requested(SaveWatch.Request.Started, T0, 0, null), "started: nothing yet");
     }
 
@@ -61,6 +62,48 @@ public static class SaveWatchTests
         watch.Requested(SaveWatch.Request.Started, T0, buffer, null);
         Assert.Equal(null, watch.Saved(500 * MB, 100 * GB), "written fine");
         Assert.Equal(null, watch.Tick(T0 + limit + TimeSpan.FromSeconds(1)), "a finished save is not reported later");
+    }
+
+    /// <summary>A PC that skipped nearly every frame wrote a clip hours after the press: said as late, never as a fresh save.</summary>
+    [Test]
+    public static void A_save_written_after_it_was_said_not_saved_is_late()
+    {
+        var watch = new SaveWatch();
+        watch.Requested(SaveWatch.Request.Started, T0, 0, null);
+        watch.Tick(T0 + TimeSpan.FromMinutes(5)); // gave up
+        watch.Saved(500 * MB, 100 * GB); // the engine calls Saved, then TakeLate, on the same event
+        Assert.Equal(T0, watch.TakeLate(), "the time the clip was asked for");
+    }
+
+    [Test]
+    public static void A_save_in_time_is_not_late()
+    {
+        var watch = new SaveWatch();
+        watch.Requested(SaveWatch.Request.Started, T0, 0, null);
+        watch.Saved(500 * MB, 100 * GB);
+        Assert.Equal(null, watch.TakeLate(), "written before the limit");
+    }
+
+    [Test]
+    public static void Late_is_told_once()
+    {
+        var watch = new SaveWatch();
+        watch.Requested(SaveWatch.Request.Started, T0, 0, null);
+        watch.Tick(T0 + TimeSpan.FromMinutes(5));
+        watch.Saved(500 * MB, 100 * GB);
+        Assert.Equal(T0, watch.TakeLate(), "told");
+        Assert.Equal(null, watch.TakeLate(), "not again");
+    }
+
+    [Test]
+    public static void A_new_request_clears_the_old_give_up()
+    {
+        var watch = new SaveWatch();
+        watch.Requested(SaveWatch.Request.Started, T0, 0, null);
+        watch.Tick(T0 + TimeSpan.FromMinutes(5));
+        watch.Requested(SaveWatch.Request.Started, T0 + TimeSpan.FromMinutes(6), 0, null);
+        watch.Saved(500 * MB, 100 * GB);
+        Assert.Equal(null, watch.TakeLate(), "the newer press is waited for and saved in time");
     }
 
     /// <summary>

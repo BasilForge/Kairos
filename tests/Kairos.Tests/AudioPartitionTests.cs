@@ -49,6 +49,46 @@ public static class AudioPartitionTests
         Assert.Equal("50", Other(a), "Spotify; not Sonar, Broadcast, Voicemeeter or MIXLINE (each app is heard from itself)");
     }
 
+    [Test]
+    public static void An_app_the_user_left_out_is_not_in_other_sounds()
+    {
+        var input = Rows() with { LeavesOut = name => name == "Spotify" };
+        var a = AudioPartition.Assign(Processes, new HashSet<uint> { 41, 50, 70 }, input);
+        Assert.Equal("41,70", Other(a), "Spotify left out by the user");
+    }
+
+    [Test]
+    public static void A_mixer_app_kept_in_is_in_other_sounds()
+    {
+        ProcInfo[] processes = [.. Processes, new(80, 10, "SteelSeriesSonar")];
+        var input = Rows() with { LeavesOut = name => name == "Spotify" };
+        var a = AudioPartition.Assign(processes, new HashSet<uint> { 50, 80 }, input);
+        Assert.Equal("80", Other(a), "Sonar kept in by the user's rule, Spotify left out");
+    }
+
+    [Test]
+    public static void Other_sounds_lists_its_apps_and_the_left_out_ones()
+    {
+        ProcInfo[] processes = [.. Processes, new(80, 10, "SteelSeriesSonar"), new(81, 80, "SteelSeriesSonar")];
+        var list = OtherApps.List(processes, new HashSet<uint> { 41, 50, 60, 81 }, [41, 50], [80], "Kairos");
+        Assert.Equal("chrome:True,Spotify:True,SteelSeriesSonar:False", string.Join(",", list.Select(o => $"{o.Name}:{o.Recorded}")),
+            "A-Z, recorded or left out, Kairos never");
+    }
+
+    /// <summary>The leave-out rule names Spotify, but only what Other sounds would take is left out: not the game, not a device row's app.</summary>
+    [Test]
+    public static void Only_what_other_sounds_would_take_is_left_out()
+    {
+        var music = new AudioSource { Id = "output:music", Kind = AudioSourceKind.Output, Target = "{music-device}", Label = "Music" };
+        var input = Rows(50, music) with { OnOutputs = new Dictionary<uint, string> { [41] = "{music-device}" }, LeavesOut = n => n is "Spotify" or "chrome" or "r5apex" };
+        var seen = new HashSet<uint> { 21, 41, 50, 70 };
+        var real = AudioPartition.Assign(Processes, seen, input);
+        var left = OtherApps.LeftOut(Processes, seen, input, real);
+        var list = OtherApps.List(Processes, seen, real.GetValueOrDefault("other", []), left, "Kairos");
+        Assert.Equal("KairosTone:True,r5apex:False", string.Join(",", list.Select(o => $"{o.Name}:{o.Recorded}")),
+            "the game (Spotify here) and chrome on a device row are listed by neither; r5apex is Other sounds' and left out");
+    }
+
     /// <summary>
     /// A mixer's output added as a row (GoXLR's Music, RØDECaster's Chat): what plays on it is heard from it, so the
     /// apps playing there leave Other sounds and their own rows (each sound once).

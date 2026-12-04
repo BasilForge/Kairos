@@ -10,7 +10,7 @@ namespace Kairos.Engine;
 public sealed class CapturePipeline : IDisposable
 {
     const uint ChannelVideo = 0, ChannelDesktop = 1, ChannelMic = 3;
-    /// <summary>The microphone Smart Save hears when the recorded one is its noise-suppressed copy (<see cref="RecordedMic"/>).</summary>
+    /// <summary>The microphone Smart Save hears when the recorded one is its filtered copy (<see cref="RecordedMic"/>).</summary>
     const uint ChannelVoice = 2;
     /// <summary>Extra sound sources from here on: the chosen apps' (Apps).</summary>
     const uint ChannelExtraSound = 4;
@@ -55,8 +55,6 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>One app: a game capture over its window, for the app when it fills the screen (<see cref="GameOverlay"/>).</summary>
     IntPtr _gameLayerSource, _gameLayer;
     readonly GameOverlay _overlay = new();
-    /// <summary>The captured screen's device ("\\.\DISPLAY1"), or null when it cannot be told apart (one screen: any).</summary>
-    string? _captureDevice;
     /// <summary>The camera over the picture (null: off), and in the 9:16 layout the band the game fills.</summary>
     CameraLayer? _camera;
     /// <summary>A trophy's card copied into the video, over everything (null: gone with the pipeline); under <see cref="_cardGate"/>.</summary>
@@ -156,12 +154,6 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>The next lighter step (<see cref="LagRelief.Next"/>); <see cref="Relief"/> itself when none is left.</summary>
     public int NextRelief { get; private set; }
 
-    /// <summary>
-    /// Nothing lighter left (<see cref="LagRelief.Max"/>): the CPU records already, this CPU has no room for it, or what is
-    /// left would record the same.
-    /// </summary>
-    public bool Lightest => NextRelief == Relief;
-
     /// <summary>Automatic: what it records with; null when the user chose.</summary>
     public AutoPick? Auto { get; private set; }
 
@@ -199,7 +191,7 @@ public sealed class CapturePipeline : IDisposable
 
     public void Build()
     {
-        var monitor = VideoMath.PickMonitor(ObsHost.Monitors(), _s.Capture.MonitorId);
+        var monitor = VideoMath.PickMonitor(ObsHost.Monitors(), SceneRules.CanvasScreen(_s.Capture));
         int baseW = monitor?.Width ?? 1920, baseH = monitor?.Height ?? 1080;
         // A "stretched resolution" (4:3 on a 16:9 panel the card or the screen stretches): the clip in the shape the
         // screen shows it, as 1.1 made it by keeping the canvas it started with; the screen's picture stretched onto it
@@ -251,21 +243,31 @@ public sealed class CapturePipeline : IDisposable
             _video = _s.Video;
         }
         NextRelief = LagRelief.Next(_video, Relief, LagRelief.Max(hw.CpuThreads, Choice.Vendor == EncoderVendor.Software && !LagRelief.OnCpu(Relief)),
-            Choice.Vendor != EncoderVendor.Software, baseH);
+            EncoderCatalog.LightStepHelps(Choice.Vendor, _video.Preset), baseH);
         if (GpuPriority.SetClass(Realtime) is { } priority)
             ObsLog.Info($"gpu priority: {priority}");
         _video = LagRelief.Video(_video, Relief, baseH);
-        // Windows HDR on the captured screen: the clip records HDR10 on the card's 10-bit HEVC or AV1, else SDR as before.
-        _captureDevice = hw.CaptureDevice;
-        var tenBit = _encoders?.NoHdr == true ? null : HdrVideo.TenBit(Choice, usable, HdrScreenForTest ?? Displays.Hdr(_captureDevice));
+        // HDR clips on and Windows HDR on the captured screen: the clip records HDR10 on the card's 10-bit HEVC or AV1. Else
+        // SDR in the chosen format, an HDR screen made SDR by Windows (force_sdr), so the clip looks as the screen does.
+        // Encoders that could not start in HDR before are skipped (kept with the hardware): SDR from the start, said on Status.
+        bool screenHdr = HdrScreenForTest ?? Displays.Hdr(_screenDevice);
+        IReadOnlyCollection<string> noHdr = _encoders?.WithoutHdr ?? [];
+        var tenBit = HdrVideo.TenBit(Choice, usable, screenHdr, _s.Video.Hdr, noHdr);
+        _hdrRefused = HdrVideo.CardRefused(Choice, usable, screenHdr, _s.Video.Hdr, noHdr);
         Hdr = tenBit != null;
-        Choice = tenBit ?? Choice;
+        Choice = tenBit is { } ten ? SmartSetup.Limited(ten, hw) : Choice;
         if (_encoders?.NoBFrames(Choice.Id) == true)
             Choice = Choice with { NoBFrames = true }; // a start with B-frames failed on this encoder
         Output = VideoMath.OutputSize(baseW, baseH, _video.Resolution);
         Fps = _video.Fps;
         if (Choice.Vendor == EncoderVendor.Software && !_s.Video.Auto)
             (Output, Fps) = EncoderCatalog.LimitForSoftware(Output, Fps);
+        int uncappedH = Output.H; // a vertical clip is never near H.264's width limit: it keeps the height from before it
+        if (EncoderCatalog.LimitForH264(Output, Choice) is var narrow && narrow != Output)
+        {
+            ObsLog.Info($"video: {Choice.Id} takes H.264 up to {Edit.EditExporter.H264MaxWidth} wide: {Output.W}x{Output.H} recorded as {narrow.W}x{narrow.H}");
+            Output = narrow;
+        }
         _gameBand = null;
         // The canvas is the output's size: each capture is scaled once onto it (Area when smaller, SmoothScaling), not
         // drawn at the screen's size and scaled again; a game at the output size is drawn 1:1.
@@ -274,7 +276,7 @@ public sealed class CapturePipeline : IDisposable
         if (_s.Camera is { Enabled: true, Layout: CameraLayout.Vertical })
         {
             // 9:16: the picture is made at its own size (no scaling); the camera on top, the game below it.
-            Output = CameraMath.VerticalSize(_video.Resolution, baseH);
+            Output = CameraMath.VerticalSize(_video.Resolution, uncappedH);
             (baseW, baseH) = Output;
             Base = Output;
             _gameBand = CameraMath.Bands(baseW, baseH).Game;
@@ -287,7 +289,7 @@ public sealed class CapturePipeline : IDisposable
         Obs.obs_enter_graphics();
         try
         {
-            SetSdrWhite(_captureDevice, Obs.gs_is_monitor_hdr(Displays.Monitor(_captureDevice)));
+            SetSdrWhite(_screenDevice, Obs.gs_is_monitor_hdr(Displays.Monitor(_screenDevice)));
         }
         finally
         {
@@ -308,6 +310,9 @@ public sealed class CapturePipeline : IDisposable
         _plan = TrackPlanner.Plan(_s.Audio);
         _live = LiveAudio.Of(_s.Audio);
         BuildScene(monitor?.Id ?? "", baseW, baseH);
+        _oneAppsSound = ProcessAudioSupport.OneAppsSound(_s, _mode);
+        if (_oneAppsSound)
+            SpatialNow(); // the Status page's notice from the first status (All PC sound asks in WithoutKairos)
         if (_s.Audio.Layout == AudioLayout.Separate)
             BuildSeparateAudio();
         else
@@ -346,7 +351,7 @@ public sealed class CapturePipeline : IDisposable
         }
 
         ObsLog.Info($"pipeline built: mode={_s.Capture.Mode} {baseW}x{baseH} -> {Output.W}x{Output.H}@{Fps} " +
-                    $"{Choice.Id}{(Hdr ? " HDR10" : "")} cq={Plan!.Cq} max={Plan.MaxBitrateKbps}kbps folder={App.LogLines.ClipsFolder(ClipsFolder, FolderFellBack, FolderBlocked)}" +
+                    $"{Choice.Id}{(Hdr ? " HDR10" : "")} {App.LogLines.EncoderNumbers(Choice, Plan!)} folder={App.LogLines.ClipsFolder(ClipsFolder, FolderFellBack, FolderBlocked)}" +
                     (Relief > 0 ? $" lighter (relief {Relief}): it fell behind a game" : "") +
                     (ReplayOnDisk ? $" replay on the disk: {App.LogLines.Drive(_diskFolder!)} ({(_mainRingBytes + _cameraRingBytes) >> 20} MB)" : ""));
     }
@@ -458,6 +463,18 @@ public sealed class CapturePipeline : IDisposable
 
     /// <summary>The saves whose camera clip is coming, oldest first: the camera writes them in the order they were asked.</summary>
     readonly System.Collections.Concurrent.ConcurrentQueue<long> _cameraSaves = new();
+    long _cameraAskedMs;
+
+    /// <summary>
+    /// No camera clip is still coming, so the camera may be asked for one; one asked longer ago than a save may take
+    /// (<paramref name="limit"/>) never came: its number goes.
+    /// </summary>
+    internal static bool CameraFree(System.Collections.Concurrent.ConcurrentQueue<long> coming, TimeSpan sinceAsked, TimeSpan limit)
+    {
+        if (!coming.IsEmpty && sinceAsked > limit)
+            coming.Clear();
+        return coming.IsEmpty;
+    }
 
     /// <summary>The camera's own clip is made with each save.</summary>
     public bool HasCameraFile => _camera?.HasFile == true;
@@ -912,7 +929,7 @@ public sealed class CapturePipeline : IDisposable
         _mode != CaptureMode.Screen ? null
         : GameHooked && !_unhookableInFront ? _gamePlace is (true, { Length: > 0 } game) ? game : null
         : OtherScreenRecords ? _otherScreen.Device
-        : _captureDevice;
+        : _screenDevice;
 
     /// <summary>Games: which game the capture takes, and when it is hooked again.</summary>
     GameOverlay _gameTargets = new();
@@ -989,7 +1006,7 @@ public sealed class CapturePipeline : IDisposable
 
     /// <summary><paramref name="front"/> fills the screen Kairos captures (the primary one when none is chosen).</summary>
     bool OnCapturedScreen(App.FullscreenApp front) =>
-        _captureDevice == null || front.Monitor.Equals(_captureDevice, StringComparison.OrdinalIgnoreCase);
+        _screenDevice == null || front.Monitor.Equals(_screenDevice, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Games: its capture has a game's picture.</summary>
     public bool GameHooked => _game != IntPtr.Zero && Obs.obs_source_get_width(_game) > 0;
@@ -1049,7 +1066,7 @@ public sealed class CapturePipeline : IDisposable
     }
 
     /// <summary>The screen captured (Windows's device name), or null for the primary one.</summary>
-    public string? CaptureDevice => _captureDevice;
+    public string? CaptureDevice => _screenDevice;
 
     /// <summary>The game layer shows now.</summary>
     public bool GameLayerShown => _gameLayer != IntPtr.Zero && Obs.obs_sceneitem_visible(_gameLayer);
@@ -1092,7 +1109,7 @@ public sealed class CapturePipeline : IDisposable
             if (early)
                 ObsLog.Info($"capture: {front.Exe} took no hook yet and holds the screen in exclusive full screen: its picture is looked at");
             else if (_hookable.Ok && !_hookTries.GaveUpOn(front.Pid))
-                ObsLog.Info($"capture: {front.Exe} under Windows HDR gives a 10-bit picture: the screen records it");
+                ObsLog.Info($"capture: {front.Exe} under Windows HDR gives a 10-bit or HDR picture: the screen records it");
             else
                 ObsLog.Info($"capture: {front.Exe} cannot be hooked (run as administrator, or guarded by its anti-cheat): the screen records it");
             CannotEnterGame?.Invoke(front.Exe, App.WindowTarget.Title(front.Window) ?? "");
@@ -1126,23 +1143,39 @@ public sealed class CapturePipeline : IDisposable
     readonly Dictionary<uint, bool> _hdrLooks = [];
     volatile bool _unhooked;
 
-    /// <summary>Games whose screen copy recorded black: their washed-out hook is better (<see cref="HookHdrGameAfterAll"/>).</summary>
-    readonly HashSet<string> _hdrHookAnyway = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Games whose screen copy recorded black: their washed-out hook is better (<see cref="HookHdrGameAfterAll"/>). The
+    /// engine's, kept across rebuilds as <see cref="BlackHooks"/> is: a rebuild mid-game (a lighter step after a save) left
+    /// the game to the black copy again, with nothing to look at it anew.
+    /// shortcut: kept by exe for the run, so a game set to Borderless later stays on its hook until Kairos restarts; key it
+    /// by process if a player meets that.
+    /// </summary>
+    public HashSet<string> HdrHookAnyway { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Tests: a look at a hooked game process found its picture left to the screen copy, or not (no libobs here).</summary>
+    internal void HdrLookForTest(uint pid, string exe, bool left) => (_exeOfPid[pid], _hdrLooks[pid]) = (exe, left);
+
+    /// <summary>Tests: <see cref="LeftForHdr"/> for a game already looked at.</summary>
+    internal bool LeftForHdrForTest(App.FullscreenApp front) => LeftForHdr(front);
 
     /// <summary>Self-tests: the game's screen counts as in Windows HDR, or not.</summary>
     internal bool? HdrForTest { get; set; }
 
-    /// <summary>The clip records HDR10 (P010, Rec. 2100 PQ, 10-bit HEVC or AV1): the captured screen is in Windows HDR.</summary>
+    /// <summary>The clip records HDR10 (P010, Rec. 2100 PQ, 10-bit HEVC or AV1): HDR clips on and the captured screen in Windows HDR.</summary>
     public bool Hdr { get; private set; }
 
-    /// <summary>Self-tests: the captured screen counts as in Windows HDR (an HDR clip on any screen), or not.</summary>
+    /// <summary>The clip is SDR only because the card's encoders could not start in HDR (<see cref="HdrVideo.CardRefused"/>).</summary>
+    bool _hdrRefused;
+
+    /// <summary>Self-tests: the captured screen counts as in Windows HDR (with HDR clips on, an HDR clip on any screen), or not.</summary>
     internal static bool? HdrScreenForTest { get; set; }
 
     /// <summary>
     /// A game's 10-bit picture under Windows HDR is left to the screen. The hook hands over the raw buffer and never says
     /// how to read it: in-game HDR makes it PQ, which libobs would record grey (two users' clips), while many SDR games use
     /// the same 10-bit format (Unreal's default), which reading it as PQ would ruin. The screen copy is Windows's own
-    /// conversion to SDR, right in both cases. Looked at once for each hooked process.
+    /// conversion to SDR, right in both cases. An SDR clip leaves a game's scRGB (HDR) picture to it too
+    /// (<see cref="HdrVideo.LeftToScreen"/>). Looked at once for each hooked process.
     /// </summary>
     bool LeftForHdr(App.FullscreenApp front)
     {
@@ -1164,7 +1197,7 @@ public sealed class CapturePipeline : IDisposable
             left = TenBitUnderHdr(source, front);
             _hdrLooks[front.Pid] = left;
         }
-        return left && !_hdrHookAnyway.Contains(front.Exe);
+        return left && !HdrHookAnyway.Contains(front.Exe);
     }
 
     bool TenBitUnderHdr(IntPtr source, App.FullscreenApp front)
@@ -1180,7 +1213,7 @@ public sealed class CapturePipeline : IDisposable
             ObsLog.Info($"capture: {front.Exe} hooked: Windows HDR {(hdr ? "on" : "off")}, {(tenBit ? "10-bit" : scRgb ? "scRGB" : "SDR")}");
             if (hdr)
                 SetSdrWhite(front.Monitor, true); // once a hooked game: a slider moved since the build is taken
-            return hdr && tenBit;
+            return HdrVideo.LeftToScreen(hdr, tenBit, scRgb, Hdr);
         }
         finally
         {
@@ -1206,14 +1239,21 @@ public sealed class CapturePipeline : IDisposable
         ObsLog.Info($"hdr: SDR white {white:F0} nits" + (hdr ? " (Windows's on this screen)" : ""));
     }
 
+    /// <summary>Tests: a game capture gives the picture now (<see cref="GameGivesPicture"/>), or not (no libobs here).</summary>
+    internal bool? GivesPictureForTest { get; set; }
+
     /// <summary>
-    /// <paramref name="exe"/>'s screen copy records black (exclusive full screen): back to its hook. False when it was not
-    /// left for HDR.
+    /// <paramref name="exe"/>'s screen copy records black (exclusive full screen): back to its hook. True too when its hook
+    /// gives the picture already (a later visit's look read the hidden screen copy, not the clip); false when it was not
+    /// left for HDR, or when no hook gives its picture (a later process that took none records that black copy).
     /// </summary>
     public bool HookHdrGameAfterAll(string exe)
     {
-        if (!_exeOfPid.Any(p => p.Value.Equals(exe, StringComparison.OrdinalIgnoreCase) && _hdrLooks.GetValueOrDefault(p.Key)) || !_hdrHookAnyway.Add(exe))
+        if (HdrHookAnyway.Contains(exe))
+            return GivesPictureForTest ?? GameGivesPicture;
+        if (!_exeOfPid.Any(p => p.Value.Equals(exe, StringComparison.OrdinalIgnoreCase) && _hdrLooks.GetValueOrDefault(p.Key)))
             return false;
+        HdrHookAnyway.Add(exe);
         ObsLog.Warn($"capture: {exe}: the screen copy is black: back to its hook");
         return true;
     }
@@ -1283,7 +1323,8 @@ public sealed class CapturePipeline : IDisposable
 
     /// <summary>
     /// Separate sources: a source per row (an app row waits for its process: <see cref="UpdateAudioTargets"/>), each in
-    /// the mix and its own or the shared track. Other sounds come and go with their processes.
+    /// the mix and its own or the shared track. Other sounds come and go with their processes. Smart Save with no
+    /// Microphone row left keeps a microphone of its own, on no track.
     /// </summary>
     void BuildSeparateAudio()
     {
@@ -1299,7 +1340,10 @@ public sealed class CapturePipeline : IDisposable
             };
             if (source == IntPtr.Zero)
                 continue;
-            IntPtr recorded = row.Kind == AudioSourceKind.Microphone ? RecordedMic(source, "Microphone") : source;
+            var filters = RowAudio.Filters(row);
+            IntPtr recorded = row.Kind == AudioSourceKind.Microphone ? RecordedMic(source, "Microphone", filters) : source;
+            if (row.Kind == AudioSourceKind.Input)
+                AddVoiceFilters(source, filters); // before Route's gain and limiter: libobs runs them in the order added
             Route(recorded, row);
             _rowSources[row.Id] = recorded;
             if (row.Kind == AudioSourceKind.Microphone)
@@ -1312,6 +1356,14 @@ public sealed class CapturePipeline : IDisposable
                 _micSource = source;
                 AttachVoice(source, recorded: true);
             }
+        }
+        if (RowAudio.NeedsListenOnlyMic(_s.Audio, _voice != null && _s.Voice.Enabled))
+        {
+            IntPtr mic = InputSource(MicId, "Microphone");
+            Obs.obs_source_set_audio_mixers(mic, 0); // Smart Save's alone, on no track
+            OnFreeChannel(mic);
+            _micSource = mic;
+            AttachVoice(mic, recorded: false);
         }
     }
 
@@ -1329,15 +1381,16 @@ public sealed class CapturePipeline : IDisposable
         return CreateSource(ProcessAudioSource.Id, name, d);
     }
 
-    /// <summary>A row's source into its tracks at the row's volume and mute as they are now, on a free output channel.</summary>
+    /// <summary>A row's source into its tracks at the row's volume, mute and delay as they are now, on a free output channel.</summary>
     void Route(IntPtr source, AudioSource row)
     {
         Obs.obs_source_set_audio_mixers(source, MixersOf(row));
         if (row.Kind != AudioSourceKind.Microphone)
             Limit(source);
-        var (volume, muted) = _live.For(row.Id);
+        var (volume, muted, offsetMs) = _live.For(row.Id);
         SetVolume(source, volume);
         Obs.obs_source_set_muted(source, muted);
+        SetDelay(source, row.Id, RowAudio.OffsetNs(offsetMs));
         OnFreeChannel(source);
     }
 
@@ -1360,11 +1413,13 @@ public sealed class CapturePipeline : IDisposable
     /// </summary>
     /// <param name="heardOn">The named rows heard on a device row instead (<see cref="EngineStatus.AudioRowsHeardOn"/>).</param>
     /// <param name="offDefault">The rows whose app plays on another device than Windows' default one (<see cref="RowFallback.OffDefault"/>).</param>
+    /// <param name="otherApps">The apps Other sounds hears and those it leaves out (<see cref="EngineStatus.OtherApps"/>).</param>
     public void UpdateAudioTargets(IReadOnlyDictionary<string, uint[]> assignment, IReadOnlyDictionary<string, string>? heardOn = null,
-        IReadOnlySet<string>? offDefault = null)
+        IReadOnlySet<string>? offDefault = null, IReadOnlyList<OtherApp>? otherApps = null)
     {
         if (_s.Audio.Layout != AudioLayout.Separate)
             return;
+        _otherApps = otherApps;
         if (offDefault != null)
             _rowsOffDefault = offDefault;
         KeepRowFallback();
@@ -1423,6 +1478,7 @@ public sealed class CapturePipeline : IDisposable
     public IReadOnlyList<string> FailedRows => [.. _rowSources.Where(r => ProcessAudioSource.Failing(r.Value)).Select(r => r.Key)];
 
     IReadOnlyDictionary<string, string>? _heardOn;
+    IReadOnlyList<OtherApp>? _otherApps;
 
     List<string> SeparateRows(bool capturing) => _s.Audio.Layout != AudioLayout.Separate ? []
         : _s.Audio.Sources.Where(r => capturing == r.Kind switch
@@ -1451,13 +1507,14 @@ public sealed class CapturePipeline : IDisposable
         }
         else if (a.System && !gameOnly)
         {
-            _desktopWithoutKairos = ProcessAudioSupport.WithoutKairos(a, CoreAudio.OthersPlayOffDefault);
+            _desktopWithoutKairos = ProcessAudioSupport.WithoutKairos(a, SpatialNow, CoreAudio.OthersPlayOffDefault);
             IntPtr desktop = _desktopWithoutKairos ? ProcessSource((uint)Environment.ProcessId, "Desktop audio", exclude: true) : DesktopSource();
             AddSystemSound(desktop);
             Obs.obs_set_output_source(ChannelDesktop, desktop);
             _desktop = desktop;
             if (_desktopWithoutKairos)
                 ObsLog.Info("system sound: every app but Kairos (nothing muted for the save sound)");
+            KeepCalls();
         }
 
         // Smart Save needs the microphone even when it is not recorded; then it joins no audio track.
@@ -1465,7 +1522,7 @@ public sealed class CapturePipeline : IDisposable
         {
             IntPtr mic = InputSource(MicId, "Microphone");
             _micSource = mic;
-            IntPtr recorded = a.Mic ? RecordedMic(mic, "Microphone") : mic;
+            IntPtr recorded = a.Mic ? RecordedMic(mic, "Microphone", a.NoiseSuppression ? [RowAudio.NoiseSuppress] : []) : mic;
             if (recorded != mic)
             {
                 Obs.obs_source_set_audio_mixers(mic, 0); // Smart Save's alone
@@ -1484,7 +1541,7 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>The volume libobs has on the system (or app, or game) sound; -1 without one. For the self-test.</summary>
     internal float SystemSourceVolume => _systemSources.Count == 0 ? -1 : Obs.obs_source_get_volume(_systemSources[0]);
 
-    /// <summary>Sets the volumes on the sources, when they are built and on a change (no rebuild: the replay is kept).</summary>
+    /// <summary>Sets the volumes (the rows' mutes and delays too) on the sources, when they are built and on a change (no rebuild: the replay is kept).</summary>
     public void ApplyLive(LiveAudio live)
     {
         _live = live;
@@ -1495,6 +1552,7 @@ public sealed class CapturePipeline : IDisposable
                 {
                     SetVolume(source, row.Volume);
                     Obs.obs_source_set_muted(source, row.Muted);
+                    SetDelay(source, row.Id, RowAudio.OffsetNs(row.OffsetMs));
                 }
             KeepRowFallback(relevel: true); // a row muted or turned: what stands in for failing rows follows
             return;
@@ -1504,6 +1562,17 @@ public sealed class CapturePipeline : IDisposable
         if (_micSource != IntPtr.Zero)
             SetVolume(_cleanMic != IntPtr.Zero ? _cleanMic : _micSource, live.MicVolume);
     }
+
+    /// <summary>A row's source's delay; the Microphone row's is kept for Smart Save, which hears the time before it.</summary>
+    void SetDelay(IntPtr source, string rowId, long offsetNs)
+    {
+        Obs.obs_source_set_sync_offset(source, offsetNs);
+        if (_s.Audio.Sources.FirstOrDefault(r => r.Id == rowId)?.Kind == AudioSourceKind.Microphone)
+            Volatile.Write(ref _micOffsetNs, offsetNs);
+    }
+
+    /// <summary>The recorded Microphone row's delay (0 without one): Smart Save's times move by it (<see cref="RowAudio.Delayed"/>).</summary>
+    long _micOffsetNs;
 
     /// <summary>Separate sources: a row's sources now (Other sounds: one per process).</summary>
     IEnumerable<IntPtr> SourcesOf(string rowId)
@@ -1539,7 +1608,8 @@ public sealed class CapturePipeline : IDisposable
                     return;
                 if (scaled.Length < n)
                     scaled = new float[n];
-                voice.Feed(MicChannels.Voice(left, right, scaled, _monoForced ? 2f : 1f), data->Timestamp); // the replay's clock: the phrase is cut from the clip
+                // The replay's clock, where the recording has the phrase: it is cut from the clip there.
+                voice.Feed(MicChannels.Voice(left, right, scaled, _monoForced ? 2f : 1f), RowAudio.Delayed(data->Timestamp, Volatile.Read(ref _micOffsetNs)));
             }
         };
         Obs.obs_source_add_audio_capture_callback(mic, _micTap, IntPtr.Zero);
@@ -1558,7 +1628,9 @@ public sealed class CapturePipeline : IDisposable
     /// </summary>
     public void KeepAudio()
     {
+        KeepSpatial();
         KeepDesktop();
+        KeepCalls(); // after KeepDesktop: a swap to the device's own capture is looked at in the same tick
         if (_micVerdict != MicChannels.Verdict.OneSided || _monoForced || _micSource == IntPtr.Zero)
             return;
         foreach (IntPtr mic in Mics)
@@ -1724,7 +1796,7 @@ public sealed class CapturePipeline : IDisposable
     {
         var choice = Choice!;
         Plan = EncoderPresets.Plan(choice.Codec, _video.Quality, Output.W, Output.H, Fps,
-            _video.CustomCq, _video.CustomMbps, choice.Vendor != EncoderVendor.Software, _video.Preset);
+            _video.CustomCq, _video.CustomMbps, _video.Preset);
         _videoEncoder = CreateVideoEncoder(Plan, "Kairos video", tenBit: Hdr);
         Obs.obs_encoder_set_video(_videoEncoder, Obs.obs_get_video());
 
@@ -1793,8 +1865,7 @@ public sealed class CapturePipeline : IDisposable
             DiskFellBack = true;
             return;
         }
-        // The quick clip comes from the main ring: it holds the longer of the two.
-        _keepSeconds = Math.Max(_s.Replay.Seconds, _s.Replay.QuickEnabled ? _s.Replay.QuickSeconds : 0);
+        _keepSeconds = DiskReplayPlace.RingSeconds(_s.Replay);
         int seconds = (int)Math.Ceiling(_keepSeconds);
         int soundKbps = _s.Audio.BitrateKbps * Math.Max(1, _audioEncoders.Count);
         _mainRingBytes = DiskReplayPlace.RingBytes(Plan!.MaxBitrateKbps + soundKbps, seconds);
@@ -1830,7 +1901,7 @@ public sealed class CapturePipeline : IDisposable
     /// <summary>The camera file's encoder plan (its own size and rate, High).</summary>
     EncoderPlan CameraPlan(int w, int h, int fps) =>
         EncoderPresets.Plan(Choice!.Codec, QualityPreset.High, w, h, fps,
-            _video.CustomCq, _video.CustomMbps, Choice.Vendor != EncoderVendor.Software, _video.Preset);
+            _video.CustomCq, _video.CustomMbps, _video.Preset);
 
     /// <summary>This run keeps the replay in RAM whatever the settings say (a ring failed while recording).</summary>
     public bool DiskOff { get; set; }
@@ -1970,7 +2041,10 @@ public sealed class CapturePipeline : IDisposable
         return item;
     }
 
-    /// <summary>The chosen screen's device ("\\.\DISPLAY1", null when unknown) and its size when the pipeline was built.</summary>
+    /// <summary>
+    /// The captured screen's device ("\\.\DISPLAY1", null when unknown: one screen, any) and its size when the pipeline was
+    /// built: the chosen screen, or the main one while it is gone.
+    /// </summary>
     string? _screenDevice;
     (int W, int H) _screenSize;
 
@@ -1982,14 +2056,14 @@ public sealed class CapturePipeline : IDisposable
     /// while the screen shows it stretched to the canvas's shape (a "stretched resolution" fills the clip as it fills the
     /// screen, <see cref="VideoMath.StretchesOnto"/>), else fitted with bars as before. The panel is read again only when
     /// the picture's size changes (a game's exclusive full screen, the resolution turned on or off). The 9:16 band keeps
-    /// its cover.
+    /// its cover. <paramref name="fillsScreen"/> is asked only then (null: it does).
     /// </summary>
-    void FitLikeTheScreen(IntPtr item, (int W, int H) size, ref (int W, int H) seen, bool fillsScreen = true)
+    void FitLikeTheScreen(IntPtr item, (int W, int H) size, ref (int W, int H) seen, Func<bool>? fillsScreen = null)
     {
         if (item == IntPtr.Zero || _gameBand != null || size.W <= 0 || size == seen)
             return;
         seen = size;
-        bool stretch = fillsScreen && VideoMath.StretchesOnto(size.W, size.H, Displays.Shown(_screenDevice, size.W, size.H), Base.W, Base.H);
+        bool stretch = (fillsScreen?.Invoke() ?? true) && VideoMath.StretchesOnto(size.W, size.H, Displays.Shown(_screenDevice, size.W, size.H), Base.W, Base.H);
         Obs.obs_sceneitem_set_bounds_type(item, stretch ? ObsConst.BoundsStretch : ObsConst.BoundsScaleInner);
     }
 
@@ -2081,16 +2155,17 @@ public sealed class CapturePipeline : IDisposable
         PlaceWindow(gamePicture: AppTargets.HookGivesPicture(kind, fullscreen) && GameLayerShown);
         SmoothScaling(_gameLayer, _gameLayerSource, "Game layer");
         var windowSize = PictureSize(_window);
-        FitLikeTheScreen(_windowItem, windowSize, ref _windowSeen, fillsScreen: windowSize == Displays.Current(_screenDevice));
+        FitLikeTheScreen(_windowItem, windowSize, ref _windowSeen, fillsScreen: () => windowSize == Displays.Current(_screenDevice));
         SmoothScaling(_windowItem, _window, "Window");
         FitLikeTheScreen(_screenLayer, PictureSize(Obs.obs_sceneitem_get_source(_screenLayer)), ref _screenSeen);
         SmoothScaling(_screenLayer, Obs.obs_sceneitem_get_source(_screenLayer), "Screen");
         bool hasPicture = windowPicture || (open && GameLayerShown);
-        if (!_presence.Update(hasPicture))
-            return;
-        Obs.obs_sceneitem_set_visible(_screenLayer, _presence.ShowScreen);
-        CaptureNotice = _presence.ShowScreen ? "status.captureGone" : null;
-        ObsLog.Info(_presence.ShowScreen ? "capture: the chosen window gives no picture, recording the screen" : "capture: the chosen window is back");
+        if (_presence.Update(hasPicture))
+        {
+            Obs.obs_sceneitem_set_visible(_screenLayer, _presence.ShowScreen);
+            ObsLog.Info(_presence.ShowScreen ? "capture: the chosen window gives no picture, recording the screen" : "capture: the chosen window is back");
+        }
+        CaptureNotice = _presence.Notice(open); // each tick: the app can close, or open, while the screen shows
     }
 
     /// <summary>One app: how the game layer is placed now (<see cref="PlaceGamePicture"/>), set again only when it changes.</summary>
@@ -2113,7 +2188,7 @@ public sealed class CapturePipeline : IDisposable
         if (_chosen.Pid == 0 || !exe.Equals(_chosen.Exe, StringComparison.OrdinalIgnoreCase))
         {
             uint pid = App.ProcessList.IdOf(exe);
-            _chosen = (exe, pid, pid != 0 ? App.ForegroundApp.ImagePath((int)pid) : null, _captureDevice ?? App.Displays.For(null)?.Device ?? "");
+            _chosen = (exe, pid, pid != 0 ? App.ForegroundApp.ImagePath((int)pid) : null, _screenDevice ?? App.Displays.For(null)?.Device ?? "");
         }
         return _chosen.Pid == 0 ? null : new App.FullscreenApp(_target, _chosen.Pid, exe, _chosen.Monitor, _chosen.Path);
     }
@@ -2301,11 +2376,15 @@ public sealed class CapturePipeline : IDisposable
         IntPtr output = quick ? _quick : _replay;
         if (output == IntPtr.Zero || !Obs.obs_output_active(output))
             return SaveWatch.Request.Off;
+        // In RAM the replay shares the paused recording's encoders: libobs would refuse the save without a word, and every
+        // press after it would be "busy" until the wait ran out.
+        if (!ReplayOnDisk && RecordingPaused)
+            return SaveWatch.Request.Paused;
         if (Since(_bufferStartedMs) < MinBufferBeforeSave)
             return SaveWatch.Request.Starting;
         // The engine's own wait (SaveWatch): a press past it on the disk was refused by the writer, and its failure took
         // the clip still being written for this one (an update then went over it).
-        if (_saving && Since(_saveRequestedMs) < (ReplayOnDisk ? SaveWatch.DiskWriteLimit(BufferBytes) : SaveWatch.WriteLimit(BufferBytes)))
+        if (_saving && Since(_saveRequestedMs) < SaveWatch.Limit(ReplayOnDisk, BufferBytes))
             return SaveWatch.Request.Busy;
         long clip = ClipBytes(quick, seconds), free = SaveWatch.FreeBytes(target ?? ClipsFolder);
         if (!SaveWatch.Fits(free, clip))
@@ -2327,10 +2406,14 @@ public sealed class CapturePipeline : IDisposable
             MuxerBelowNormal(muxers);
         if (!ok)
             _saving = false;
-        // The camera's own clip, the same moment; not while its last is still written on disk (that save would be refused
-        // and its failure would take the number of the one being written)
-        else if (!quick && seconds == 0 && (!ReplayOnDisk || _cameraSaves.IsEmpty) && _camera?.Save() == true)
+        // The camera's own clip, the same moment; not while its last is still written (that save would be refused, and its
+        // number would go onto the next camera clip: in RAM a refusal says nothing)
+        else if (!quick && seconds == 0 && CameraFree(_cameraSaves, Since(_cameraAskedMs), SaveWatch.Limit(ReplayOnDisk, BufferBytes))
+                 && _camera?.Save() == true)
+        {
             _cameraSaves.Enqueue(SaveNumber);
+            _cameraAskedMs = Environment.TickCount64;
+        }
         return ok ? SaveWatch.Request.Started : SaveWatch.Request.Off;
     }
 
@@ -2406,11 +2489,38 @@ public sealed class CapturePipeline : IDisposable
             return ToggleRecordingLocked(target);
     }
 
+    long _recordStartedTicks, _stopAskedTicks; // UTC ticks, 0 = none; read by the tick without the gate
+
+    /// <summary>When the running recording started.</summary>
+    public DateTime? RecordStartedUtc => Volatile.Read(ref _recordStartedTicks) is > 0 and var t ? new DateTime(t, DateTimeKind.Utc) : null;
+
+    /// <summary>When the running recording was asked to stop (null until then, and once its file closed).</summary>
+    public DateTime? StopAskedUtc => Volatile.Read(ref _stopAskedTicks) is > 0 and var t ? new DateTime(t, DateTimeKind.Utc) : null;
+
+    /// <summary>A stop whose file will not close (the encoder far behind): ends the output now instead of waiting for it. Called from the 5 s tray tick, so it comes 10-15 s after the stop.</summary>
+    public void ForceStopRecording()
+    {
+        lock (_outputsGate)
+        {
+            if (!Recording)
+                return;
+            Volatile.Write(ref _stopAskedTicks, 0);
+            ObsLog.Info("recording: the file did not close in 10 s: forced");
+            Obs.obs_output_force_stop(_record);
+        }
+    }
+
     bool ToggleRecordingLocked(string? target)
     {
         if (Recording)
         {
+            if (RecordingStop.IsStopping(StopAskedUtc))
+            {
+                ObsLog.Info("recording: still stopping: press ignored");
+                return false;
+            }
             _recordClock.Pause(DateTime.UtcNow); // its length is what was recorded, not the time the file takes to close
+            Volatile.Write(ref _stopAskedTicks, DateTime.UtcNow.Ticks);
             using (ObsLog.Step("recording: stopping"))
                 Obs.obs_output_stop(_record);
             _camera?.StopRecord();
@@ -2428,7 +2538,11 @@ public sealed class CapturePipeline : IDisposable
         AttachEncoders(_record);
         string path = _recordPath;
         var names = TrackNames; // as this recording was made, whatever pipeline exists when it stops
-        _onRecordStopped = (_, _) => RecordingStopped?.Invoke(path, _recordClock.Seconds(DateTime.UtcNow), names);
+        _onRecordStopped = (_, _) =>
+        {
+            Volatile.Write(ref _stopAskedTicks, 0);
+            RecordingStopped?.Invoke(path, _recordClock.Seconds(DateTime.UtcNow), names);
+        };
         Obs.signal_handler_connect(Obs.obs_output_get_signal_handler(_record), "stop", _onRecordStopped, IntPtr.Zero);
 
         _recordWanted = true;
@@ -2439,6 +2553,8 @@ public sealed class CapturePipeline : IDisposable
         if (started)
         {
             RecordError = null;
+            Volatile.Write(ref _stopAskedTicks, 0);
+            Volatile.Write(ref _recordStartedTicks, DateTime.UtcNow.Ticks);
             _recordClock.Start(DateTime.UtcNow);
             // The camera's recording only beside a main one that started.
             _camera?.SetActive(true);
@@ -2577,7 +2693,8 @@ public sealed class CapturePipeline : IDisposable
             CaptureNotice,
             QuietRows,
             Choice != null && Choice.Codec != _video.Codec && !Hdr && _encoders?.Excluded.Count > 0 ? EncoderCatalog.CodecName(_video.Codec) : null,
-            _s.Audio.Layout == AudioLayout.Together && _s.Audio.System ? ObsLog.AudioDevices.SystemDevice : null,
+            // Only while the system sound is a playback device's capture: an app's own sound (or every app's but Kairos's) opens no device.
+            _desktop != IntPtr.Zero && !_desktopWithoutKairos ? ObsLog.AudioDevices.SystemDevice : null,
             Auto,
             CameraOn: CameraOn && CameraHasPicture,
             DiskFellBack: DiskFellBack,
@@ -2586,7 +2703,14 @@ public sealed class CapturePipeline : IDisposable
             FailedAudioRows: FailedRows,
             FolderBlocked: FolderBlocked,
             FolderUnusable: FolderUnusable,
-            CameraBusy: _camera?.NoPicture(DateTime.UtcNow) == true);
+            CameraBusy: _camera?.NoPicture(DateTime.UtcNow) == true,
+            SpatialSound: _spatial && _oneAppsSound,
+            OtherApps: _otherApps,
+            EncoderGpu: Gpus.EncoderCard(Choice?.Vendor, ObsHost.AdapterName),
+            // Not over the error of a pipeline that could not start (the CPU failed too): that error is the news. A recording that
+            // failed for a file reason while the replay or a recording runs on the CPU leaves the card's note.
+            CardFailed: (LastError == null || BufferActive || Recording) && EncoderCatalog.CardFailed(Choice, _encoders?.Excluded, LagRelief.OnCpu(Relief)),
+            NoHdr: _hdrRefused);
     }
 
     /// <summary>libobs's frame counters now (what the lag guard and Automatic watch).</summary>
@@ -2691,6 +2815,7 @@ public sealed class CapturePipeline : IDisposable
         if (_micSource != IntPtr.Zero && _micTap != null)
             Obs.obs_source_remove_audio_capture_callback(_micSource, _micTap, IntPtr.Zero);
         _micSource = IntPtr.Zero;
+        Volatile.Write(ref _micOffsetNs, 0L);
         _micProbe = null;
         _micVerdict = MicChannels.Verdict.Undecided;
         _monoForced = false;
@@ -2705,12 +2830,13 @@ public sealed class CapturePipeline : IDisposable
                 Obs.obs_set_output_source(channel, IntPtr.Zero);
         _systemSources.Clear();
         _desktop = IntPtr.Zero;
-        _desktopWithoutKairos = false;
-        _gameSound = _gameFallback = _rowFallback = IntPtr.Zero;
+        _desktopWithoutKairos = _oneAppsSound = false;
+        _gameSound = _gameFallback = _rowFallback = _calls = IntPtr.Zero;
         _gameSoundFor = _gameSoundRoot = 0;
         _gameSoundFollowed = default;
         _fallbackPlan = FallbackPlan.None;
-        _offDefault = null;
+        _offDefault = _spatialLook = null;
+        (_callsLook, _callsId, _defaultNow) = (null, null, null);
         _cleanMic = IntPtr.Zero;
         foreach (IntPtr source in _sourceMeters.Keys.ToList())
             UnmeterSource(source);
@@ -2877,33 +3003,47 @@ public sealed class CapturePipeline : IDisposable
         MeterSource(_rowFallback, plan.Covered[0]); // only while the meters run
     }
 
-    /// <summary>The recorded microphone when it is a noise-suppressed copy of <see cref="_micSource"/> (Smart Save hears that one).</summary>
+    /// <summary>The recorded microphone when it is a filtered copy of <see cref="_micSource"/> (Smart Save hears that one).</summary>
     IntPtr _cleanMic;
 
-    /// <summary>The microphone's sources: the one opened, and its noise-suppressed copy when there is one.</summary>
+    /// <summary>The microphone's sources: the one opened, and its filtered copy when there is one.</summary>
     IEnumerable<IntPtr> Mics => new[] { _micSource, _cleanMic }.Where(m => m != IntPtr.Zero);
 
-    /// <summary>The recorded microphone is a noise-suppressed copy (for the self-test).</summary>
+    /// <summary>The recorded microphone is a filtered copy (for the self-test).</summary>
     internal bool NoiseSuppressedCopy => _cleanMic != IntPtr.Zero;
 
-    const string NoiseFilter = "Kairos noise suppression";
+    const string NoiseFilter = "Kairos noise suppression", GateFilter = "Kairos noise gate";
 
     /// <summary>
-    /// The microphone as it is recorded: with "Noise suppression" on, through libobs's own filter with RNNoise (on the
-    /// CPU; this libobs build has no NVIDIA filter). Smart Save hears a source after its
-    /// filters, so while it listens the recorded microphone is a second capture of the same device and Smart Save keeps
-    /// the one it always had, untouched.
+    /// The microphone as it is recorded: through its <paramref name="filters"/> (<see cref="AddVoiceFilters"/>). Smart Save
+    /// hears a source after its filters, so while it listens the recorded microphone is a second capture of the same
+    /// device and Smart Save keeps the one it always had, untouched.
     /// </summary>
-    IntPtr RecordedMic(IntPtr mic, string name)
+    IntPtr RecordedMic(IntPtr mic, string name, IReadOnlyList<string> filters)
     {
-        if (!_s.Audio.NoiseSuppression || !ObsHost.LoadFilters())
+        if (filters.Count == 0 || !ObsHost.LoadFilters())
             return mic;
-        IntPtr recorded = _voice == null ? mic : InputSource(MicId, name + " (noise suppressed)");
-        using (var d = new ObsData().Set("method", "rnnoise"))
-            AddFilter(recorded, "noise_suppress_filter", NoiseFilter, d);
+        IntPtr recorded = _voice == null ? mic : InputSource(MicId, name + " (filtered)");
+        AddVoiceFilters(recorded, filters);
         if (recorded != mic)
             _cleanMic = recorded;
         return recorded;
+    }
+
+    /// <summary>
+    /// <see cref="RowAudio.Filters"/> on a voice: libobs's noise suppression with RNNoise (on the CPU; this libobs build has
+    /// no NVIDIA filter), its noise gate opening at -26 dB and closing at -32 dB.
+    /// </summary>
+    static void AddVoiceFilters(IntPtr source, IReadOnlyList<string> filters)
+    {
+        if (filters.Count == 0 || !ObsHost.LoadFilters())
+            return;
+        foreach (string id in filters)
+        {
+            bool gate = id == RowAudio.NoiseGate;
+            using var d = gate ? new ObsData().Set("open_threshold", -26.0).Set("close_threshold", -32.0) : new ObsData().Set("method", "rnnoise");
+            AddFilter(source, id, gate ? GateFilter : NoiseFilter, d);
+        }
     }
 
     /// <summary>Takes a sound source out of the recording at once: its output channel, its meters (they start again on the next read), libobs's.</summary>
@@ -2940,8 +3080,9 @@ public sealed class CapturePipeline : IDisposable
 
     /// <summary>
     /// The 5 s tick, while All PC sound is every app's but Kairos's: back to the device's own capture, in place, when
-    /// Windows does not give that sound (for the rest of this session) or an app now plays on another device (the
-    /// capture would take it, or a mixer app's copy twice); else the capture is asked again (a failed one is retried).
+    /// Windows does not give that sound (for the rest of this session), an app now plays on another device (the
+    /// capture would take it, or a mixer app's copy twice) or spatial sound is now on (the capture would lose a game's
+    /// voices); else the capture is asked again (a failed one is retried).
     /// </summary>
     void KeepDesktop()
     {
@@ -2954,6 +3095,8 @@ public sealed class CapturePipeline : IDisposable
         }
         else if (_offDefault is { IsCompletedSuccessfully: true, Result: true })
             DesktopFromDevice("an app plays on another device");
+        else if (_spatial)
+            DesktopFromDevice("spatial sound is on");
         else
             Retarget(_desktop, (uint)Environment.ProcessId, exclude: true);
         // The look at every device's sessions runs off the engine's thread (a sleeping Bluetooth device can be slow to answer).
@@ -2963,6 +3106,32 @@ public sealed class CapturePipeline : IDisposable
 
     /// <summary>The last look at whether an app plays on another device (<see cref="KeepDesktop"/>).</summary>
     Task<bool>? _offDefault;
+
+    /// <summary>
+    /// The system sound is one app's own (<see cref="ProcessAudioSupport.OneAppsSound"/>); spatial sound is on for the
+    /// default playback device (<see cref="CoreAudio.SpatialSoundOn"/>), and the last look at it (<see cref="KeepSpatial"/>).
+    /// </summary>
+    bool _oneAppsSound, _spatial;
+    Task<bool>? _spatialLook;
+
+    /// <summary>Spatial sound now, asked in the build (about 2 ms), with Windows' raw answer in the log.</summary>
+    bool SpatialNow() => _spatial = CoreAudio.SpatialSoundOn(log: true);
+
+    /// <summary>
+    /// The 5 s tick, while a process's sound is recorded (every app's but Kairos's, or one app's own): spatial sound looked
+    /// at again off the engine's thread, as <see cref="_offDefault"/> is, so a mid-session switch is seen (All PC sound then
+    /// goes to the device's own capture; one app's own sound gets the Status page's notice, never all PC sound).
+    /// </summary>
+    void KeepSpatial()
+    {
+        if (_spatialLook is { IsCompletedSuccessfully: true, Result: var on } && on != _spatial)
+        {
+            _spatial = on;
+            ObsLog.Info($"audio: spatial sound is now {(on ? "on" : "off")} for the default playback device");
+        }
+        if ((_desktopWithoutKairos || _oneAppsSound) && _spatialLook is null or { IsCompleted: true })
+            _spatialLook = Task.Run(() => CoreAudio.SpatialSoundOn());
+    }
 
     /// <summary>Points a process sound source at <paramref name="pid"/> (asked again: a capture that failed is retried).</summary>
     static void Retarget(IntPtr source, uint pid, bool exclude = false)
@@ -2982,5 +3151,59 @@ public sealed class CapturePipeline : IDisposable
         _desktop = desktop;
         _desktopWithoutKairos = false;
         ObsLog.Info($"system sound: from the playback device again ({why})");
+    }
+
+    /// <summary>
+    /// All PC sound from a playback device: Windows' default communications device recorded beside it in the same track
+    /// (<see cref="ProcessAudioSupport.CallsToRecord"/>), and the last look at whether it should be; once recorded, its id
+    /// and the last look at Windows' default device.
+    /// </summary>
+    IntPtr _calls;
+    Task<(string Id, string? Name)?>? _callsLook;
+    string? _callsId;
+    Task<string?>? _defaultNow;
+
+    /// <summary>
+    /// At the build and on the 5 s tick until it is recorded (a voice chat can start mid-session): whether Windows' default
+    /// communications device joins the system sound, looked at off the engine's thread as <see cref="_offDefault"/> is.
+    /// Once added it stays until the next build (a voice chat is quiet between words), unless Windows' default device moves
+    /// onto it while Default is recorded (<see cref="ProcessAudioSupport.CallsNowRecorded"/>): it leaves, and comes back
+    /// once they part. Kairos's save sound plays on Windows' default device, which is this one only once Windows' default
+    /// moved onto it beside a chosen device (never added then, but kept): muted with the rest of the system sound then (<see cref="SetSystemMuted"/>), as the desktop's own capture is.
+    /// </summary>
+    void KeepCalls()
+    {
+        if (_desktop == IntPtr.Zero)
+            return;
+        if (_calls != IntPtr.Zero)
+        {
+            if (_defaultNow is { IsCompletedSuccessfully: true } now && ProcessAudioSupport.CallsNowRecorded(_s.Audio.SystemDevice, _callsId!, now.Result))
+            {
+                DropSource(_calls, ChannelExtraSound);
+                (_calls, _callsId, _callsLook, _defaultNow) = (IntPtr.Zero, null, null, null);
+                ObsLog.Info("system sound: - the calls device (Windows' default device now: Default records it)");
+            }
+            else if (_s.Audio.SystemDevice is "" or "default" && _defaultNow is null or { IsCompleted: true })
+                _defaultNow = Task.Run(CoreAudio.DefaultRenderId);
+            return;
+        }
+        if (_callsLook is { IsCompletedSuccessfully: true, Result: { } calls })
+        {
+            ObsLog.HideDevice(calls.Name); // libobs names the device it opens too
+            _callsId = calls.Id;
+            _calls = DeviceSource("wasapi_output_capture", calls.Id, "Calls device");
+            AddSystemSound(_calls);
+            Obs.obs_source_set_muted(_calls, _kairosMuted); // a save sound playing now
+            Obs.obs_set_output_source(ChannelExtraSound, _calls);
+            ObsLog.Info($"system sound: + the calls device {calls.Name ?? ObsLog.Hidden(calls.Id)} (an app plays there)");
+        }
+        else if (_callsLook is null or { IsCompleted: true })
+        {
+            bool fromDevice = !_desktopWithoutKairos; // every app's sound but Kairos's: the rule says no before asking Windows
+            string chosen = _s.Audio.SystemDevice;
+            _callsLook = !fromDevice ? Task.FromResult<(string Id, string? Name)?>(null) // CallsToRecord's answer then, with no thread started
+                : Task.Run<(string Id, string? Name)?>(() => ProcessAudioSupport.CallsToRecord(fromDevice, chosen, CoreAudio.DefaultRenderId,
+                CoreAudio.DefaultCallsId, CoreAudio.HandsFree, CoreAudio.DeviceName, CoreAudio.Software, CoreAudio.OthersPlayOn) is { } id ? (id, CoreAudio.DeviceName(id)) : null);
+        }
     }
 }

@@ -27,11 +27,13 @@ sealed class CameraLayer : IDisposable
     /// <summary>The sizes to open it at while it gives no picture (<see cref="CameraMath.SizeLadder"/>), and the one now.</summary>
     readonly List<string?> _ladder = [null];
     int _step;
+    /// <summary>Every size was tried once: the later rounds are not written down again.</summary>
+    bool _triedAll;
     /// <summary>The ladder's sizes the camera gives as MJPEG (a smaller try keeps to it only where it can).</summary>
     readonly HashSet<string> _mjpeg = [];
     /// <summary>The frame rates the camera lists at the ladder's first size (its own file's rate).</summary>
     readonly List<int> _rates = [];
-    /// <summary>A picture came: no more looks.</summary>
+    /// <summary>A picture came: no more looks while it stays open.</summary>
     bool _settled, _disposed;
     /// <summary>When it last opened (<see cref="NoPicture"/>).</summary>
     DateTime _openedUtc;
@@ -113,7 +115,11 @@ sealed class CameraLayer : IDisposable
         if (!called)
             ObsLog.Warn($"camera could not be {(on ? "opened" : "closed")}");
         if (on)
+        {
+            lock (_gate)
+                _settled = false; // a picture before says nothing now: another app may have taken it between games
             LookSoon();
+        }
         else
             lock (_gate)
                 _look++;
@@ -155,8 +161,10 @@ sealed class CameraLayer : IDisposable
             // win-dshow opens the camera again on any update, the same size too
             using var d = AskSize(new ObsData(), next, mjpeg: next != null && _mjpeg.Contains(next));
             Obs.obs_source_update(_source, d.Handle);
-            ObsLog.Warn(_step == 0 ? $"camera: no picture at any size: {Named(next)} again, looked at in {wait} s"
-                : $"camera: {Named(was)} gave no picture: {Named(next)} now");
+            if (!_triedAll)
+                ObsLog.Warn(_step == 0 ? $"camera: no picture at any size: {Named(next)} again, every {wait / 60} min (not written again)"
+                    : $"camera: {Named(was)} gave no picture: {Named(next)} now");
+            _triedAll |= _step == 0;
         }
         LookSoon(wait);
     }

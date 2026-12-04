@@ -15,6 +15,7 @@ public static class SettingsTests
         Assert.Equal(OutputResolution.P1440, s.Video.Resolution, "resolution");
         Assert.Equal(60, s.Video.Fps, "fps");
         Assert.Equal(VideoCodec.H264, s.Video.Codec, "codec: H.264, plays everywhere");
+        Assert.Equal(false, s.Video.Hdr, "HDR clips off: SDR, as the screen shows it");
         Assert.Equal(QualityPreset.Ultra, s.Video.Quality, "quality");
         Assert.Equal(true, s.Audio.System, "system audio");
         Assert.Equal(true, s.Audio.Mic, "mic on");
@@ -49,6 +50,7 @@ public static class SettingsTests
         var s = new AppSettings();
         s.Capture.Mode = CaptureMode.Window;
         s.Video.Codec = VideoCodec.Hevc;
+        s.Video.Hdr = true;
         s.Replay.Seconds = 120;
         s.Hotkeys.Save = "Alt+F7";
         s.Output.Folder = @"E:\Clips";
@@ -57,6 +59,7 @@ public static class SettingsTests
         var loaded = SettingsStore.Load(path);
         Assert.Equal(CaptureMode.Window, loaded.Capture.Mode, "mode");
         Assert.Equal(VideoCodec.Hevc, loaded.Video.Codec, "codec");
+        Assert.Equal(true, loaded.Video.Hdr, "HDR clips");
         Assert.Equal(120, loaded.Replay.Seconds, "seconds");
         Assert.Equal("Alt+F7", loaded.Hotkeys.Save, "hotkey");
         Assert.Equal(@"E:\Clips", loaded.Output.Folder, "folder");
@@ -107,6 +110,20 @@ public static class SettingsTests
         var loaded = SettingsStore.Load(path);
         Assert.Equal(VideoCodec.Av1, loaded.Video.Codec, "codec");
         Assert.Equal(30, loaded.Video.Fps, "fps");
+    }
+
+    /// <summary>A 1.2.3 file (written before HDR clips was a switch, its user under Windows HDR): SDR in the format it chose.</summary>
+    [Test]
+    public static void A_file_from_before_the_HDR_switch_records_SDR()
+    {
+        string path = TempFile();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """
+            {"version":4,"capture":{"mode":"Screen"},"video":{"auto":false,"codec":"H264","fps":60,"resolution":"P1440","quality":"High","customCq":22,"customMbps":40,"preset":"p5"},
+             "replay":{"enabled":true,"seconds":300},"general":{"language":"ar"}}
+            """);
+        var loaded = SettingsStore.Load(path);
+        Assert.True(!loaded.Video.Hdr && loaded.Video.Codec == VideoCodec.H264, "HDR clips off, H.264 kept");
     }
 
     [Test]

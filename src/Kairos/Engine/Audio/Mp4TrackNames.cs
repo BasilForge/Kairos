@@ -114,7 +114,7 @@ public static class Mp4TrackNames
             }
             else if (size == 0)
                 size = to - at;
-            if (size < body - at || at + size > to)
+            if (size < body - at || size > to - at) // "at + size" would wrap round with a made-up 64-bit size
                 yield break; // not a box: stop rather than guess
             yield return new Box(type, body, at + size);
             at += size;

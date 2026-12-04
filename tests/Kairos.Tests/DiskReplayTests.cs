@@ -41,6 +41,10 @@ public static class DiskReplayTests
         Assert.Equal(DiskReplayPlace.RingBytes(90000, 300) + 1024 * mib, DiskReplayPlace.NeededBytes(DiskReplayPlace.RingBytes(90000, 300)),
             "free space: the ring and 1 GB more");
         Assert.True(DiskReplayPlace.RingBytes(15000, 30) < DiskReplayPlace.RingBytes(15000, 300), "shorter replay, smaller file");
+        var replay = new Kairos.Settings.ReplaySettings { Seconds = 15, QuickSeconds = 60, QuickEnabled = true };
+        Assert.Equal(60, DiskReplayPlace.RingSeconds(replay), "a longer quick clip comes from the same ring: it holds its 60 s");
+        replay.QuickEnabled = false;
+        Assert.Equal(15, DiskReplayPlace.RingSeconds(replay), "the quick clip off: the replay's own");
     }
 
     [Test]

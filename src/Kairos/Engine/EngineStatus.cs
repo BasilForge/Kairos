@@ -41,7 +41,7 @@ public sealed record EngineStatus(
     bool CameraOn = false,
     /// <summary>The replay was asked for on the disk but is in RAM (no room, the drive missing, a write failed).</summary>
     bool DiskFellBack = false,
-    /// <summary>Still falling behind at the lightest it can go: the user can cap the game's frame rate.</summary>
+    /// <summary>Still falling behind with no lighter step to come (<see cref="LagRelief.Warn"/>): only the user can help now.</summary>
     bool Behind = false,
     /// <summary>
     /// Pictures libobs rendered this session, what <see cref="LaggedFrames"/> is out of (both run for the whole session;
@@ -57,7 +57,20 @@ public sealed record EngineStatus(
     /// <summary>No folder takes clips (<see cref="ClipsFolder"/> is the chosen one, which refuses them too).</summary>
     bool FolderUnusable = false,
     /// <summary>The camera is open but gives no picture (another app may hold it); Kairos keeps trying.</summary>
-    bool CameraBusy = false)
+    bool CameraBusy = false,
+    /// <summary>
+    /// Spatial sound (Windows Sonic, Dolby Atmos or DTS) is on while one app's own sound is recorded (the game's, the apps',
+    /// or each app on its own): Windows leaves a game's voices out of it.
+    /// </summary>
+    bool SpatialSound = false,
+    /// <summary>Separate sources: the apps Other sounds hears now, and those with sound the leave-out rule keeps out of it.</summary>
+    IReadOnlyList<Audio.OtherApp>? OtherApps = null,
+    /// <summary>The graphics card that encodes (libobs's, when it is the encoder's), or null: the processor, or another card.</summary>
+    string? EncoderGpu = null,
+    /// <summary>The processor records because the graphics card's encoder could not start (this run or before).</summary>
+    bool CardFailed = false,
+    /// <summary>HDR clips on and the screen in HDR, but the clip is SDR: the card's encoders could not start in HDR.</summary>
+    bool NoHdr = false)
 {
     /// <summary>The four counters as the lag guard reads them.</summary>
     public FrameCount Frames => new(LaggedFrames, RenderedFrames, SkippedFrames, TotalFrames);

@@ -33,9 +33,18 @@ public static class SoundMapTests
         Assert.True(line!.Contains("cod (the game) default playing -> Game"), line);
         Assert.True(line.Contains("voice (under the game) calls playing -> Game"), line);
         Assert.True(line.Contains("steam (above the game) default quiet -> none"), line);
-        Assert.True(line.Contains("2 more apps recorded"), line);
-        Assert.True(!line.Contains("Spotify") && !line.Contains("Discord") && !line.Contains("Kairos"),
-            "apps a row records are only counted, Kairos never named: " + line);
+        Assert.True(line.EndsWith("other sounds: Spotify"), line);
+        Assert.True(!line.Contains("Discord") && !line.Contains("Kairos"),
+            "only Other sounds' apps are named, Kairos never: " + line);
+    }
+
+    [Test]
+    public static void The_map_names_the_apps_other_sounds_records()
+    {
+        ProcInfo[] processes = [.. Processes, new(90, 10, "brave")];
+        var recorded = new Dictionary<string, uint[]> { ["game"] = [21], ["discord"] = [30], ["other"] = [50, 90] };
+        string? line = new SoundMap().Note(21, processes, [new(Main, 21, true), new(Main, 50, true), new(Main, 90, true)], recorded, Rows, "Kairos", Main, Calls);
+        Assert.True(line!.EndsWith("other sounds: brave, Spotify"), line);
     }
 
     [Test]

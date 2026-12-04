@@ -145,7 +145,7 @@ public static class ImageItemTests
     {
         var info = ClipTranscoder.Probe(p.Source);
         var graph = EditGraph.Build(p, info.Width, info.Height, info.Fps, info.AudioStreams, pngs, TrackLayout.Of(info));
-        var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40, nvencAvailable: true);
+        var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40);
         return EditExporter.Export(p.Source, target, graph, plan, null, default).Path;
     }
 

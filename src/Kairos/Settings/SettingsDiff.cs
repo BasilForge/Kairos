@@ -43,7 +43,8 @@ public static class SettingsDiff
     static string PipelineKey(AppSettings s)
     {
         var neutral = new AppSettings();
-        neutral.Audio.Sources = [.. s.Audio.Sources.Select(r => new AudioSource { Id = r.Id })]; // the same rows, at 1 and not muted
+        // The same rows, at 1, not muted and with no delay; the rest (device, name, track, filters) stays as the copy of s has it: it is built.
+        neutral.Audio.Sources = [.. s.Audio.Sources.Select(r => new AudioSource { Id = r.Id })];
         var key = TakeLive(SettingsStore.Copy(s), neutral);
         key.General.OnlyWhenGaming = Engine.SceneRules.PausesWithoutGame(s); // whether the replay waits for a game
         key.Voice.Enabled = VoiceOpensMic(s.Audio) && s.Voice.Enabled;
@@ -81,6 +82,8 @@ public static class SettingsDiff
         if (RingDrive(to.Replay, to.Output.Folder) == RingDrive(to.Replay, from.Output.Folder))
             to.Output.Folder = from.Output.Folder;
         LiveAudio.Of(from.Audio).SetOn(to.Audio);
+        to.Audio.OtherLeftOut = from.Audio.OtherLeftOut; // Other sounds' left-out apps are set on the running source
+        to.Audio.OtherKeptIn = from.Audio.OtherKeptIn;
         // Instant replay on/off only starts or stops the buffer; a rebuild would also end a full recording.
         to.Replay.Enabled = from.Replay.Enabled;
         to.Replay.FreshAfterSave = from.Replay.FreshAfterSave; // read when a clip is saved
@@ -91,8 +94,8 @@ public static class SettingsDiff
         return to;
     }
 
-    /// <summary>Smart Save on needs a microphone source the pipeline has not built (all sound together, the microphone off).</summary>
-    static bool VoiceOpensMic(AudioSettings a) => a.Layout == AudioLayout.Together && !a.Mic;
+    /// <summary>Smart Save on needs a microphone source the pipeline has not built (all sound together with the microphone off, or no Microphone row).</summary>
+    static bool VoiceOpensMic(AudioSettings a) => (a.Layout == AudioLayout.Together && !a.Mic) || Engine.Audio.RowAudio.NeedsListenOnlyMic(a, voiceOn: true);
 
     /// <summary>The drive of a ring that follows the clips folder (on the disk, no drive chosen), else "".</summary>
     static string RingDrive(ReplaySettings r, string folder) =>

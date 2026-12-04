@@ -7,13 +7,13 @@ namespace Kairos.Settings;
 /// </summary>
 public sealed record LiveAudio(double SystemVolume, double MicVolume, List<LiveAudio.Row> Rows)
 {
-    public sealed record Row(string Id, double Volume, bool Muted);
+    public sealed record Row(string Id, double Volume, bool Muted, int OffsetMs = 0);
 
-    public static LiveAudio Of(AudioSettings a) => new(a.SystemVolume, a.MicVolume, [.. a.Sources.Select(r => new Row(r.Id, r.Volume, r.Muted))]);
+    public static LiveAudio Of(AudioSettings a) => new(a.SystemVolume, a.MicVolume, [.. a.Sources.Select(r => new Row(r.Id, r.Volume, r.Muted, r.OffsetMs))]);
 
-    /// <summary>A row's volume and mute (a row not named here: as recorded).</summary>
-    public (double Volume, bool Muted) For(string rowId) =>
-        Rows?.FirstOrDefault(r => r.Id == rowId) is { } row ? (Limit(row.Volume), row.Muted) : (1, false);
+    /// <summary>A row's volume, mute and delay (a row not named here: as recorded).</summary>
+    public (double Volume, bool Muted, int OffsetMs) For(string rowId) =>
+        Rows?.FirstOrDefault(r => r.Id == rowId) is { } row ? (Limit(row.Volume), row.Muted, row.OffsetMs) : (1, false, 0);
 
     /// <summary>A volume as the sources take it (0..2).</summary>
     public static double Limit(double volume) => Math.Clamp(volume, 0, 2);
@@ -38,6 +38,7 @@ public sealed record LiveAudio(double SystemVolume, double MicVolume, List<LiveA
             {
                 same.Volume = Limit(row.Volume);
                 same.Muted = row.Muted;
+                same.OffsetMs = AudioSource.ClampOffset(row.OffsetMs);
             }
     }
 }

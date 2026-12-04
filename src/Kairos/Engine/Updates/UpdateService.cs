@@ -31,6 +31,9 @@ public sealed class UpdateService(IUpdater? updater, string seenFile, bool local
     /// waits for it instead of starting a second one; a failed one is tried again with the next day's check.
     /// </summary>
     volatile Task<bool>? _fetch;
+
+    /// <summary>The important update's quiet download while it runs; done when there is none (it never throws).</summary>
+    public Task Fetching => _fetch ?? Task.CompletedTask;
     /// <summary>An update found this run and not shown yet: the window opens on its card once, when no game is in front.</summary>
     volatile bool _notifyPending;
     /// <summary>One check at a time (the daily one and the window's "check now" could meet on Velopack's lock).</summary>

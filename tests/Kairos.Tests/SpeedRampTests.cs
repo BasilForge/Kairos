@@ -121,7 +121,7 @@ public static class SpeedRampTests
             var p = EditProject.For(clip, info.Duration).SplitAt(1.5).SplitAt(3).WithParts([1], k => k with { Speed = 0.5, Ramp = true });
             Assert.True(p.RampAt(1) != null, "a ramped part (the clip is long enough)");
             var graph = EditGraph.Build(p, info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>(), TrackLayout.Of(info));
-            var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40, nvencAvailable: true);
+            var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40);
             string saved = EditExporter.Export(clip, Path.Combine(dir, "o.mp4"), graph, plan, null, CancellationToken.None).Path;
             var o = ClipTranscoder.Probe(saved);
             double frame = 1 / info.Fps;

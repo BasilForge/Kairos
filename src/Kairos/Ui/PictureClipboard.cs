@@ -23,7 +23,12 @@ public static class PictureClipboard
     {
         if (App.SideEffects.Held($"copy picture {path}"))
             return true;
-        var data = Data(path);
+        return Put(Data(path));
+    }
+
+    /// <summary>Puts <paramref name="data"/> on the clipboard. False (said in the log) when another app kept it busy.</summary>
+    internal static bool Put(DataObject data)
+    {
         // Another app can hold the clipboard for a moment; a few short retries cover it.
         for (int attempt = 0; attempt < 5; attempt++)
         {
@@ -37,6 +42,7 @@ public static class PictureClipboard
                 Thread.Sleep(60);
             }
         }
+        Engine.ObsLog.Warn("clipboard: held by another app, nothing copied");
         return false;
     }
 

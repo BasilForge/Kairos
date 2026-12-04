@@ -1469,7 +1469,8 @@ public partial class EditorView : UserControl
         root.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent, new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => end()), true);
         root.AddHandler(PreviewMouseUpEvent, new MouseButtonEventHandler((_, e) =>
         {
-            if (!InTextBox(e.OriginalSource as DependencyObject)) // a click into the words keeps a new text and its typing one step
+            // A click into the words keeps a new text and its typing one step; the timeline ends its own once its drop is made.
+            if (!InTextBox(e.OriginalSource as DependencyObject) && e.OriginalSource is not EditTimeline)
                 end();
         }), true);
         root.AddHandler(PreviewKeyUpEvent, new KeyEventHandler((_, e) =>

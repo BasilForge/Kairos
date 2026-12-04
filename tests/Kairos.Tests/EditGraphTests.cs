@@ -230,6 +230,18 @@ public static partial class EditGraphTests
     static string N(double v) => Math.Round(v, 6).ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
 
     [Test]
+    public static void An_item_added_in_a_still_starts_with_the_still()
+    {
+        var frozen = EditProject.For("c.mp4", 30).FreezeAt(10, 2, 2 / 60.0);
+        var still = frozen.Kept.Single(k => k.Hold > 0);
+        var (start, end) = Kairos.Ui.Edit.EditGeometry.NewItemTime(frozen, frozen.ToOutput(still.Start) + 1);
+        Assert.Equal(still.Start, start, "the saved video holds the still's first picture only: from there");
+        Assert.True(end > still.End, "its seconds go on after the still");
+        var (after, _) = Kairos.Ui.Edit.EditGeometry.NewItemTime(frozen, frozen.ToOutput(still.Start) + 3);
+        Assert.Near(still.End + 1, after, 1e-6, "after the still: the playhead's moment, as before");
+    }
+
+    [Test]
     public static void A_frozen_zoom_has_its_picture_once_for_each_moment_it_holds()
     {
         var frozen = EditProject.For("c.mp4", 30).FreezeAt(10, 2, 2 / 60.0);

@@ -413,6 +413,21 @@ public static class ShareViewModelTests
         Assert.True(!vm.ErrorDetail.Contains("host"), vm.ErrorDetail);
     }
 
+    /// <summary>A post that failed for no known reason: the clip was ready, so the line says posting, never preparing.</summary>
+    [Test]
+    public static void A_post_that_failed_for_no_known_reason_says_posting()
+    {
+        var (vm, host) = Open(platform: SharePlatform.X);
+        host.OnPublish = _ => throw new InvalidOperationException("The page changed.");
+        vm.PrepareCommand.Execute(null);
+        Assert.Equal(Text.Get("share.failedPost"), vm.FailedTitle, "the post failed");
+        Assert.Equal("Something went wrong while posting the clip. Try again", vm.ErrorDetail, "posting, not preparing");
+        var (all, allHost) = Open(platform: SharePlatform.All);
+        allHost.OnPublish = p => { if (p == SharePlatform.TikTok) throw new InvalidOperationException("The page changed."); };
+        all.PrepareCommand.Execute(null);
+        Assert.Equal(Text.Get("share.err.postFailed"), all.Jobs[1].Detail, "a site's row in Post everywhere says the same");
+    }
+
     /// <summary>A clip too long for the size even at low quality: the one button trims it to what fits and goes back to choosing.</summary>
     [Test]
     public static void A_too_long_clip_offers_trim_to_fit()
@@ -1014,7 +1029,8 @@ public static class ShareViewModelTests
     {
         string folder = Path.Combine(Path.GetTempPath(), "kairos-tests", "copies-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(folder, "Shared"));
-        string clip = Path.Combine(folder, "ELDEN RING 2026-10-12 21-04-55.mp4");
+        Directory.CreateDirectory(Path.Combine(folder, "ELDEN RING"));
+        string clip = Path.Combine(folder, "ELDEN RING", "ELDEN RING 2026-10-12 21-04-55.mp4"); // in its game's folder, as Kairos saves it
         File.WriteAllText(clip, "hevc");
         File.SetLastWriteTimeUtc(clip, DateTime.UtcNow.AddMinutes(-5));
         var host = new FakeHost { Info = Hevc(), Shared = Path.Combine(folder, "Shared"), WriteTargets = true };
@@ -1429,7 +1445,8 @@ public static class ShareViewModelTests
 
         var failing = new ShareViewModel(new ThrowingProbe(new FakeHost { Local = false }), () => new ShareSettings());
         failing.Open(Clip);
-        Assert.True(failing.IsFailed && failing.ErrorDetail.StartsWith("The clip was not found", StringComparison.Ordinal), "a failure says why, as before");
+        Assert.True(failing.IsFailed && failing.ErrorDetail == Text.Get("share.err.gone"),
+            "a failure says why in the user's words, as a local clip's does (never the exception's English): " + failing.ErrorDetail);
     }
 
     [Test]

@@ -78,6 +78,7 @@ public static class SettingsDiffTests
             ("mode", s => s.Capture.Mode = CaptureMode.Window), // Games joined Full screen in 1.2: a file's Game reads as Screen
             ("frame rate", s => s.Video.Fps = 30),
             ("format", s => s.Video.Codec = VideoCodec.Hevc),
+            ("HDR clips", s => s.Video.Hdr = true), // the canvas and the encoder are chosen at the build
             ("quality", s => s.Video.Quality = QualityPreset.Light),
             ("resolution", s => s.Video.Resolution = OutputResolution.P1080),
             ("length", s => s.Replay.Seconds = 120),

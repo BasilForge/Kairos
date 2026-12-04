@@ -54,6 +54,7 @@ public static class PhraseCut
             if (!File.Exists(clip))
                 throw new ShareException("the clip was deleted meanwhile"); // never brought back
             string done = cut;
+            WholeFile.Flush(done); // it replaces the clip: on the disk first
             HeldFile.Retry(() => File.Move(done, clip, overwrite: true));
             cut = null;
             ObsLog.Info(tail > 0 ? $"smart save: {tail:F1} s cut from the clip's end (the phrase)" : $"save length: the last {keep:F0} s kept");

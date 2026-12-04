@@ -23,16 +23,37 @@ public static class StatusLogic
         return status.WaitingForGame ? "waiting" : "active";
     }
 
-    /// <summary>Why the full screen is recorded instead of the chosen capture, or "" (the Status page's notice).</summary>
-    public static string CaptureWarning(Engine.EngineStatus? engine) => engine switch
+    /// <summary>What encodes, as the Status page's badge names it: the graphics card ("AMD Radeon RX 6750 XT"), or the CPU.</summary>
+    public static string EncoderName(Engine.EngineStatus engine) => engine switch
     {
-        { CaptureNotice: { } key } => Text.Get(key),
+        { Encoder: null or "" } => "",
+        { EncoderGpu: { Length: > 0 } gpu } => string.Join(' ', gpu.Replace("(R)", "").Replace("(TM)", "").Replace("(tm)", "").Split(' ', StringSplitOptions.RemoveEmptyEntries)),
+        { Encoder: var id } => Engine.EncoderCatalog.ById(id).Vendor switch
+        {
+            Engine.EncoderVendor.Software => Text.Get("load.cpu"),
+            Engine.EncoderVendor.Nvidia => "NVIDIA NVENC",
+            Engine.EncoderVendor.Amd => "AMD AMF",
+            _ => "Intel Quick Sync",
+        },
+    };
+
+    /// <summary>
+    /// The Status page's one notice, or "": the first that holds, from what ruins or blocks clips (no sound, falling behind)
+    /// down to information (a disk replay in RAM). <paramref name="deviceName"/> names a refused sound device as the
+    /// Audio page does (libobs says "default", or an id).
+    /// </summary>
+    public static string CaptureWarning(Engine.EngineStatus? engine, Func<string, string>? deviceName = null) => engine switch
+    {
         { NvidiaNote: { } nvidia } => Text.Get(nvidia),
-        { DiskFellBack: true } => Text.Get("status.diskReplayFailed"),
+        { AudioDeviceTrouble: { } device } => Text.Format("status.audioDevice", deviceName?.Invoke(device) ?? device),
+        { Behind: true } => Text.Get("status.behind"),
+        { CaptureNotice: { } key } => Text.Get(key),
+        { CardFailed: true } => Text.Get("status.cardFailed"),
         { CameraBusy: true } => Text.Get("status.cameraBusy"),
         { EncoderFallback: { } wanted, Encoder: { } id } => Text.Format("status.encoderFallback", Text.Ltr(Engine.EncoderCatalog.Describe(Engine.EncoderCatalog.ById(id))), Text.Ltr(wanted)),
-        { AudioDeviceTrouble: { } device } => Text.Format("status.audioDevice", device),
-        { Behind: true } => Text.Get("status.behind"),
+        { NoHdr: true } => Text.Get("status.noHdr"),
+        { SpatialSound: true } => Text.Get("status.spatialSound"),
+        { DiskFellBack: true } => Text.Get("status.diskReplayFailed"),
         _ => "",
     };
 

@@ -17,10 +17,15 @@ public static class ShareFiles
 
     /// <summary>
     /// A copy named after its clip, its part and size (<paramref name="mb"/>, 0 for a plain cut):
-    /// "Game 2026-10-12 21-04-55 (4.30-5.00, 10 MB).mp4".
+    /// "Game 2026-10-12 21-04-55 (4.30-5.00, 10 MB).mp4"; a clip outside its game's folder has its folder's name in it too
+    /// ("(Kairos, 4.30-5.00)"), so a clip of the same name in another folder never takes its copy.
     /// </summary>
-    public static string CopyTarget(string sharedFolder, string clipPath, double start, double end, int mb = 0) =>
-        Path.Combine(sharedFolder, $"{Path.GetFileNameWithoutExtension(clipPath)} ({Stamp(start)}-{Stamp(end)}{(mb > 0 ? $", {mb} MB" : "")}).mp4");
+    public static string CopyTarget(string sharedFolder, string clipPath, double start, double end, int mb = 0)
+    {
+        string name = Path.GetFileNameWithoutExtension(clipPath), folder = Path.GetFileName(Path.GetDirectoryName(clipPath)) ?? "";
+        string from = folder.Length == 0 || name.StartsWith(folder, StringComparison.OrdinalIgnoreCase) ? "" : folder + ", ";
+        return Path.Combine(sharedFolder, $"{name} ({from}{Stamp(start)}-{Stamp(end)}{(mb > 0 ? $", {mb} MB" : "")}).mp4");
+    }
 
     static string Stamp(double seconds)
     {

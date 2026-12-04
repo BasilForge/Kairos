@@ -63,4 +63,16 @@ public static class TrackNameTests
         Assert.Near(1, DragValue.Moved(0.9, 500, -1, 1), 1e-9, "no further than its end");
         Assert.Near(-1, DragValue.Moved(-0.9, -500, -1, 1), 1e-9, "both ways");
     }
+
+    [Test]
+    public static void A_box_with_a_made_up_size_ends_the_walk()
+    {
+        // A box of "the 64-bit size that follows" (1), and that size the largest there is, in a 32-byte file.
+        var bytes = new byte[32];
+        bytes[3] = 1;
+        "free"u8.CopyTo(bytes.AsSpan(4));
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(bytes.AsSpan(8), long.MaxValue);
+        using var file = new MemoryStream(bytes);
+        Assert.Equal(0, Mp4TrackNames.Boxes(file, 0, file.Length).Count(), "not a box: nothing, never a throw");
+    }
 }

@@ -14,7 +14,7 @@
 
         <Border Style="{StaticResource Card}" Background="{DynamicResource WarningSoft}" BorderBrush="{DynamicResource Warning}"
                 Visibility="{Binding CpuOnly, Converter={StaticResource Vis}}">
-            <TextBlock Text="{l:T quality.cpuOnly}" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding CpuOnlyText}" TextWrapping="Wrap"/>
         </Border>
 
         <!-- AV1 recorded, but Windows cannot play it (no AV1 Video Extension): the free extension, one click -->
@@ -117,6 +117,15 @@
                 </StackPanel>
             </RadioButton>
         </UniformGrid>
+        <Border Style="{StaticResource Divider}"/>
+        <Grid ToolTip="{l:T quality.hdrTip}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource Label}" Text="{l:T quality.hdr}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+            <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding RecordHdr}" AutomationProperties.Name="{l:T quality.hdr}"/>
+        </Grid>
         </StackPanel>
         </Border>
         <!-- Picture size, frame rate and encoder speed -->
@@ -145,8 +154,8 @@
                     </Grid>
                     <TextBlock Style="{StaticResource Caption}" Text="{Binding FpsWarning}" Foreground="{DynamicResource Warning}" Margin="0,2,0,0"
                                Visibility="{Binding FpsWarning, Converter={StaticResource Vis}}"/>
-                    <Border Style="{StaticResource Divider}" Visibility="{Binding EncoderSpeedWorks, Converter={StaticResource Vis}}"/>
-                    <StackPanel ToolTip="{l:T quality.encoderPresetTip}" Visibility="{Binding EncoderSpeedWorks, Converter={StaticResource Vis}}">
+                    <Border Style="{StaticResource Divider}"/>
+                    <StackPanel ToolTip="{l:T quality.encoderPresetTip}">
                         <Grid>
                             <TextBlock Style="{StaticResource Label}" Text="{l:T quality.encoderPreset}" HorizontalAlignment="Left"/>
                             <TextBlock Style="{StaticResource Label}" Text="{Binding PresetWord, Mode=OneWay}" FontWeight="SemiBold" HorizontalAlignment="Right"/>

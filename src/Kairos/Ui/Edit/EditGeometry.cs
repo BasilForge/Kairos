@@ -221,6 +221,9 @@ public static class EditGeometry
         if (playheadOutput >= p.OutputDuration - TimelineMath.MinItemSeconds)
             playheadOutput = Math.Max(0, p.OutputDuration - seconds);
         double start = p.ToSource(playheadOutput) ?? 0;
+        // In a still the saved video holds its first picture only: an item from later in its frame would never show.
+        if (p.Kept.FirstOrDefault(k => k.Hold > 0 && start >= k.Start && start < k.End) is { } still)
+            start = still.Start;
         return (start, Math.Min(p.Duration, start + seconds));
     }
 

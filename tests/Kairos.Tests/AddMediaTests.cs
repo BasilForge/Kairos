@@ -29,7 +29,7 @@ public static class AddMediaTests
     {
         var info = ClipTranscoder.Probe(p.Source);
         var graph = EditGraph.Build(p, info.Width, info.Height, info.Fps, streams ?? info.AudioStreams, new Dictionary<Guid, Overlay>(), streams == 0 ? null : TrackLayout.Of(info));
-        var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, 60, 22, 40, nvencAvailable: true);
+        var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, 60, 22, 40);
         return EditExporter.Export(p.Source, Path.Combine(dir, name), graph, plan, null, CancellationToken.None).Path;
     }
 
@@ -110,7 +110,7 @@ public static class AddMediaTests
             var graph = EditGraph.Build(p, info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>(), TrackLayout.Of(info));
             Assert.True(graph.Audio.Contains("amovie"), "the sound is read in the graph");
             Assert.True(!graph.Video.Contains("bed sound"), "and it is not drawn");
-            var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, 60, 22, 40, nvencAvailable: true);
+            var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, 60, 22, 40);
             string saved = EditExporter.Export(five, Path.Combine(dir, "o.mp4"), graph, plan, null, CancellationToken.None).Path;
             var without = EditGraph.Build(EditProject.For(five, info.Duration), info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>(), TrackLayout.Of(info));
             string plain = EditExporter.Export(five, Path.Combine(dir, "p.mp4"), without, plan, null, CancellationToken.None).Path;

@@ -231,6 +231,51 @@ public static class LagGuardTests
         Assert.Equal(LagRelief.Cpu, LagRelief.Step(LagRelief.P1080, LagRelief.Cpu, soft: false), "falling behind (10 %): the CPU");
     }
 
+    /// <summary>
+    /// The desktop is made lighter only when recording really falls behind (the 10 % watch): an Automatic user who
+    /// skips a few frames on the desktop records it as chosen, as before. A game keeps both watches.
+    /// </summary>
+    [Test]
+    public static void Automatics_two_percent_watch_never_steps_the_desktop()
+    {
+        Assert.True(!LagRelief.SoftSteps(LagRelief.Desktop), "the desktop: the 10 % watch only");
+        Assert.True(LagRelief.SoftSteps("r5apex"), "a game: the 2 % watch too");
+        Assert.True(!LagRelief.WillStep(LagRelief.Desktop, soft: true, relief: 0, next: LagRelief.LightEncoder, kept: LagRelief.Fps60, noFurther: false),
+            "the desktop on the 2 % watch: no step comes, not even its kept one");
+        Assert.True(LagRelief.WillStep("r5apex", soft: true, relief: 0, next: LagRelief.LightEncoder, kept: 0, noFurther: false), "a game on it: one does");
+        Assert.True(!LagRelief.WillStep("r5apex", soft: true, relief: LagRelief.LighterQuality, next: LagRelief.Cpu, kept: 0, noFurther: false),
+            "but never the CPU's");
+    }
+
+    /// <summary>
+    /// A game launched from the desktop records with the desktop's step until its own comes: on the CPU's encoder that
+    /// would take the CPU the game needs, so the desktop goes no further than Automatic's quality.
+    /// </summary>
+    [Test]
+    public static void The_desktop_never_moves_onto_the_cpu()
+    {
+        Assert.Equal(LagRelief.LighterQuality, LagRelief.Step(LagRelief.HalfRate, LagRelief.LighterQuality, soft: false, LagRelief.Desktop), "up to Automatic's quality");
+        Assert.Equal(LagRelief.LighterQuality, LagRelief.Step(LagRelief.LighterQuality, LagRelief.Cpu, soft: false, LagRelief.Desktop), "then no step: never the CPU");
+        Assert.Equal(LagRelief.Cpu, LagRelief.Step(LagRelief.LighterQuality, LagRelief.Cpu, soft: false, "r5apex"), "a game falling behind: the CPU at last");
+        Assert.True(LagRelief.Warn(true, LagRelief.WillStep(LagRelief.Desktop, soft: false, relief: LagRelief.LighterQuality, next: LagRelief.Cpu, kept: LagRelief.LighterQuality, noFurther: false)),
+            "the desktop still behind there: the Status page says so");
+    }
+
+    /// <summary>
+    /// A game launched from the desktop: the replay holds desktop time and the game's launch only, so the desktop's step
+    /// drops at once (the engine asks whether the game started under a minute ago). An alt-tab back into a game
+    /// that ran all along waits for the next saved clip, as a game's steps do.
+    /// </summary>
+    [Test]
+    public static void A_game_in_front_drops_the_desktops_step()
+    {
+        Assert.True(LagRelief.DropsDesktopStep(relief: LagRelief.P1080, wanted: 0, desktop: LagRelief.P1080, onDesktop: false), "a game in front of the desktop's step");
+        Assert.True(LagRelief.DropsDesktopStep(relief: LagRelief.P1080, wanted: LagRelief.LightEncoder, desktop: LagRelief.P1080, onDesktop: false), "for its own lighter one too");
+        Assert.True(!LagRelief.DropsDesktopStep(relief: LagRelief.P1080, wanted: 0, desktop: LagRelief.P1080, onDesktop: true), "still on the desktop: kept");
+        Assert.True(!LagRelief.DropsDesktopStep(relief: LagRelief.HalfRate, wanted: 0, desktop: LagRelief.P1080, onDesktop: false), "a game's own step, not the desktop's");
+        Assert.True(!LagRelief.DropsDesktopStep(relief: LagRelief.P1080, wanted: LagRelief.HalfRate, desktop: LagRelief.P1080, onDesktop: false), "a lighter step for the game: no drop");
+    }
+
     /// <summary>The verdict on the 2026-11-08 tests: make sure a step helped before going to the next.</summary>
     [Test]
     public static void A_step_that_did_not_help_is_the_last_one()
@@ -306,6 +351,45 @@ public static class LagGuardTests
         Assert.Equal("", Ui.StatusLogic.CaptureWarning(engine), "nothing to say");
         Assert.Equal(Text.Get("status.behind"), Ui.StatusLogic.CaptureWarning(engine with { Behind = true }), "still behind with nothing lighter left: what the user can do");
         Assert.True(!Text.AllKeys().Any(k => k.StartsWith("status.relief", StringComparison.Ordinal) || k == "toast.relief"), "no words for it in any language");
+    }
+
+    /// <summary>
+    /// A user at 1440p120 had the encoder skip nearly every frame for hours, with no game too, and the Status page said
+    /// "running": it speaks whenever recording keeps falling behind and no lighter step will come, game or desktop.
+    /// </summary>
+    [Test]
+    public static void Behind_is_warned_when_no_further_step_will_come()
+    {
+        Assert.True(LagRelief.Warn(true, LagRelief.WillStep("r5apex", soft: false, relief: LagRelief.Cpu, next: LagRelief.Cpu, kept: LagRelief.Cpu, noFurther: false)),
+            "as light as it goes");
+        Assert.True(LagRelief.Warn(true, LagRelief.WillStep(LagRelief.Desktop, soft: false, relief: LagRelief.Fps60, next: LagRelief.P1080, kept: LagRelief.Fps60, noFurther: true)),
+            "its last step did not help: no further step this run");
+        Assert.True(LagRelief.Warn(true, LagRelief.WillStep("r5apex", soft: false, relief: LagRelief.HalfRate, next: LagRelief.HalfRate, kept: LagRelief.LightEncoder, noFurther: false)),
+            "a kept step no lighter than the one recorded with, nothing lighter left");
+        Assert.True(!LagRelief.Warn(false, false), "keeping up: nothing to say");
+    }
+
+    [Test]
+    public static void Behind_is_not_warned_while_a_step_is_coming()
+    {
+        Assert.True(!LagRelief.Warn(true, LagRelief.WillStep(LagRelief.Desktop, soft: false, relief: 0, next: LagRelief.LightEncoder, kept: 0, noFurther: false)),
+            "a lighter step left, the desktop's too: it comes after a minute behind");
+        Assert.True(!LagRelief.Warn(true, LagRelief.WillStep("r5apex", soft: false, relief: 0, next: LagRelief.LightEncoder, kept: LagRelief.P1080, noFurther: true)),
+            "its kept step is lighter: built at the next rebuild");
+        Assert.True(!LagRelief.Warn(true, LagRelief.WillStep("r5apex", soft: false, relief: LagRelief.Fps60, next: LagRelief.P1080, kept: LagRelief.Fps60, noFurther: false)),
+            "a step taken, not yet judged: the next may come");
+    }
+
+    /// <summary>A step waits for a recording to end (<see cref="LagRelief.RebuildNow"/>): falling behind during one is warned at once.</summary>
+    [Test]
+    public static void Behind_is_warned_during_a_recording()
+    {
+        Assert.True(LagRelief.Warn(true, LagRelief.WillStep("r5apex", soft: false, relief: 0, next: LagRelief.LightEncoder, kept: 0, noFurther: false, recording: true)),
+            "a lighter step left, none before the recording ends");
+        Assert.True(LagRelief.Warn(true, LagRelief.WillStep(LagRelief.Desktop, soft: false, relief: 0, next: LagRelief.LightEncoder, kept: LagRelief.P1080, noFurther: false, recording: true)),
+            "a kept lighter step waits for it too");
+        Assert.True(!LagRelief.Warn(true, LagRelief.WillStep("r5apex", soft: false, relief: 0, next: LagRelief.LightEncoder, kept: 0, noFurther: false, recording: false)),
+            "no recording: the step comes");
     }
 
     [Test]

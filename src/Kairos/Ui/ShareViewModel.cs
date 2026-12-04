@@ -300,26 +300,25 @@ public sealed partial class ShareViewModel : INotifyPropertyChanged
             _host.Run(() =>
             {
                 MediaInfo? info = null;
-                string error = "";
+                Exception? error = null;
                 try
                 {
                     info = _host.Probe(clipPath);
                 }
                 catch (Exception e)
                 {
-                    error = e.Message;
+                    error = e;
                 }
                 _host.Post(() =>
                 {
                     if (open != _opens || !_isOpen || _phase != Phase.Opening)
                         return;
-                    if (info != null)
-                        FinishOpen(info);
-                    else
+                    if (error != null)
                     {
-                        _errorDetail = error;
-                        _phase = Phase.Failed;
+                        Fail(error, "share.err.clip"); // as a local clip's: in the user's words, never the exception's English
+                        return;
                     }
+                    FinishOpen(info!);
                     RaiseAll();
                 });
             });

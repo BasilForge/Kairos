@@ -122,7 +122,7 @@ public static class KeepStarTests
             Assert.True(kept.Load().SetEquals([@"C:\Clips\Ace.mp4"]), "the star follows the new name");
             kept.Rename(@"C:\Clips\other.mp4", @"C:\Clips\x.mp4");
             Assert.True(kept.Load().SetEquals([@"C:\Clips\Ace.mp4"]), "a clip not kept is not added by its rename");
-            Assert.True(!File.Exists(path + ".tmp"), "no half-written file left");
+            Assert.True(Directory.GetFiles(dir, "*.tmp").Length == 0, "no half-written file left");
         }
         finally
         {

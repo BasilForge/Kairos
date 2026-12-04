@@ -127,7 +127,7 @@ public static unsafe class ClipJoiner
         };
         string format = keep.VideoCodec is "hevc" or "av1" ? keep.VideoCodec : "h264";
         var codec = format switch { "av1" => VideoCodec.Av1, "hevc" => VideoCodec.Hevc, _ => VideoCodec.H264 };
-        var plan = EncoderPresets.Plan(codec, QualityPreset.High, width, height, (int)Math.Round(fps), 18, 80, nvencAvailable: true);
+        var plan = EncoderPresets.Plan(codec, QualityPreset.High, width, height, (int)Math.Round(fps), 18, 80);
         string path = EditExporter.Export(clip, target, graph, plan, progress, ct, format).Path;
         made.Add(path);
         return path;

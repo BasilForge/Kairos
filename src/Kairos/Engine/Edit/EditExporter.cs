@@ -86,10 +86,12 @@ public static unsafe class EditExporter
             var failures = new List<string>();
             bool hardwareDecode = true;
             var info = ClipTranscoder.Probe(source);
+            bool av1Plan = (format ?? DefaultFormat(info.VideoCodec, info.Width)) == "av1"; // the format the callers planned for
             foreach (string encoder in encoders ?? (size is { MaxBytes: not SizeTarget.NoLimit } ? ClipTranscoder.DefaultEncoders : Encoders(info.VideoCodec, info.Width, format)))
             {
                 if (ffmpeg.avcodec_find_encoder_by_name(encoder) == null)
                     continue;
+                var encoderPlan = ForEncoder(plan, av1Plan, encoder);
                 try
                 {
                     long bitrate = size?.VideoBitrate ?? 0;
@@ -98,13 +100,13 @@ public static unsafe class EditExporter
                         long videoBytes;
                         try
                         {
-                            videoBytes = Run(source, temp, graph, plan, encoder, hardwareDecode, progress, ct, size, bitrate, strict: attempt > 0);
+                            videoBytes = Run(source, temp, graph, encoderPlan, encoder, hardwareDecode, progress, ct, size, bitrate, strict: attempt > 0);
                         }
                         catch (HardwareDecodeFailedException)
                         {
                             hardwareDecode = false;
                             ClipTranscoder.TryDelete(temp);
-                            videoBytes = Run(source, temp, graph, plan, encoder, hardwareDecode, progress, ct, size, bitrate, strict: attempt > 0);
+                            videoBytes = Run(source, temp, graph, encoderPlan, encoder, hardwareDecode, progress, ct, size, bitrate, strict: attempt > 0);
                         }
                         LastPasses = attempt + 1;
                         long bytes = new FileInfo(temp).Length;
@@ -139,6 +141,13 @@ public static unsafe class EditExporter
 
     /// <summary>What an edit is written as unless the user chose: H.264 opens everywhere.</summary>
     public static string DefaultFormat(string codec, int width) => width > H264MaxWidth ? codec : "h264";
+
+    /// <summary>
+    /// The plan as <paramref name="encoder"/> reads its CQ: an AV1 plan's is on AV1's 1-63 scale, so an AV1 export that falls
+    /// to the H.264 encoders (a card without AV1) gets it on their 1-51 scale, as the same export in H.264 has it.
+    /// </summary>
+    internal static EncoderPlan ForEncoder(EncoderPlan plan, bool av1Plan, string encoder) =>
+        av1Plan && !encoder.StartsWith("av1_", StringComparison.Ordinal) ? plan with { Cq = (int)EncoderCatalog.Cq51(plan.Cq, Settings.VideoCodec.Av1) } : plan;
 
     /// <summary>The chosen format on the graphics card first, then H.264 as sharing does.</summary>
     internal static IEnumerable<string> Encoders(string codec, int width, string? format = null)
@@ -189,7 +198,7 @@ public static unsafe class EditExporter
             StageTicks[stage] += System.Diagnostics.Stopwatch.GetTimestamp() - since;
     }
 
-    sealed class Pass : IDisposable
+    internal sealed class Pass : IDisposable
     {
         readonly ClipTranscoder.Input _input;
         readonly EditGraph _graph;
@@ -379,14 +388,17 @@ public static unsafe class EditExporter
         }
 
         /// <summary>Constant quality at the recording's CQ, capped at its bitrate (like Kairos's own recordings).</summary>
-        static (string, string)[] Options(string name, EncoderPlan plan)
+        internal static (string, string)[] Options(string name, EncoderPlan plan)
         {
             string cq = plan.Cq.ToString(System.Globalization.CultureInfo.InvariantCulture);
             string preset = plan.Preset.StartsWith('p') ? plan.Preset : "p5";
+            // AMF's level runs the other way (EncoderCatalog.AmfQvbrLevel); an AV1 plan's CQ is on its 1-63 scale, the others' on 1-51.
+            string amfLevel = EncoderCatalog.AmfQvbrLevel(plan.Cq, name == "av1_amf" ? Settings.VideoCodec.Av1 : Settings.VideoCodec.H264)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
             return name switch
             {
                 "av1_nvenc" or "hevc_nvenc" or "h264_nvenc" => [("preset", preset), ("tune", "hq"), ("rc", "vbr"), ("cq", cq), ("spatial-aq", "1")],
-                "av1_amf" or "hevc_amf" or "h264_amf" => [("usage", "transcoding"), ("quality", "quality"), ("rc", "qvbr"), ("qvbr_quality_level", cq)],
+                "av1_amf" or "hevc_amf" or "h264_amf" => [("usage", "transcoding"), ("quality", "quality"), ("rc", "qvbr"), ("qvbr_quality_level", amfLevel)],
                 "h264_mf" or "hevc_mf" or "av1_mf" => [("hw_encoding", "1"), ("rate_control", "pc_vbr")],
                 "libx264" => [("preset", "faster"), ("crf", cq)],
                 _ => [],

@@ -103,7 +103,7 @@ public static class ExportTests
         {
             var info = ClipTranscoder.Probe(H264);
             var graph = EditGraph.Build(EditProject.For(H264, info.Duration), info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>(), TrackLayout.Of(info)).WithOutput(180, 30);
-            var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, 320, 180, 30, 22, 40, nvencAvailable: true);
+            var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, 320, 180, 30, 22, 40);
             var o = ClipTranscoder.Probe(EditExporter.Export(H264, Path.Combine(dir, "o.mp4"), graph, plan, null, CancellationToken.None).Path);
             Assert.Equal((320, 180), (o.Width, o.Height), "the picture");
             Assert.True(Math.Abs(o.Fps - 30) < 1, $"the rate ({o.Fps})");

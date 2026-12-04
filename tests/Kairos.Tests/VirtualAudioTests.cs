@@ -41,7 +41,10 @@ public static class VirtualAudioTests
         Assert.True(!VirtualAudio.MissesTheGame(goxlr[0]) && VirtualAudio.MissesTheGame(goxlr[1]), "GoXLR chat misses it");
     }
 
-    static SettingsViewModel Together(params NameValue[] speakers)
+    static SettingsViewModel Together(params NameValue[] speakers) => With(null, speakers);
+
+    /// <summary>All PC sound together on these playback devices, the first Windows' default, <paramref name="calls"/> its communications device.</summary>
+    static SettingsViewModel With(string? calls, params NameValue[] speakers)
     {
         Text.Language = "en";
         var s = new AppSettings();
@@ -49,7 +52,7 @@ public static class VirtualAudioTests
         s.Normalize();
         var vm = new SettingsViewModel();
         vm.SeedSettings(s);
-        vm.Seed(null, new CapsDto([], [], [], [new("Default", "default"), .. speakers], [], "32.2.2", DefaultSpeaker: speakers[0].Value));
+        vm.Seed(null, new CapsDto([], [], [], [new("Default", "default"), .. speakers], [], "32.2.2", DefaultSpeaker: speakers[0].Value, DefaultCalls: calls));
         return vm;
     }
 
@@ -132,10 +135,10 @@ public static class VirtualAudioTests
     public static void The_audio_page_says_chat_is_missing_on_a_headsets_game_device()
     {
         var vm = Together(new(ArctisGame, "game"), new(ArctisChat, "chat"));
-        Assert.Equal($"{ArctisGame} has only part of your sound: SteelSeries Arctis sends chat like Discord to another device, so it would be missing. "
+        Assert.Equal($"{ArctisGame} has only part of your sound: SteelSeries Arctis splits it across devices, so some of it would be missing. "
                      + "Choose “Each app on its own” to record everything.", vm.SystemDeviceWarning, "Default is the Game device");
         Assert.Equal("", Together(new(ArctisGame, "game"), new("Speakers (Realtek(R) Audio)", "realtek")).SystemDeviceWarning, "no Chat device here: nothing to say");
-        Assert.True(Together(new("Speakers (ASTRO A50 Game)", "game"), new("Speakers (ASTRO A50 Voice)", "voice")).SystemDeviceWarning.Contains("ASTRO sends chat", StringComparison.Ordinal),
+        Assert.True(Together(new("Speakers (ASTRO A50 Game)", "game"), new("Speakers (ASTRO A50 Voice)", "voice")).SystemDeviceWarning.Contains("ASTRO splits it across devices", StringComparison.Ordinal),
             "ASTRO's Game device");
     }
 
@@ -148,11 +151,32 @@ public static class VirtualAudioTests
         Assert.Equal("", Together(new NameValue("Headphones (Arctis Nova Pro Wireless)", "alone")).SystemDeviceWarning, "a main device alone has everything");
     }
 
+    /// <summary>
+    /// SteelSeries' own setup: Game (or the main device) is Windows' default, Chat its communications device. All PC sound
+    /// records that Chat device beside it (ProcessAudioSupport.CallsToRecord), so chat is not missing and the page does not
+    /// send the player to "Each app on its own" for it.
+    /// </summary>
+    [Test]
+    public static void A_headsets_chat_device_that_is_windows_calls_device_is_not_said_missing()
+    {
+        Assert.Equal("", With("chat", new(ArctisGame, "game"), new(ArctisChat, "chat")).SystemDeviceWarning, "Arctis Chat is Windows' communications device: recorded beside Game");
+        Assert.Equal("", With("chat", new("Speakers (Arctis Nova 7)", "main"), new("Headset Earphone (Arctis Nova 7 Chat)", "chat")).SystemDeviceWarning,
+            "beside the main device too");
+        Assert.True(With("game", new(ArctisGame, "game"), new(ArctisChat, "chat")).SystemDeviceWarning.Contains("splits it across devices", StringComparison.Ordinal),
+            "Chat not the communications device: still missing, still said");
+        Assert.True(With("chat", new("Speakers (ASTRO A50 Game)", "game"), new("Speakers (ASTRO A50 Voice)", "voice"), new(ArctisChat, "chat"))
+                .SystemDeviceWarning.Contains("ASTRO splits it across devices", StringComparison.Ordinal), "another headset's Chat device: the ASTRO's chat still missing");
+        var chosen = With("chat", new(ArctisChat, "chat"), new(ArctisGame, "game")); // Chat is Windows' default playback device too
+        chosen.SystemDevice = "game";
+        Assert.True(chosen.SystemDeviceWarning.Contains("splits it across devices", StringComparison.Ordinal),
+            "Game chosen by hand, Chat Windows' default device as well: never recorded beside it (Default's own), still said");
+    }
+
     [Test]
     public static void A_headsets_chat_device_says_pick_its_game_device()
     {
         var vm = Together(new(ArctisChat, "chat"), new(ArctisGame, "game"));
-        Assert.Equal($"{ArctisChat} has only the chat, not the game, so the game would be missing. Pick {ArctisGame}, or choose “Each app on its own”.",
+        Assert.Equal($"{ArctisChat} doesn't carry the game's sound, so the game would be missing. Pick {ArctisGame}, or choose “Each app on its own”.",
             vm.SystemDeviceWarning, "Default is the Chat device");
     }
 
@@ -190,13 +214,18 @@ public static class VirtualAudioTests
         Assert.Equal(null, VirtualAudio.WholeMixOf("Chat Mic (TC-Helicon GoXLR)") ?? VirtualAudio.WholeMixOf("Microphone (Shure MV7)"), "a voice is not");
     }
 
-    /// <summary>GoXLR's VOD is its mix too (all but the music, for streams' recordings): never a source of its own.</summary>
+    /// <summary>
+    /// GoXLR's VOD is its mix too (all but the music, for streams' recordings): never a source of its own. Its app is left
+    /// out of Other sounds, but it only drives the hardware: it plays no app's sound again (Wave Link's does).
+    /// </summary>
     [Test]
     public static void Goxlr_vod_is_a_whole_mix_and_its_app_no_source()
     {
         Assert.Equal("GoXLR", VirtualAudio.WholeMixOf("VOD (2- TC-HELICON GoXLR Mini)"), "VOD holds the game, chat and voice");
-        Assert.True(VirtualAudio.IsMixerApp("GoXLR App"), "GoXLR's app is no sound of its own");
-        Assert.True(!VirtualAudio.IsMixerApp("Steam"), "an ordinary app");
+        Assert.True(VirtualAudio.IsMixerApp("GoXLR App"), "GoXLR's app is left out of Other sounds");
+        Assert.True(!VirtualAudio.PlaysEveryAppAgain("GoXLR App"), "but it plays no app's sound again");
+        Assert.True(VirtualAudio.IsMixerApp("WaveLink") && VirtualAudio.PlaysEveryAppAgain("WaveLink"), "Wave Link: both");
+        Assert.True(!VirtualAudio.IsMixerApp("Steam") && !VirtualAudio.PlaysEveryAppAgain("Steam"), "an ordinary app");
     }
 
     /// <summary>
@@ -213,7 +242,16 @@ public static class VirtualAudioTests
         Assert.Equal("RØDECaster", VirtualAudio.WholeMixOf("Microphone (RODECaster Duo Main Stereo)"), "its main mix as a recording device");
         Assert.Equal("Wave Link/System/True/True", Role("System (Elgato Virtual Audio)"), "Wave Link's System");
         Assert.Equal("Wave Link", VirtualAudio.WholeMixOf("Stream Mix (Elgato Virtual Audio)"), "its stream mix");
-        Assert.True(VirtualAudio.IsMixerApp("WaveLink"), "Wave Link plays every app's sound again");
+        Assert.True(VirtualAudio.PlaysEveryAppAgain("WaveLink"), "Wave Link plays every app's sound again");
+    }
+
+    /// <summary>A Wave Link 3 user's Other sounds recorded their mic: its process name carries spaces, dots or dashes.</summary>
+    [Test]
+    public static void Wave_Link_3_names_are_a_mixer_app()
+    {
+        foreach (string name in new[] { "Elgato Wave Link", "ElgatoWaveLink", "Elgato.WaveLink", "WaveLink3", "wave-link" })
+            Assert.True(VirtualAudio.IsMixerApp(name), name + " is Wave Link");
+        Assert.True(!VirtualAudio.IsMixerApp("steam") && !VirtualAudio.IsMixerApp("Discord"), "ordinary apps");
     }
 
     /// <summary>
@@ -227,7 +265,7 @@ public static class VirtualAudioTests
         Assert.Equal("Logitech MIXLINE/System/True/True", Role("Speakers (MIXLINE)"), "its playback device");
         Assert.Equal("Logitech MIXLINE", VirtualAudio.WholeMixOf("Microphone (MIXLINE Stream)"), "its stream mix");
         Assert.Equal("Logitech MIXLINE", VirtualAudio.WholeMixOf("Microphone (MIXLINE Record)"), "its record mix");
-        Assert.True(VirtualAudio.IsMixerApp("MIXLINE"), "MIXLINE plays every app's sound again");
+        Assert.True(VirtualAudio.IsMixerApp("MIXLINE") && VirtualAudio.PlaysEveryAppAgain("MIXLINE"), "MIXLINE plays every app's sound again");
         Assert.Equal("real", Role("Speakers (PRO X 2 LIGHTSPEED)"), "the Logitech headset itself");
     }
 
@@ -239,7 +277,7 @@ public static class VirtualAudioTests
     public static void Every_goxlr_output_points_to_separate_sources()
     {
         var vm = GoXlr(AudioLayout.Together, micDevice: "voice");
-        Assert.Equal("System (TC-Helicon GoXLR) has only part of your sound: GoXLR sends chat like Discord to another device, so it would be missing. "
+        Assert.Equal("System (TC-Helicon GoXLR) has only part of your sound: GoXLR splits it across devices, so some of it would be missing. "
                      + "Choose “Each app on its own” to record everything.", vm.SystemDeviceWarning, "Default is GoXLR's System");
         vm.SystemDevice = "game";
         Assert.True(vm.SystemDeviceWarning.StartsWith("Game (TC-Helicon GoXLR) has only part", StringComparison.Ordinal), "Game misses chat and music too");
@@ -256,8 +294,106 @@ public static class VirtualAudioTests
         Assert.Equal("", GoXlr(AudioLayout.Separate, defaultMic: "voice").MicDeviceWarning, "Default on Chat Mic");
         Assert.Equal(twice, GoXlr(AudioLayout.Together, micDevice: "mix").MicDeviceWarning, "together, System sound on: the PC's sound twice");
         Assert.Equal("", GoXlr(AudioLayout.Together, micDevice: "mix", system: false).MicDeviceWarning, "together without System sound: nothing twice");
-        Assert.True(GoXlr(AudioLayout.Separate, micDevice: "voice").AddAudioDevices.All(o => !o.Label.Contains("Broadcast", StringComparison.Ordinal)),
-            "Add source never offers the whole mix: it would hold every other row again");
+        var vm = GoXlr(AudioLayout.Separate, micDevice: "voice");
+        var mix = vm.AddAudioDevices.Single(o => o.Label.Contains("Broadcast", StringComparison.Ordinal));
+        vm.AddAudioDevice((App.NameValue)mix.Value);
+        Assert.True(vm.AudioRows.Single(r => r.Row.Target == "mix").Warning.Contains("recorded twice", StringComparison.Ordinal),
+            "Add source offers the whole mix, and its row says it can be recorded twice");
+    }
+
+    /// <summary>
+    /// Separate sources, the whole mix the microphone: said only while the Microphone row records beside another row. With
+    /// no Microphone row the microphone only listens for Smart Save, on no track.
+    /// </summary>
+    [Test]
+    public static void A_whole_mix_microphone_says_nothing_once_muted_or_alone()
+    {
+        var vm = GoXlr(AudioLayout.Separate, micDevice: "mix");
+        var mic = vm.AudioRows.Single(r => r.Id == "mic");
+        mic.Muted = true;
+        Assert.Equal("", vm.MicDeviceWarning, "its row muted: nothing recorded twice");
+        mic.Muted = false;
+        foreach (var row in vm.AudioRows.Where(r => r != mic))
+            row.Muted = true;
+        Assert.Equal("", vm.MicDeviceWarning, "every other row muted: nothing beside it");
+        vm.AudioRows.Single(r => r.Id == "game").Muted = false;
+        Assert.True(vm.MicDeviceWarning.Contains("recorded twice", StringComparison.Ordinal), "the game row recorded again: said again");
+        vm.RemoveAudioRow(mic);
+        Assert.Equal("", vm.MicDeviceWarning, "no Microphone row: not recorded at all");
+    }
+
+    /// <summary>
+    /// The voice device (Chat Mic) already another row's: the Microphone row cannot pick it, so the note does not say to;
+    /// it names the row the voice is on.
+    /// </summary>
+    [Test]
+    public static void A_whole_mix_microphone_names_the_row_the_voice_is_on()
+    {
+        var vm = GoXlr(AudioLayout.Separate, micDevice: "mix");
+        vm.AddAudioDevice(new NameValue("Chat Mic (TC-Helicon GoXLR)", "voice"));
+        var voice = vm.AudioRows.Single(r => r.Row.Target == "voice");
+        Assert.True(!vm.AudioRows.Single(r => r.Id == "mic").Devices.Any(o => (string)o.Value == "voice"), "the Microphone row cannot pick it");
+        Assert.Equal("Broadcast Stream Mix (TC-Helicon GoXLR) is GoXLR's full mix: the game, chat and music are already in it, so they're recorded twice. "
+                     + "Your voice is on the Chat Mic (TC-Helicon GoXLR) row already: mute or remove this row", vm.MicDeviceWarning, "the voice's row named");
+        voice.CustomName = "Voice";
+        Assert.True(vm.MicDeviceWarning.Contains("on the Voice row", StringComparison.Ordinal), "by the name the row shows");
+    }
+
+    /// <summary>
+    /// A hardware mixer's Chat device as all PC sound (GoXLR's, RØDECaster's) has the chat and not the game: the note says
+    /// the game is missing, as any mixer's Chat device does, not the chat.
+    /// </summary>
+    [Test]
+    public static void A_hardware_mixers_chat_device_says_the_game_is_missing()
+    {
+        var vm = GoXlr(AudioLayout.Together, micDevice: "voice");
+        vm.SystemDevice = "chat";
+        Assert.Equal(Text.Format("audio.virtualChatPick", "Chat (TC-Helicon GoXLR)", "Game (TC-Helicon GoXLR)"), vm.SystemDeviceWarning, "GoXLR's Chat: its Game named");
+        Assert.Equal(Text.Format("audio.virtualChat", "Speakers (RODECaster Duo Chat)"),
+            Together(new("Speakers (RODECaster Duo Chat)", "chat"), new("Speakers (RODECaster Duo Main Stereo)", "main")).SystemDeviceWarning, "RØDECaster's Chat: no game device to name");
+    }
+
+    /// <summary>
+    /// A RØDECaster Duo's own setup: Main Stereo is Windows' default device, Chat its communications device. All PC sound
+    /// records Chat beside it (ProcessAudioSupport.CallsToRecord), so chat is not missing; with a third device of the brand
+    /// (GoXLR's Game and Music) something still is.
+    /// </summary>
+    [Test]
+    public static void A_hardware_mixers_chat_recorded_beside_is_not_said_missing()
+    {
+        NameValue main = new("Speakers (RODECaster Duo Main Stereo)", "main"), chat = new("Speakers (RODECaster Duo Chat)", "chat");
+        static bool Said(SettingsViewModel vm) => vm.SystemDeviceWarning.Contains("splits it across devices", StringComparison.Ordinal);
+        Assert.Equal("", With("chat", main, chat).SystemDeviceWarning, "Chat is Windows' communications device: recorded beside Main Stereo");
+        Assert.True(Said(With(null, main, chat)), "no communications device: chat missing, said");
+        Assert.True(Said(With("main", main, chat)), "the communications device is the default one: nothing recorded beside");
+        Assert.True(Said(With("chat", main, chat, new("Speakers (RODECaster Duo Music)", "music"))), "a third device of the brand: still said");
+        Assert.True(Said(With("realtek", main, chat, new("Speakers (Realtek(R) Audio)", "realtek"))), "a real device beside a virtual one: never recorded beside");
+        var chosen = With("chat", new("Speakers (Realtek(R) Audio)", "realtek"), main, chat);
+        chosen.SystemDevice = "main";
+        Assert.Equal("", chosen.SystemDeviceWarning, "Main Stereo chosen by hand, Chat beside it");
+        Assert.True(Said(With("chat", new("System (TC-Helicon GoXLR)", "system"), new("Chat (TC-Helicon GoXLR)", "chat"), new("Game (TC-Helicon GoXLR)", "game"),
+            new("Music (TC-Helicon GoXLR)", "music"))), "GoXLR's Game and Music devices: still said");
+    }
+
+    /// <summary>"Only the app or game sound" records no device (CapturePipeline.BuildAudio): no note sends the player to pick another.</summary>
+    [Test]
+    public static void No_device_note_when_only_the_app_or_game_sound_is_recorded()
+    {
+        var vm = GoXlr(AudioLayout.Together, micDevice: "voice");
+        Assert.True(vm.SystemDeviceWarning.Length > 0, "all PC sound from GoXLR's System: said");
+        vm.SourceAudioOnly = true;
+        Assert.Equal("", vm.SystemDeviceWarning, "Games and screen: the game's own sound, no device");
+        var s = new AppSettings();
+        s.Audio.Layout = AudioLayout.Together;
+        s.Audio.SourceAudioOnly = true;
+        s.Capture.Mode = CaptureMode.Window;
+        s.Capture.Apps = ["Game:UnityWndClass:game.exe"];
+        s.Normalize();
+        vm.SeedSettings(s);
+        Assert.Equal("", vm.SystemDeviceWarning, "Apps: its apps' own sound");
+        s.Capture.Apps = [];
+        vm.SeedSettings(s);
+        Assert.True(vm.SystemDeviceWarning.Length > 0, "Apps with no app chosen records the screen and the device's sound (SceneRules.BuildMode): said");
     }
 
     /// <summary>

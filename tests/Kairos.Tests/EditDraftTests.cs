@@ -144,6 +144,27 @@ public static class EditDraftTests
         }
     }
 
+    /// <summary>A title that only changes its letters' case renames the clip, and its draft stays (the same file to Windows).</summary>
+    [Test]
+    public static void A_clip_retitled_in_another_case_is_renamed_and_keeps_its_draft()
+    {
+        var (dir, _, drafts) = Place();
+        try
+        {
+            string clip = Path.Combine(dir, "cs2 2026-10-20 10-00-00.mp4");
+            File.WriteAllBytes(clip, new byte[1000]);
+            EditDraft.Save(drafts, clip, Full(clip));
+            string renamed = Kairos.App.ClipRenamer.Rename(clip, "CS2", drafts);
+            Assert.Equal(Path.Combine(dir, "CS2 2026-10-20 10-00-00.mp4"), renamed, "the new title");
+            Assert.Equal("CS2 2026-10-20 10-00-00.mp4", Path.GetFileName(Directory.GetFiles(dir, "*.mp4").Single(f => f.Contains("2026-10-20"))), "on the disk too");
+            Assert.True(EditDraft.Load(drafts, renamed, 30) != null, "its draft is still there");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     /// <summary>A clip renamed from its card keeps its draft and its voice-over takes, the take found again in the draft.</summary>
     [Test]
     public static void A_renamed_clip_keeps_its_draft_and_takes()

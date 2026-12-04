@@ -37,6 +37,8 @@ public static class EditDraft
         {
             var file = new FileInfo(to);
             string was = PathFor(folder, from, file), now = PathFor(folder, to, file);
+            if (was == now)
+                return; // a name that only changed case: the same draft (deleting "was" would lose it)
             string wasTakes = TakesOf(was), nowTakes = TakesOf(now);
             if (Directory.Exists(wasTakes))
                 Directory.Move(wasTakes, nowTakes);
@@ -47,9 +49,7 @@ public static class EditDraft
                 Items = [.. items.Select(i => i is SoundItem { Kind: SoundKind.Voice } s && Path.GetDirectoryName(s.File) is { } at
                     && at.Equals(wasTakes, StringComparison.OrdinalIgnoreCase) ? s with { File = Path.Combine(nowTakes, Path.GetFileName(s.File)) } : i)],
             };
-            string temp = now + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(draft with { Project = moved }, Options));
-            File.Move(temp, now, overwrite: true);
+            WholeFile.Write(now, JsonSerializer.Serialize(draft with { Project = moved }, Options));
             File.Delete(was);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException)
@@ -72,11 +72,10 @@ public static class EditDraft
     public static void Save(string folder, string clip, EditProject p)
     {
         Directory.CreateDirectory(folder);
-        string path = PathFor(folder, clip), temp = path + ".tmp";
+        string path = PathFor(folder, clip);
         // What comes from the clip's own files (its pointer file, its camera file's path) is read again when the clip opens.
         var kept = p with { Source = "", Export = null, Pointer = null, Frame = p.Frame is { } f ? f with { Camera = null } : null };
-        File.WriteAllText(temp, JsonSerializer.Serialize(new Draft(Version, kept), Options));
-        File.Move(temp, path, overwrite: true);
+        WholeFile.Write(path, JsonSerializer.Serialize(new Draft(Version, kept), Options));
         foreach (var old in new DirectoryInfo(folder).GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc).Skip(Kept))
             Delete(old.FullName);
     }

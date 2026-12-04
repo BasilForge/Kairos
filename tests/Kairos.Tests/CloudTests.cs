@@ -166,4 +166,25 @@ public static class CloudTests
             Kairos.App.Text.Language = "en";
         }
     }
+
+    [Test]
+    public static void A_clips_folder_chosen_in_the_window_is_hidden_in_its_log_from_then_on()
+    {
+        string? before = Kairos.Engine.ObsLog.ClipsFolder;
+        var s = new Kairos.Settings.AppSettings();
+        s.Normalize();
+        try
+        {
+            var vm = new Kairos.Ui.SettingsViewModel();
+            vm.SeedSettings(s);
+            vm.Folder = @"D:\Sara\Clips";
+            Assert.Equal(@"D:\Sara\Clips", Kairos.Engine.ObsLog.ClipsFolder, "the window's log and its report write the new folder %CLIPS%");
+            vm.SaveToCloudCommand.Execute(@"C:\Users\Sara\OneDrive");
+            Assert.Equal(@"C:\Users\Sara\OneDrive\Kairos", Kairos.Engine.ObsLog.ClipsFolder, "a cloud's too");
+        }
+        finally
+        {
+            Kairos.Engine.ObsLog.ClipsFolder = before;
+        }
+    }
 }

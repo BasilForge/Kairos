@@ -36,6 +36,10 @@ public static class LogLinesTests
         Assert.True(!line.Contains("key.", StringComparison.Ordinal), "the hotkeys have their own line");
         Assert.True(!line.Contains("riot-screen", StringComparison.Ordinal) && !line.Contains("game-fallback", StringComparison.Ordinal),
             "no switch that is gone: " + line);
+        string Quality() => LogLines.Pairs(s, Kind).Single(p => p.Key == "quality").Value;
+        Assert.True(!Quality().EndsWith(" hdr", StringComparison.Ordinal), "HDR clips off: nothing said");
+        s.Video.Hdr = true;
+        Assert.True(Quality().EndsWith(" hdr", StringComparison.Ordinal), "HDR clips on: said with the quality " + Quality());
     }
 
     [Test]
@@ -212,5 +216,24 @@ public static class LogLinesTests
         Assert.Equal("protected on C:", LogLines.ClipsFolder(@"C:\Users\Sam\Videos\Kairos", fellBack: true, blocked: true), "a security app refused the chosen one");
         Assert.Equal("network", LogLines.Drive(@"\\nas\Sam\Clips"), "a share: no server, no folder");
         Assert.Equal("E:", LogLines.Drive(@"E:\.kairos-replay\0a1b2c3d"), "the ring's drive");
+    }
+
+    /// <summary>
+    /// An AMD log said the plan's NVENC-scale CQ and its cap, while AMF got another level and, after the lighter retry,
+    /// no cap at all: the line says what AMF gets (the cap as sent: never under AMF's own 30 Mbps, H.264's 100 at most).
+    /// </summary>
+    [Test]
+    public static void An_amd_pipeline_line_names_its_level_and_whether_the_cap_reaches_it()
+    {
+        var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.Ultra, 2560, 1440, 60, 22, 40);
+        var amd = new EncoderChoice("h264_texture_amf", EncoderVendor.Amd, VideoCodec.H264);
+        Assert.Equal("cq=18 (AMF level 34) max=90000kbps", LogLines.EncoderNumbers(amd, plan), "AMD: the level AMF gets");
+        Assert.Equal("cq=18 (AMF level 34) max=AMF's own (no cap)", LogLines.EncoderNumbers(amd with { NoBFrames = true }, plan), "after the lighter retry");
+        string Max(QualityPreset q, int w, int h, int mbps = 40) =>
+            LogLines.EncoderNumbers(amd, EncoderPresets.Plan(VideoCodec.H264, q, w, h, 60, 22, mbps)).Split(' ')[^1];
+        Assert.Equal("max=30000kbps", Max(QualityPreset.Light, 1920, 1080), "Light 1080p60 (a 14.6 Mbps plan): AMF's own 30 Mbps, as it gets it");
+        Assert.Equal("max=100000kbps", Max(QualityPreset.Custom, 2560, 1440, 200), "Custom 200 Mbps: AMF's H.264 takes 100 at most");
+        Assert.Equal("cq=18 max=90000kbps", LogLines.EncoderNumbers(new EncoderChoice("obs_nvenc_h264_tex", EncoderVendor.Nvidia, VideoCodec.H264), plan),
+            "NVIDIA as before");
     }
 }

@@ -26,7 +26,7 @@ public static class EncoderPresets
     };
 
     public static EncoderPlan Plan(VideoCodec codec, QualityPreset q, int width, int height, int fps,
-        int customCq, int customMbps, bool nvencAvailable, string nvencPreset = Settings.VideoSettings.DefaultPreset)
+        int customCq, int customMbps, string preset = Settings.VideoSettings.DefaultPreset)
     {
         int av1Cq;
         int kbps;
@@ -46,14 +46,11 @@ public static class EncoderPresets
 
         kbps = Math.Clamp(kbps, MinBitrateKbps, MaxBitrateKbps);
         // NVENC AV1 quality runs 1-63, HEVC/H.264 run 1-51.
-        int cq = codec == VideoCodec.Av1 ? av1Cq : (int)Math.Round(av1Cq * 51.0 / 63.0, MidpointRounding.AwayFromZero);
+        int cq = codec == VideoCodec.Av1 ? av1Cq : (int)EncoderCatalog.Cq51(av1Cq, VideoCodec.Av1);
         cq = Math.Clamp(cq, 1, codec == VideoCodec.Av1 ? 63 : 51);
 
-        if (!nvencAvailable)
-            return new EncoderPlan(Math.Clamp((int)Math.Round(av1Cq * 51.0 / 63.0), 1, 51),
-                kbps, 1, "veryfast", 2);
-
-        return new EncoderPlan(cq, kbps, 1, nvencPreset, 2);
+        // The encoder speed reaches x264 too (EncoderCatalog.Settings).
+        return new EncoderPlan(cq, kbps, 1, preset, 2);
     }
 
     /// <summary>Worst-case encoded size in MiB of <paramref name="seconds"/> at the max bitrate.</summary>

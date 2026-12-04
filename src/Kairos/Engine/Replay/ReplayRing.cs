@@ -525,8 +525,7 @@ public sealed class ReplayRing : IDisposable
         {
             _meta = (_meta ?? describe()) with { Game = game, GameSeenUtc = seen };
             string meta = _ringPath + ".meta";
-            File.WriteAllText(meta + ".tmp", System.Text.Json.JsonSerializer.Serialize(_meta));
-            File.Move(meta + ".tmp", meta, overwrite: true);
+            WholeFile.Write(meta, System.Text.Json.JsonSerializer.Serialize(_meta));
         }
         catch (Exception e)
         {

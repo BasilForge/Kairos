@@ -23,9 +23,196 @@ public static class AudioRowsTests
     {
         var vm = Vm(AudioLayout.Separate);
         Assert.Equal("Microphone,Game,Discord,Other sounds", string.Join(",", vm.AudioRows.Select(r => r.Name)), "the built-in rows");
-        Assert.Equal("Discord", string.Join(",", vm.AudioRows.Where(r => r.Removable).Select(r => r.Name)), "built in: only Discord can go");
+        Assert.Equal("Microphone,Game,Discord,Other sounds", string.Join(",", vm.AudioRows.Where(r => r.Removable).Select(r => r.Name)), "every row can go");
         Assert.Equal(0, Vm(AudioLayout.Together).AudioRows.Count, "the together layout has no rows");
     }
+
+    [Test]
+    public static void Every_row_can_go_but_the_last()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        Assert.True(vm.AudioRows.All(r => r.Removable), "all four built-ins");
+        foreach (string id in new[] { "mic", "game", "discord" })
+            vm.RemoveAudioRow(vm.AudioRows.Single(r => r.Id == id));
+        Assert.True(vm.AudioRows.Count == 1 && !vm.AudioRows[0].Removable, "the last one stays");
+    }
+
+    [Test]
+    public static void A_removed_built_in_comes_back_to_its_place()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.RemoveAudioRow(vm.AudioRows.Single(r => r.Id == "mic"));
+        Assert.Equal("Microphone", string.Join(",", vm.AddBuiltIns.Select(o => o.Label)), "offered again");
+        Assert.Equal("microphone", vm.AddBuiltIns[0].Glyph, "with its glyph");
+        vm.AddBuiltInCommand.Execute(vm.AddBuiltIns[0].Value);
+        Assert.Equal("mic,game,discord,other", string.Join(",", vm.AudioRows.Select(r => r.Id)), "first again");
+        Assert.Equal(0, vm.AddBuiltIns.Count, "nothing left to bring back");
+    }
+
+    [Test]
+    public static void The_add_menu_draws_each_built_ins_glyph() => TestKit.OnSta(() =>
+    {
+        var was = SettingsViewModel.OpenApps;
+        SettingsViewModel.OpenApps = () => [];
+        try
+        {
+            var vm = Vm(AudioLayout.Separate);
+            foreach (var row in vm.AudioRows.ToList())
+                if (vm.AudioRows.Count > 1)
+                    vm.RemoveAudioRow(row);
+            var menu = Kairos.Ui.Pages.AudioPage.AddSourceMenu(vm, new System.Windows.Controls.Button());
+            var items = menu.Items.OfType<System.Windows.Controls.MenuItem>().Where(m => m.IsEnabled).ToList();
+            Assert.Equal(3, items.Count, "the three removed built-ins");
+            Assert.True(items.All(m => m.Icon is Kairos.Ui.PhIcon { Kind: not null }), "each with its glyph");
+            Assert.Equal("game-controller", string.Join(",", vm.AddBuiltIns.Where(o => o.Label == "Game").Select(o => o.Glyph)), "Game's");
+        }
+        finally
+        {
+            SettingsViewModel.OpenApps = was;
+        }
+    });
+
+    [Test]
+    public static void Add_source_offers_a_whole_mix_and_its_row_warns()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Stream Mix (Elgato Virtual Audio)", "mix")], [], [], "32.2.2"));
+        Assert.Equal("Stream Mix (Elgato Virtual Audio)", string.Join(",", vm.AddAudioDevices.Select(o => o.Label)), "offered");
+        vm.AddAudioDevice(new NameValue("Stream Mix (Elgato Virtual Audio)", "mix"));
+        var row = vm.AudioRows.Single(r => r.Row.Target == "mix");
+        Assert.Equal(Text.Format("audio.rowWholeMix", "Stream Mix (Elgato Virtual Audio)"), row.Warning, "its row warns");
+        Assert.True(vm.AudioRows.Where(r => r != row).All(r => r.Warning == ""), "no other row warns");
+    }
+
+    /// <summary>
+    /// RØDECaster's Main Stereo is a playback device too ("Speakers (…)"): it holds what apps play there, not the voice, so
+    /// its row never says to mute the rows it repeats (following that lost the voice and chat). The recording device does.
+    /// </summary>
+    [Test]
+    public static void Only_a_recording_device_says_it_is_a_whole_mix()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Microphone (RODECaster Duo Main Stereo)", "main-in")],
+            [new("Default", "default"), new("Monitor 1 (NVIDIA High Definition Audio)", "monitor1"), new("Speakers (RODECaster Duo Main Stereo)", "main-out")],
+            [], "32.2.2", DefaultSpeaker: "monitor1"));
+        vm.AddAudioOutput(new NameValue("Speakers (RODECaster Duo Main Stereo)", "main-out"));
+        Assert.Equal("", vm.AudioRows.Single(r => r.Row.Target == "main-out").Warning, "the playback device, not Windows' default: nothing");
+        vm.AddAudioDevice(new NameValue("Microphone (RODECaster Duo Main Stereo)", "main-in"));
+        var input = vm.AudioRows.Single(r => r.Row.Target == "main-in");
+        Assert.Equal(Text.Format("audio.rowWholeMix", input.Name), input.Warning, "the recording device: the whole mix");
+    }
+
+    /// <summary>
+    /// A row's "recorded twice" note followed the player muting the row as it told them, and showed with no other row at
+    /// all: a muted row records nothing, and a row alone repeats none.
+    /// </summary>
+    [Test]
+    public static void A_whole_mix_row_says_nothing_once_muted_or_alone()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Stream Mix (Elgato Virtual Audio)", "mix")], [], [], "32.2.2"));
+        vm.AddAudioDevice(new NameValue("Stream Mix (Elgato Virtual Audio)", "mix"));
+        var mix = vm.AudioRows.Single(r => r.Row.Target == "mix");
+        Assert.True(mix.Warning.Length > 0, "beside the other rows: said");
+        mix.Muted = true;
+        Assert.Equal("", mix.Warning, "muted as the note says: gone at once");
+        mix.Muted = false;
+        foreach (var row in vm.AudioRows.Where(r => r != mix))
+            row.Muted = true;
+        Assert.Equal("", mix.Warning, "every other row muted: it repeats none");
+        foreach (var row in vm.AudioRows.Where(r => r != mix).ToList())
+            vm.RemoveAudioRow(row);
+        Assert.Equal("", vm.AudioRows.Single().Warning, "the only row: nothing twice");
+    }
+
+    [Test]
+    public static void A_mixer_app_row_says_nothing_once_muted_and_goxlrs_never()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.AddAudioApp(new NameValue("Elgato Wave Link", "WaveLink"));
+        var wave = vm.AudioRows.Single(r => r.Id == "app:wavelink");
+        Assert.True(wave.Warning.Length > 0, "Wave Link plays every app again: said");
+        wave.Muted = true;
+        Assert.Equal("", wave.Warning, "muted: nothing twice");
+        vm.AddAudioApp(new NameValue("GoXLR App", "GoXLR App"));
+        Assert.Equal("", vm.AudioRows.Single(r => r.Row.Target == "GoXLR App").Warning, "GoXLR's app only drives the hardware: nothing");
+    }
+
+    [Test]
+    public static void A_muted_row_on_the_same_microphone_ends_both_notes()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Shure MV7", "mv7")], [], [], "32.2.2", DefaultMic: "mv7"));
+        vm.AddAudioDevice(new NameValue("Shure MV7", "mv7"));
+        var mic = vm.AudioRows.Single(r => r.Id == "mic");
+        var input = vm.AudioRows.Single(r => r.Row.Kind == AudioSourceKind.Input);
+        Assert.True(mic.Warning.Length > 0 && input.Warning.Length > 0, "both said");
+        input.Muted = true;
+        Assert.True(mic.Warning == "" && input.Warning == "", "one muted: recorded once");
+    }
+
+    [Test]
+    public static void Add_source_offers_the_default_playback_device_and_its_row_warns()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default")], [new("Default", "default"), new("Speakers (Realtek)", "main")], [], "32.2.2") { DefaultSpeaker = "main" });
+        Assert.Equal("Speakers (Realtek)", string.Join(",", vm.AddAudioOutputs.Select(o => o.Label)), "offered");
+        vm.AddAudioOutput(new NameValue("Speakers (Realtek)", "main"));
+        var row = vm.AudioRows.Single(r => r.Row.Target == "main");
+        Assert.Equal(Text.Get("audio.outputIsDefault"), row.Warning, "warns before Save too");
+        Assert.True(row.State == Text.Get("audio.startsAfterSave") && vm.AudioRows.Where(r => r != row).All(r => r.Warning == ""), "its state is the usual one; no other row warns");
+        Assert.True(!Text.Get("audio.outputIsDefault").Contains("Remove", StringComparison.Ordinal), "no longer tells to remove it");
+    }
+
+    [Test]
+    public static void Add_source_offers_a_sound_mixer_app_and_its_row_warns()
+    {
+        var was = SettingsViewModel.OpenApps;
+        SettingsViewModel.OpenApps = () => [new("Elgato Wave Link", "WaveLink")];
+        try
+        {
+            var vm = Vm(AudioLayout.Separate);
+            Assert.Equal("Elgato Wave Link", string.Join(",", vm.AddAudioApps.Select(o => o.Label)), "offered");
+            vm.AddAudioApp((NameValue)vm.AddAudioApps[0].Value);
+            Assert.Equal(Text.Format("audio.rowMixerApp", "Elgato Wave Link"), vm.AudioRows.Single(r => r.Id == "app:wavelink").Warning, "its row warns");
+        }
+        finally
+        {
+            SettingsViewModel.OpenApps = was;
+        }
+    }
+
+    [Test]
+    public static void Any_number_of_sources_can_be_added()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        for (int i = 0; i < 4; i++)
+            vm.AddAudioApp(new NameValue("App" + i, "app" + i));
+        Assert.Equal(8, vm.AudioRows.Count, "no refusal past five");
+        Assert.Equal("other", vm.AudioRows[^1].Id, "Other sounds still last");
+    }
+
+    [Test]
+    public static void A_device_or_app_another_row_has_is_not_offered_twice() => OnSta(() =>
+    {
+        var was = SettingsViewModel.OpenApps;
+        SettingsViewModel.OpenApps = () => [new("Spotify", "Spotify")];
+        try
+        {
+            var vm = Vm(AudioLayout.Separate);
+            vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Line In", "line")], [new("Default", "default"), new("Music", "music")], [], "32.2.2"));
+            vm.AddAudioApp(new NameValue("Spotify", "Spotify"));
+            vm.AddAudioDevice(new NameValue("Line In", "line"));
+            vm.AddAudioOutput(new NameValue("Music", "music"));
+            Assert.True(vm.AddAudioApps.Count == 0 && vm.AddAudioDevices.Count == 0 && vm.AddAudioOutputs.Count == 0, "all three already have rows");
+            var menu = Kairos.Ui.Pages.AudioPage.AddSourceMenu(vm, new System.Windows.Controls.Button());
+            Assert.True(menu.Items.Count == 1 && menu.Items[0] is System.Windows.Controls.MenuItem { IsEnabled: false }, "the menu has nothing left to offer");
+        }
+        finally
+        {
+            SettingsViewModel.OpenApps = was;
+        }
+    });
 
     /// <summary>
     /// The owner: Discord is there from the start, under the game, and goes with its X like an added app (it takes one of
@@ -45,8 +232,9 @@ public static class AudioRowsTests
             Assert.Equal("Spotify", string.Join(",", vm.AddAudioApps.Select(o => o.Label)), "not offered while it has its row");
             vm.RemoveAudioRow(discord);
             Assert.Equal("mic,game,other", Ids(), "gone");
-            Assert.Equal("Discord,Spotify", string.Join(",", vm.AddAudioApps.Select(o => o.Label)), "offered again, first (running or not)");
-            vm.AddAudioApp((NameValue)vm.AddAudioApps[0].Value);
+            Assert.Equal("Discord", string.Join(",", vm.AddBuiltIns.Select(o => o.Label)), "offered again as a built-in (running or not)");
+            Assert.Equal("Spotify", string.Join(",", vm.AddAudioApps.Select(o => o.Label)), "once, not in the apps too");
+            vm.AddBuiltInCommand.Execute(vm.AddBuiltIns[0].Value);
             Assert.Equal("mic,game,discord,other", Ids(), "back under the game");
             Assert.Equal(AudioSourceKind.Discord, vm.AudioRows.Single(r => r.Id == "discord").Row.Kind, "Discord's own row (all its versions, its logo)");
         }
@@ -73,7 +261,7 @@ public static class AudioRowsTests
     /// shared a track, which confused the owner), and the game row maybe pinned to an app (its list is gone).
     /// </summary>
     [Test]
-    public static void An_older_file_takes_the_new_order_and_keeps_five_sources()
+    public static void An_older_file_takes_the_new_order_and_keeps_all_its_rows()
     {
         var s = new AppSettings();
         s.Audio.Layout = AudioLayout.Separate;
@@ -87,8 +275,8 @@ public static class AudioRowsTests
             new() { Id = "app:brave", Kind = AudioSourceKind.App, Target = "brave" },
         ];
         s.Normalize();
-        Assert.Equal("mic,game,discord,app:spotify,other", string.Join(",", s.Audio.Sources.Select(r => r.Id)),
-            "the microphone first, Other sounds last; Brave, added last past the five, is gone (its sound is Other sounds')");
+        Assert.Equal("mic,game,discord,app:spotify,app:brave,other", string.Join(",", s.Audio.Sources.Select(r => r.Id)),
+            "the microphone first, Other sounds last, every added row kept in the order it was added");
         Assert.Equal("", s.Audio.Sources.Single(r => r.Id == "game").Target, "no pin: the game row follows the game");
     }
 
@@ -121,26 +309,6 @@ public static class AudioRowsTests
     }
 
     /// <summary>
-    /// The owner: a "Shared track" past the six confused (two rows on one track); a clip has six tracks, the first all
-    /// of them, so five sources at most, each on its own. A sixth is refused, and "+ Add source" says to remove one.
-    /// </summary>
-    [Test]
-    public static void Five_sources_at_most_and_add_source_says_so() => OnSta(() =>
-    {
-        var vm = Vm(AudioLayout.Separate);
-        Assert.True(!vm.AudioSourcesFull, "four rows: room for one");
-        vm.AddAudioApp(new NameValue("Spotify", "Spotify"));
-        Assert.True(vm.AudioSourcesFull, "five: full");
-        vm.AddAudioApp(new NameValue("Brave", "brave"));
-        Assert.Equal(5, vm.AudioRows.Count, "a sixth is refused");
-        var menu = Kairos.Ui.Pages.AudioPage.AddSourceMenu(vm, new System.Windows.Controls.Button());
-        Assert.True(menu.Items.Count == 1 && menu.Items[0] is System.Windows.Controls.MenuItem { IsEnabled: false } line
-            && (string)line.Header == Text.Get("audio.sourcesFull"), "the menu says why, and offers nothing");
-        vm.RemoveAudioRow(vm.AudioRows.Single(r => r.Name == "Spotify"));
-        Assert.True(!vm.AudioSourcesFull, "one gone: room again");
-    });
-
-    /// <summary>
     /// Every row had a drawn icon, an added app the same one as the next: a row shows its app's real mark where it has
     /// one (Discord's and Spotify's logos, an added app's own icon from its program), and the rest keep their icons.
     /// </summary>
@@ -152,7 +320,7 @@ public static class AudioRowsTests
         var discord = vm.AudioRows.Single(r => r.Name == "Discord");
         Assert.True(discord.HasMark && discord.Mark == Kairos.Ui.Edit.TrackLogos.For("Discord")!.Mark, "Discord's logo");
         Assert.True(vm.AudioRows.Single(r => r.Name == "Spotify").Mark == Kairos.Ui.Edit.TrackLogos.For("Spotify")!.Mark, "Spotify's");
-        vm.RemoveAudioRow(vm.AudioRows.Single(r => r.Name == "Spotify")); // five sources at most: room for the next
+        vm.RemoveAudioRow(vm.AudioRows.Single(r => r.Name == "Spotify"));
         vm.AddAudioApp(new NameValue("This Test", System.Diagnostics.Process.GetCurrentProcess().ProcessName));
         Assert.True(vm.AudioRows.Single(r => r.Name == "This Test").Mark is System.Windows.Media.Imaging.BitmapSource, "an added app that runs: its program's own icon");
         foreach (string plain in new[] { "Game", "Microphone", "Other sounds" })
@@ -202,11 +370,11 @@ public static class AudioRowsTests
     /// <summary>
     /// A user's RØDECaster Duo: Main Stereo (Windows's default, where every app plays) and Chat added as rows, so each
     /// app's sound went to those tracks and the Game, Discord and Other sounds rows stayed silent ("Call of Duty is not
-    /// recorded"). "+ Add source" no longer offers the device every app plays on, a row of it says to remove it, and a
-    /// row whose app is heard on a device row says which one.
+    /// recorded"). "+ Add source" offers the device every app plays on again, a row of it says it takes every app's sound, and
+    /// a row whose app is heard on a device row says which one.
     /// </summary>
     [Test]
-    public static void The_device_every_app_plays_on_is_not_offered_and_rows_say_where_their_sound_went()
+    public static void The_device_every_app_plays_on_is_offered_and_rows_say_where_their_sound_went()
     {
         Text.Language = "en";
         var caps = new CapsDto([], [], [new("Default", "default")],
@@ -214,7 +382,6 @@ public static class AudioRowsTests
              new("Monitor 1 (NVIDIA High Definition Audio)", "monitor1")], [], "32.2.2") { DefaultSpeaker = "main" };
         var status = new StatusDto(new Kairos.Engine.EngineStatus(true, false, 60, 0, 0, 0, 300, 300, "x", 1920, 1080, 0, 0, @"D:\Clips", false, null,
             QuietAudioRows: ["game", "discord", "other"], AudioRowsHeardOn: new Dictionary<string, string> { ["game"] = "main", ["discord"] = "chat" }), null, null, false, false, "1.1.1");
-        // One device row at a time: the four built-in rows and it are the five sources there can be.
         SettingsViewModel With(string device, string label)
         {
             var s = new AppSettings();
@@ -228,13 +395,13 @@ public static class AudioRowsTests
         }
         var main = With("main", "Speakers (RODECaster Duo Main Stereo)");
         string State(SettingsViewModel vm, string id) => vm.AudioRows.Single(r => r.Id == id).State;
-        Assert.True(main.AddAudioOutputs.All(o => o.Label != "Speakers (RODECaster Duo Main Stereo)"), "Main Stereo (every app plays there) not offered");
+        Assert.True(With("chat", "Speakers (RODECaster Duo Chat)").AddAudioOutputs.Any(o => o.Label == "Speakers (RODECaster Duo Main Stereo)"), "Main Stereo (every app plays there) offered");
         Assert.Equal(Text.Format("audio.heardOnRow", "Speakers (RODECaster Duo Main Stereo)"), State(main, "game"), "the game: heard on Main Stereo's row");
         Assert.Equal(Text.Get("audio.nothingPlaying"), State(main, "other"), "Other sounds as before");
-        Assert.Equal(Text.Get("audio.outputIsDefault"), State(main, "output:main"), "Main Stereo's own row: remove it");
+        Assert.Equal(Text.Get("audio.outputIsDefault"), main.AudioRows.Single(r => r.Id == "output:main").Warning, "Main Stereo's own row: says every app on it is recorded there");
         var chat = With("chat", "Speakers (RODECaster Duo Chat)");
-        Assert.Equal("Monitor 1 (NVIDIA High Definition Audio)", string.Join(",", chat.AddAudioOutputs.Select(o => o.Label)),
-            "Main Stereo and the row's own device left out");
+        Assert.Equal("Speakers (RODECaster Duo Main Stereo),Monitor 1 (NVIDIA High Definition Audio)", string.Join(",", chat.AddAudioOutputs.Select(o => o.Label)),
+            "the row's own device left out");
         Assert.Equal(Text.Format("audio.heardOnRow", "Speakers (RODECaster Duo Chat)"), State(chat, "discord"), "Discord: on Chat's row");
         Assert.Equal("", State(chat, "output:chat"), "Chat: a channel of its own, fine");
     }
@@ -275,6 +442,47 @@ public static class AudioRowsTests
         Assert.Equal("Line In", string.Join(",", vm.AddAudioDevices.Select(o => o.Label)), "the mic row's own device is already recorded");
     }
 
+    [Test]
+    public static void The_microphone_device_is_offered_once_its_row_is_gone()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.MicDevice = "mv7";
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Shure MV7", "mv7"), new("Line In", "line")], [], [], "32.2.2"));
+        vm.RemoveAudioRow(vm.AudioRows.Single(r => r.Id == "mic"));
+        Assert.Equal("Shure MV7,Line In", string.Join(",", vm.AddAudioDevices.Select(o => o.Label)), "no row records it now");
+        vm.AddAudioDevice(new NameValue("Line In", "line"));
+        Assert.True(vm.AudioRows.Single(r => r.Row.Kind == AudioSourceKind.Input).Devices.Any(o => (string)o.Value == "mv7"), "an input row can switch to it");
+    }
+
+    [Test]
+    public static void Two_rows_on_one_microphone_both_warn()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.MicDevice = "mv7";
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Shure MV7", "mv7"), new("Line In", "line")], [], [], "32.2.2"));
+        vm.RemoveAudioRow(vm.AudioRows.Single(r => r.Id == "mic"));
+        vm.AddAudioDevice(new NameValue("Shure MV7", "mv7"));
+        vm.AddBuiltInCommand.Execute(vm.AddBuiltIns.Single(o => o.Label == "Microphone").Value);
+        var mic = vm.AudioRows.Single(r => r.Id == "mic");
+        var input = vm.AudioRows.Single(r => r.Row.Kind == AudioSourceKind.Input);
+        Assert.Equal(Text.Format("audio.rowSameDevice", input.Name), mic.Warning, "the Microphone row names the other");
+        Assert.Equal(Text.Format("audio.rowSameDevice", mic.Name), input.Warning, "and the other names it");
+        input.Device = "line";
+        Assert.True(mic.Warning == "" && input.Warning == "", "one device each: no warning");
+    }
+
+    [Test]
+    public static void A_microphone_on_default_and_a_row_on_that_device_warn()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Shure MV7", "mv7"), new("Line In", "line")], [], [], "32.2.2", DefaultMic: "mv7"));
+        vm.AddAudioDevice(new NameValue("Shure MV7", "mv7"));
+        var input = vm.AudioRows.Single(r => r.Row.Kind == AudioSourceKind.Input);
+        Assert.Equal(Text.Format("audio.rowSameDevice", vm.AudioRows.Single(r => r.Id == "mic").Name), input.Warning, "Default is Windows's MV7");
+        input.Device = "line";
+        Assert.Equal("", input.Warning, "another device");
+    }
+
     /// <summary>
     /// "Add source" offers the apps open when it is pressed, playing or not (Spotify opened after
     /// the page, or open but quiet, was missing: only apps with sound at the page's last look were offered).
@@ -290,7 +498,7 @@ public static class AudioRowsTests
         var picked = Kairos.App.RunningApps.Pick(processes, withWindow: new HashSet<uint> { 10, 11, 13, 14, 15, 17, 18 }, withSound: new HashSet<uint> { 12, 18 },
             (pid, name) => name == "brave" ? "Brave" : name == "vlc" ? "VLC media player" : name);
         Assert.Equal("Brave,Spotify,VLC media player", string.Join(",", picked.Select(a => a.Name)),
-            "open apps, quiet or playing, one line each, A to Z; never Kairos, Discord (its own row) or Windows's shell");
+            "open apps, quiet or playing, one line each, A to Z; never Kairos, Discord (a built-in row) or Windows's shell");
         Assert.Equal("brave,Spotify,vlc", string.Join(",", picked.Select(a => a.Value)), "each followed by its exe name");
 
         var vm = Vm(AudioLayout.Separate);
@@ -308,17 +516,17 @@ public static class AudioRowsTests
         }
     }
 
-    /// <summary>A sound mixer app is never offered: its sound is every other app's again.</summary>
+    /// <summary>A sound mixer app is offered like any app (its row warns that its sound is every other app's again).</summary>
     [Test]
-    public static void Add_source_never_offers_a_sound_mixer()
+    public static void Pick_keeps_the_sound_mixer_apps()
     {
         var processes = new Kairos.Engine.Audio.ProcInfo[]
         {
-            new(10, 1, "Spotify"), new(11, 1, "SteelSeriesSonar"), new(12, 1, "NVIDIA Broadcast"), new(13, 1, "voicemeeter8x64"),
+            new(10, 1, "Spotify"), new(11, 1, "SteelSeriesSonar"), new(13, 1, "voicemeeter8x64"),
         };
-        var picked = Kairos.App.RunningApps.Pick(processes, withWindow: new HashSet<uint> { 10, 12, 13 }, withSound: new HashSet<uint> { 11, 12 },
+        var picked = Kairos.App.RunningApps.Pick(processes, withWindow: new HashSet<uint> { 10, 13 }, withSound: new HashSet<uint> { 11 },
             (pid, name) => name);
-        Assert.Equal("Spotify", string.Join(",", picked.Select(a => a.Name)), "Sonar, Broadcast and Voicemeeter are left out");
+        Assert.Equal("Spotify,SteelSeriesSonar,voicemeeter8x64", string.Join(",", picked.Select(a => a.Name)), "Sonar and Voicemeeter are offered");
     }
 
     /// <summary>A row added and not saved says so: the engine has no such source until Save (its meter stays still).</summary>
@@ -385,6 +593,106 @@ public static class AudioRowsTests
         Assert.True(game.State == "" && !game.CaptureFailed, "captured again: nothing to say");
     }
 
+    static SettingsViewModel WithOtherApps(out AppSettings s, IReadOnlyList<Kairos.Engine.Audio.OtherApp> apps)
+    {
+        Text.Language = "en";
+        s = new AppSettings();
+        s.Audio.Layout = AudioLayout.Separate;
+        s.Normalize();
+        var vm = new SettingsViewModel();
+        vm.SeedSettings(s);
+        vm.Seed(new StatusDto(new Kairos.Engine.EngineStatus(true, false, 60, 0, 0, 0, 300, 300, "x", 1920, 1080, 0, 0, @"D:\Clips", false, null,
+            OtherApps: apps), null, null, false, false, "1.2.4"), null);
+        return vm;
+    }
+
+    [Test]
+    public static void Other_sounds_lists_the_apps_it_hears_with_their_switch()
+    {
+        var vm = WithOtherApps(out _, [new("brave", true), new("WaveLink", false)]);
+        var other = vm.AudioRows.Single(r => r.Id == "other");
+        Assert.Equal("brave,WaveLink", string.Join(",", other.Apps.Select(a => a.Name)), "both listed");
+        Assert.True(other.Apps[0] is { Recorded: true } && !Kairos.Engine.Audio.VirtualAudio.IsMixerApp(other.Apps[0].Name)
+                    && other.Apps[1] is { Recorded: false } && Kairos.Engine.Audio.VirtualAudio.IsMixerApp(other.Apps[1].Name), "a mixer starts left out, with its note");
+        Assert.True(vm.AudioRows.Where(r => r != other).All(r => r.Apps.Count == 0), "only Other sounds lists apps");
+    }
+
+    [Test]
+    public static void Goxlrs_app_left_out_is_not_said_to_play_every_app_again()
+    {
+        var vm = WithOtherApps(out _, [new("WaveLink", false), new("GoXLR App", false)]);
+        var apps = vm.AudioRows.Single(r => r.Id == "other").Apps;
+        Assert.True(apps.All(a => Kairos.Engine.Audio.VirtualAudio.IsMixerApp(a.Name)) && apps[0].ShowsMixerNote && !apps[1].ShowsMixerNote,
+            "both left out; only Wave Link's note says it plays every app's sound again");
+    }
+
+    [Test]
+    public static void Leaving_an_app_out_is_live_and_kept()
+    {
+        var vm = WithOtherApps(out var s, [new("brave", true)]);
+        vm.AudioRows.Single(r => r.Id == "other").Apps[0].Recorded = false;
+        Assert.True(s.Audio.OtherLeftOut.Contains("brave") && !vm.IsDirty, "kept in the settings, no rebuild asked");
+    }
+
+    [Test]
+    public static void Putting_a_mixer_back_keeps_it_in()
+    {
+        var vm = WithOtherApps(out var s, [new("WaveLink", false)]);
+        var app = vm.AudioRows.Single(r => r.Id == "other").Apps[0];
+        app.Recorded = true;
+        Assert.True(s.Audio.OtherKeptIn.Contains("WaveLink") && !s.Audio.LeavesOut("WaveLink") && !vm.IsDirty, "kept in, live");
+        app.Recorded = false;
+        Assert.True(s.Audio.OtherLeftOut.Contains("WaveLink") && !s.Audio.OtherKeptIn.Contains("WaveLink"), "and out again");
+    }
+
+    [Test]
+    public static void An_app_with_no_icon_shows_the_glyph()
+    {
+        var vm = WithOtherApps(out _, [new("no-such-app-anywhere", true)]);
+        var app = vm.AudioRows.Single(r => r.Id == "other").Apps[0];
+        Assert.True(app.Mark == null && app.Glyph.Length > 0, "no program to read an icon from: the glyph");
+    }
+
+    [Test]
+    public static void Own_row_adds_the_app_as_a_row()
+    {
+        var vm = WithOtherApps(out _, [new("brave", true)]);
+        vm.AudioRows.Single(r => r.Id == "other").Apps[0].OwnRow.Execute(null);
+        Assert.True(vm.AudioRows.Any(r => r.Id == "app:brave" && r.Row.Target == "brave"), "its own row");
+    }
+
+    [Test]
+    public static void The_apps_keep_their_switches_as_the_list_refreshes()
+    {
+        var vm = WithOtherApps(out _, [new("brave", true), new("zoom", true)]);
+        var other = vm.AudioRows.Single(r => r.Id == "other");
+        var brave = other.Apps[0];
+        vm.Seed(new StatusDto(new Kairos.Engine.EngineStatus(true, false, 60, 0, 0, 0, 300, 300, "x", 1920, 1080, 0, 0, @"D:\Clips", false, null,
+            OtherApps: [new("brave", true)]), null, null, false, false, "1.2.4"), null);
+        Assert.True(other.Apps.Count == 1 && ReferenceEquals(other.Apps[0], brave), "the same view, the list as the engine says");
+    }
+
+    /// <summary>The engine reads a toggle on its next look: a status sent before it still has the old value, and the switch must not jump back.</summary>
+    [Test]
+    public static void A_stale_status_does_not_flip_a_switch_back()
+    {
+        var vm = WithOtherApps(out _, [new("brave", true)]);
+        var brave = vm.AudioRows.Single(r => r.Id == "other").Apps[0];
+        brave.Recorded = false;
+        vm.Seed(new StatusDto(new Kairos.Engine.EngineStatus(true, false, 60, 0, 0, 0, 300, 300, "x", 1920, 1080, 0, 0, @"D:\Clips", false, null,
+            OtherApps: [new("brave", true)]), null, null, false, false, "1.2.4"), null);
+        Assert.True(!brave.Recorded, "still left out: the settings say so, the status only lists");
+    }
+
+    [Test]
+    public static void The_other_apps_list_goes_through_the_status_json()
+    {
+        var status = new Kairos.Engine.EngineStatus(true, false, 60, 0, 0, 0, 300, 300, "x", 1920, 1080, 0, 0, @"D:\Clips", false, null,
+            OtherApps: [new("brave", true), new("WaveLink", false)]);
+        var back = System.Text.Json.JsonSerializer.Deserialize<Kairos.Engine.EngineStatus>(System.Text.Json.JsonSerializer.Serialize(status, Kairos.App.Ipc.Json), Kairos.App.Ipc.Json)!;
+        Assert.Equal("brave:True,WaveLink:False", string.Join(",", back.OtherApps!.Select(a => $"{a.Name}:{a.Recorded}")), "round-trips");
+    }
+
     [Test]
     public static void The_offer_switches_to_all_pc_sound_together()
     {
@@ -418,4 +726,108 @@ public static class AudioRowsTests
         Assert.True(Kairos.Engine.Audio.ProcessAudioSource.FailingAfter(2, started: false, failed: false), "still failing while tried again");
         Assert.True(!Kairos.Engine.Audio.ProcessAudioSource.FailingAfter(5, started: true, failed: false), "runs at last");
     }
+
+    [Test]
+    public static void Renaming_a_row_names_it_and_its_track()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        var game = vm.AudioRows.Single(r => r.Id == "game");
+        string track = game.TrackNow;
+        game.CustomName = "  Voice ";
+        Assert.Equal("Voice", game.Row.Name, "trimmed");
+        Assert.Equal("Voice", game.Name, "shown by it");
+        Assert.Equal(track, game.TrackNow, "its track stays");
+        Assert.True(vm.IsDirty, "a saved change");
+    }
+
+    [Test]
+    public static void An_input_row_switches_its_device_in_place()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Mic A", "a"), new("Mic B", "b")], [], [], "32.2.2"));
+        vm.AddAudioDevice(new NameValue("Mic A", "a"));
+        var row = vm.AudioRows.Single(r => r.Row.Kind == AudioSourceKind.Input);
+        string id = row.Id;
+        Assert.True(row.CanSwitchDevice, "an input row picks its device");
+        Assert.True(row.Devices.Any(o => (string)o.Value == "a"), "its own device stays in the list");
+        row.Device = "b";
+        Assert.True(row.Row is { Target: "b", Label: "Mic B" } && row.Id == id, "the same row on another device");
+        Assert.True(!vm.AudioRows.Single(r => r.Row.Kind == AudioSourceKind.Microphone).Devices.Any(o => (string)o.Value == "b"), "not offered to a row twice");
+    }
+
+    [Test]
+    public static void The_microphone_row_switches_the_microphone()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Mic A", "a")], [], [], "32.2.2"));
+        var mic = vm.AudioRows.Single(r => r.Id == "mic");
+        mic.Device = "a";
+        Assert.Equal("a", vm.MicDevice, "the one microphone setting");
+    }
+
+    [Test]
+    public static void Choosing_a_track_shows_it_and_sharing_is_allowed()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        var game = vm.AudioRows.Single(r => r.Id == "game");
+        var discord = vm.AudioRows.Single(r => r.Id == "discord");
+        game.Track = 4;
+        discord.Track = 4;
+        Assert.Equal("Track 4", game.TrackNow, "chosen");
+        Assert.Equal("Track 4", discord.TrackNow, "shared");
+        game.Track = 1;
+        Assert.Equal(Text.Get("audio.trackMix"), game.TrackNow, "only in the full mix");
+        Assert.Equal(7, game.Tracks.Count, "Automatic, the mix and Track 2 to 6");
+    }
+
+    [Test]
+    public static void Delay_is_live_and_filters_wait_for_save()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        var mic = vm.AudioRows.Single(r => r.Id == "mic");
+        mic.OffsetMs = 120;
+        Assert.True(!vm.IsDirty, "a delay is heard at once");
+        Assert.Equal(120, mic.Row.OffsetMs, "set");
+        mic.NoiseGate = true;
+        Assert.True(vm.IsDirty, "a filter waits for Save");
+    }
+
+    [Test]
+    public static void Only_microphone_and_input_rows_have_filters()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        Assert.Equal("mic", string.Join(",", vm.AudioRows.Where(r => r.HasFilters).Select(r => r.Id)), "only the microphone");
+        vm.AddAudioDevice(new NameValue("Mic A", "a"));
+        vm.AddAudioOutput(new NameValue("Music", "music"));
+        Assert.True(vm.AudioRows.Single(r => r.Row.Kind == AudioSourceKind.Input).HasFilters, "an input device");
+        Assert.True(!vm.AudioRows.Single(r => r.Row.Kind == AudioSourceKind.Output).HasFilters, "not a playback device");
+    }
+
+    [Test]
+    public static void A_device_switch_recomputes_the_rows_warning()
+    {
+        var vm = Vm(AudioLayout.Separate);
+        vm.Seed(null, new CapsDto([], [], [new("Default", "default"), new("Mic A", "a"), new("Stream Mix (Elgato Virtual Audio)", "mix")], [], [], "32.2.2"));
+        vm.AddAudioDevice(new NameValue("Mic A", "a"));
+        var row = vm.AudioRows.Single(r => r.Row.Kind == AudioSourceKind.Input);
+        Assert.Equal("", row.Warning, "a plain microphone");
+        row.Device = "mix";
+        Assert.True(row.Warning.Length > 0, "a whole mix warns");
+    }
+
+    [Test]
+    public static void The_page_with_its_more_expanders_loads() => TestKit.OnSta(() =>
+    {
+        if (System.Windows.Application.Current == null)
+        {
+            var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            app.Resources.MergedDictionaries.Add((System.Windows.ResourceDictionary)System.Windows.Application.LoadComponent(new Uri("/Kairos;component/Ui/Theme.xaml", UriKind.Relative)));
+        }
+        var vm = Vm(AudioLayout.Separate);
+        var page = new Kairos.Ui.Pages.AudioPage { DataContext = vm };
+        page.Measure(new System.Windows.Size(900, 2000));
+        page.Arrange(new System.Windows.Rect(0, 0, 900, 2000));
+        page.UpdateLayout();
+        Assert.True(page.ActualHeight > 0, "laid out");
+    });
 }

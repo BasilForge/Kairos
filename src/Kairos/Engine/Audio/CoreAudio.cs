@@ -5,7 +5,7 @@ namespace Kairos.Engine.Audio;
 /// <summary>The Windows Core Audio interfaces Kairos uses (mmdeviceapi.h, audioclient.h, audiopolicy.h), in vtable order.</summary>
 static class CoreAudio
 {
-    public const int Render = 0, Capture = 1, Active = 1, Multimedia = 1, Communications = 2, ClsctxAll = 23;
+    public const int Render = 0, Capture = 1, Active = 1, Console = 0, Multimedia = 1, Communications = 2, ClsctxAll = 23;
 
     /// <summary>Where processes play, for the playback devices added as rows (ids as libobs names them).</summary>
     public sealed class RowDeviceSessions
@@ -105,17 +105,26 @@ static class CoreAudio
     public static bool OthersPlayOffDefault()
     {
         string? main = DefaultRenderId();
+        return OthersPlay(id => id != main);
+    }
+
+    /// <summary>An app other than Kairos has a sound session on the playback device <paramref name="id"/>.</summary>
+    public static bool OthersPlayOn(string id) => OthersPlay(device => device.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>An app other than Kairos has a sound session (playing or idle) on a playback device <paramref name="on"/> takes.</summary>
+    static bool OthersPlay(Func<string, bool> on)
+    {
         uint self = (uint)Environment.ProcessId;
-        var elsewhere = new HashSet<uint>();
+        var found = new HashSet<uint>();
         EachSession((id, pid, _) =>
         {
-            if (id != main && pid != self)
-                elsewhere.Add(pid);
+            if (on(id) && pid != self)
+                found.Add(pid);
         });
         // Program files only for the few found there, never a snapshot of every process (Kairos's own windows play from
-        // its tree, which the capture leaves out anyway).
-        return elsewhere.Any(pid => App.ForegroundApp.ImagePath((int)pid) is not { } path
-                                    || !Path.GetFileNameWithoutExtension(path).Equals(App.ProcessList.SelfName, StringComparison.OrdinalIgnoreCase));
+        // its tree, never another app).
+        return found.Any(pid => App.ForegroundApp.ImagePath((int)pid) is not { } path
+                                || !Path.GetFileNameWithoutExtension(path).Equals(App.ProcessList.SelfName, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -159,8 +168,11 @@ static class CoreAudio
         [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
     }
 
-    /// <summary>The id of the default playback device (what "Default" records), or null when there is none.</summary>
-    public static string? DefaultRenderId() => DefaultId(Render, Multimedia);
+    /// <summary>
+    /// The id of the default playback device (what "Default" records: libobs opens Windows' console default, which a tool
+    /// can set apart from the multimedia one), or null when there is none.
+    /// </summary>
+    public static string? DefaultRenderId() => DefaultId(Render, Console);
 
     /// <summary>The id of Windows' default communications playback device (where calls and voice chat often go).</summary>
     public static string? DefaultCallsId() => DefaultId(Render, Communications);
@@ -189,6 +201,116 @@ static class CoreAudio
         {
             return null;
         }
+    }
+
+    /// <summary>The device <paramref name="id"/> is a Bluetooth headset's call link (<see cref="IsHandsFree"/>); false when it cannot be read.</summary>
+    public static bool HandsFree(string id) => OnDevice(id, IsHandsFree, false);
+
+    /// <summary>The device <paramref name="id"/>'s name, as libobs lists it too; null when it cannot be read.</summary>
+    public static string? DeviceName(string id) => OnDevice(id, FriendlyName, null);
+
+    /// <summary><paramref name="read"/> of the device <paramref name="id"/>, or <paramref name="otherwise"/> when Windows cannot open it.</summary>
+    static T OnDevice<T>(string id, Func<IMMDevice, T> read, T otherwise)
+    {
+        try
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            try
+            {
+                if (enumerator.GetDevice(id, out IMMDevice device) != 0)
+                    return otherwise;
+                try
+                {
+                    return read(device);
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(device);
+                }
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(enumerator);
+            }
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException)
+        {
+            return otherwise;
+        }
+    }
+
+    /// <summary>
+    /// Windows spatial sound (Windows Sonic, Dolby Atmos or DTS) is on for the default playback device (the console one, as
+    /// <see cref="DefaultRenderId"/> and libobs's Default take it): a game then hands its surround mix to
+    /// Windows' spatial renderer, and Windows' capture of a process's sound keeps only the front left and right, so the
+    /// voices in the centre are lost (the device's own capture keeps them). Windows is asked how many spatial objects it
+    /// would give, none while spatial sound is off: no stream is opened, nothing plays. Any failure is off.
+    /// <paramref name="log"/>: Windows' raw answer goes to the log (once a build).
+    /// </summary>
+    public static bool SpatialSoundOn(bool log = false)
+    {
+        try
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            try
+            {
+                if (enumerator.GetDefaultAudioEndpoint(Render, Console, out IMMDevice device) != 0)
+                    return false;
+                try
+                {
+                    Guid iid = typeof(ISpatialAudioClient).GUID;
+                    int activated = device.Activate(ref iid, ClsctxAll, IntPtr.Zero, out object client), counted = -1;
+                    uint objects = 0;
+                    if (activated == 0)
+                        try
+                        {
+                            counted = ((ISpatialAudioClient)client).GetMaxDynamicObjectCount(out objects);
+                        }
+                        finally
+                        {
+                            Marshal.ReleaseComObject(client);
+                        }
+                    uint given = counted == 0 ? objects : 0;
+                    int formFactor = given > 0 || log ? FormFactor(device) : -1; // read only where it is weighed or said
+                    bool on = SpatialOn(given, formFactor);
+                    if (log)
+                    {
+                        string tag = device.GetId(out string id) == 0 ? ObsLog.Hidden(id) : "a playback device";
+                        ObsLog.Info(FormattableString.Invariant(
+                            $"audio: spatial sound for {tag}: {(on ? "on" : "off")} ({objects} objects, form factor {formFactor}, activate 0x{activated:X8}, count 0x{counted:X8})"));
+                    }
+                    return on;
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(device);
+                }
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(enumerator);
+            }
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Spatial sound is on: Windows gives spatial objects for the device (none while it is off).</summary>
+    /// <param name="formFactor">PKEY_AudioEndpoint_FormFactor; -1 unread.</param>
+    internal static bool SpatialOn(uint objects, int formFactor) =>
+        // shortcut: HDMI, DisplayPort (9) and S/PDIF (8) count as off, as Dolby Atmos for home theatre is untested there;
+        // count them once a tester confirms the device's own capture keeps the whole mix
+        objects > 0 && formFactor is not (8 or 9);
+
+    /// <summary>ISpatialAudioClient (spatialaudioclient.h): only what Kairos asks, in vtable order.</summary>
+    [ComImport, Guid("BBF8E066-AAAA-49BE-9A4D-FD2A858EA27F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface ISpatialAudioClient
+    {
+        [PreserveSig] int GetStaticObjectPosition(int type, out float x, out float y, out float z);
+        [PreserveSig] int GetNativeStaticObjectTypeMask(out int mask);
+        [PreserveSig] int GetMaxDynamicObjectCount(out uint count);
     }
 
     [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -307,18 +429,26 @@ static class CoreAudio
     }
 
     /// <summary>PKEY_AudioEndpoint_FormFactor; -1 when it cannot be read.</summary>
-    static int FormFactor(IMMDevice device)
+    static int FormFactor(IMMDevice device) =>
+        Property(device, new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), 0, v => v.Vt == 19 /* VT_UI4 */ ? (int)(uint)(long)v.Value : -1, -1);
+
+    /// <summary>PKEY_Device_FriendlyName ("Headset Earphone (Arctis Nova 7 Chat)"); null when it cannot be read.</summary>
+    static string? FriendlyName(IMMDevice device) =>
+        Property(device, new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 14, v => v.Vt == 31 /* VT_LPWSTR */ ? Marshal.PtrToStringUni(v.Value) : null, null);
+
+    /// <summary>A device's property as <paramref name="read"/> takes it, before Windows' copy is freed; <paramref name="otherwise"/> when it cannot be read.</summary>
+    static T Property<T>(IMMDevice device, Guid format, int id, Func<PropVariant, T> read, T otherwise)
     {
         if (device.OpenPropertyStore(0 /* STGM_READ */, out var store) != 0)
-            return -1;
+            return otherwise;
         try
         {
-            var key = new PropertyKey(new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), 0);
+            var key = new PropertyKey(format, id);
             if (store.GetValue(ref key, out var value) != 0)
-                return -1;
-            int formFactor = value.Vt == 19 /* VT_UI4 */ ? (int)(uint)(long)value.Value : -1;
+                return otherwise;
+            T got = read(value);
             PropVariantClear(ref value);
-            return formFactor;
+            return got;
         }
         finally
         {
@@ -327,22 +457,26 @@ static class CoreAudio
     }
 
     /// <summary>
-    /// A Bluetooth headset's call microphone (the Hands-Free profile, BTHHFENUM, which drops the headset's sound to call
-    /// quality while open); an LE Audio headset keeps its quality and is not one.
+    /// A Bluetooth headset's call link (the Hands-Free profile, BTHHFENUM, which drops the headset's sound to call quality
+    /// while open): its call microphone, and its call playback device alike; an LE Audio headset keeps its quality and is
+    /// not one.
     /// </summary>
-    static bool IsHandsFree(IMMDevice device)
+    static bool IsHandsFree(IMMDevice device) => ConnectedTo(device) is { } to && HandsFreeLink(to);
+
+    /// <summary>Where the device's connector leads (its sound card's or link's device path); null when it cannot be read.</summary>
+    static string? ConnectedTo(IMMDevice device)
     {
         Guid iid = typeof(IDeviceTopology).GUID;
         if (device.Activate(ref iid, ClsctxAll, IntPtr.Zero, out object activated) != 0)
-            return false;
+            return null;
         var topology = (IDeviceTopology)activated;
         try
         {
             if (topology.GetConnector(0, out var connector) != 0)
-                return false;
+                return null;
             try
             {
-                return connector.GetDeviceIdConnectedTo(out string to) == 0 && to.Contains("bthhfenum", StringComparison.OrdinalIgnoreCase);
+                return connector.GetDeviceIdConnectedTo(out string to) == 0 ? to : null;
             }
             finally
             {
@@ -354,6 +488,20 @@ static class CoreAudio
             Marshal.ReleaseComObject(topology);
         }
     }
+
+    /// <summary>A device's connector leads to <paramref name="connectedTo"/>: a Bluetooth Hands-Free link (<see cref="IsHandsFree"/>).</summary>
+    internal static bool HandsFreeLink(string connectedTo) => connectedTo.Contains("bthhfenum", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A device's connector leads to <paramref name="connectedTo"/>: a sound card Windows enumerates from its root, as virtual
+    /// ones are (FxSound, VB-Cable, Voicemeeter), never hardware (HDAUDIO, USB, BTHENUM).
+    /// shortcut: software devices enumerated as SWD count as real (Bluetooth LE Audio and ACX endpoints may lead there too);
+    /// count them once a log shows no real one does.
+    /// </summary>
+    internal static bool SoftwareLink(string connectedTo) => connectedTo.Contains(@"\\?\root#", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The device <paramref name="id"/> is a software sound card (<see cref="SoftwareLink"/>); false when it cannot be read.</summary>
+    public static bool Software(string id) => OnDevice(id, device => ConnectedTo(device) is { } to && SoftwareLink(to), false);
 
     /// <summary>
     /// Says when a recording device comes, goes or becomes Windows' default, as Windows tells it (no polling). The call

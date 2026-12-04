@@ -59,6 +59,8 @@ public sealed partial class EngineApp : ApplicationContext
     EncoderFallback _encoders = new();
     HardwareProfile? _hardware;
     HardwareState _hardwareState = new();
+    /// <summary>The encoders this run suspected, under each canvas's fingerprint (<see cref="HardwareState.NoteFailure"/>): kept across rebuilds.</summary>
+    readonly HashSet<(string Fingerprint, string Id)> _suspectedThisRun = [];
     /// <summary>NVENC called the NVIDIA driver outdated: the Status page's note ("status.nvidiaDriver" or "...Restart").</summary>
     string? _nvidiaNote;
     /// <summary>A ring could not be written this run: the replay stays in RAM until the replay's disk settings change.</summary>
@@ -190,10 +192,12 @@ public sealed partial class EngineApp : ApplicationContext
                 LogHealth();
             _pipeline?.ReleaseIdleMeters();
             _pipeline?.KeepAudio();
+            if (_pipeline is { } stopping && RecordingStop.MustForce(stopping.StopAskedUtc, DateTime.UtcNow, stopping.Recording))
+                stopping.ForceStopRecording();
             KeepAwake.Set(_pipeline is { Recording: true } rec && KeepAwake.Wanted(true, rec.RecordingPaused));
             _colours.Tick(); // only while a game's colours are up
             var now = DateTime.UtcNow;
-            var frames = _pipeline is { BufferActive: true } running ? running.FrameCounts() : default;
+            var frames = _pipeline is { } running && (running.BufferActive || running.Recording) ? running.FrameCounts() : default;
             // The app in front, looked at once a tick (a browser or a player is no game): a full-screen game names clips
             // saved from elsewhere; a game, a sure one when windowed, keeps the replay from a lighter step's rebuild.
             var (front, frontExe, frontPath, frontClass) = GameWatcher.FrontApp();
@@ -340,15 +344,21 @@ public sealed partial class EngineApp : ApplicationContext
     bool _ranHealthy;
 
     /// <summary>
-    /// This version ended early twice in a row: an update is looked for first (a minute at most), and an important one
-    /// downloaded meanwhile goes in before anything records; otherwise the engine starts as usual. Silent either way.
+    /// This version ended early twice in a row: an update is looked for first and an important one downloaded (five minutes
+    /// at most, both), to go in before anything records; otherwise the engine starts as usual. Silent either way.
     /// </summary>
     async Task StartAfterCheck()
     {
         ObsLog.Warn("start: this version ended early twice: an update is looked for first");
         var now = DateTime.UtcNow;
         string language = Text.Language;
-        await Task.WhenAny(Task.Run(() => _updates.Check(now, language)), Task.Delay(TimeSpan.FromMinutes(1)));
+        // The check returns once it found one, its download going on: the fix must be in before this version ends again.
+        var lookAndFetch = Task.Run(async () =>
+        {
+            await _updates.Check(now, language);
+            await _updates.Fetching;
+        });
+        await Task.WhenAny(lookAndFetch, Task.Delay(TimeSpan.FromMinutes(5)));
         if (_stopped || ImportantUpdateGoesIn("an important update after early ends"))
             return;
         StartEngine();
@@ -420,9 +430,10 @@ public sealed partial class EngineApp : ApplicationContext
             _diskOff = false; // the drive (or the choice) changed: try the disk again
         bool rebuild = _pipeline == null || SettingsDiff.NeedsRebuild(before, _settings);
         if (before.Video != _settings.Video)
+        {
             ChoseVideo(); // the user's new choice is recorded as chosen (the rebuild takes it)
-        if (before.Video.Codec != _settings.Video.Codec)
-            ChoseFormat(_settings.Video.Codec);
+            ChoseFormat(_settings.Video.Codec); // any new video choice tries the card again, not only a new format
+        }
         if (LogLines.Changes(before, _settings, FolderKind) is { } changed)
             ObsLog.Info($"settings changed: {changed} ({(rebuild ? "built again" : "applied live")})");
         if (ObsHost.Started)
@@ -649,7 +660,7 @@ public sealed partial class EngineApp : ApplicationContext
         CapturePipeline? p = null;
         try
         {
-            _hardware = HardwareProfile.Read(_settings.Capture.MonitorId);
+            _hardware = HardwareProfile.Read(SceneRules.CanvasScreen(_settings.Capture));
             if (_hardware.Fingerprint != _hardwareState.Fingerprint)
             {
                 _hardwareState = HardwareState.Load(HardwarePath, _hardware.Fingerprint);
@@ -659,22 +670,28 @@ public sealed partial class EngineApp : ApplicationContext
                 bool retried = _hardwareState.RetryRealtimeIfQuiet(DateTime.UtcNow);
                 if (retried)
                     ObsLog.Info("gpu priority: a week since the encoder stopped at REALTIME: REALTIME again where hardware scheduling is off");
-                bool again = _hardwareState.RetryFailedIfOld(DateTime.UtcNow);
-                if (eased || retried || again)
-                    _hardwareState.Save(HardwarePath);
-                _encoders = new EncoderFallback(_hardwareState.Failed, _hardwareState.NoBFrames);
-                ObsLog.Info($"hardware: {_hardware.CaptureGpu} | {_hardware.Cpu} ({_hardware.CpuThreads} threads) | {_hardware.ScreenWidth}x{_hardware.ScreenHeight}@{_hardware.RefreshHz} " +
+                _hardwareState.RetryFailedIfOld(DateTime.UtcNow);
+                if (_hardwareState.RetryFailedIfNewBoot(HardwareState.BootedAt()))
+                    ObsLog.Info("windows started again: the encoders that failed are tried again");
+                if (_hardwareState.RetryFailedIfNewDrivers(_hardware.Drivers))
+                    ObsLog.Info("graphics driver changed: the encoders that failed are tried again");
+                // Always: a swap with Before changes the file too, or a third canvas leaves the oldest state on disk for
+                // ChoseVideo and ChoseFormat to miss (they reach only what memory holds).
+                _hardwareState.Save(HardwarePath);
+                _encoders = new EncoderFallback(_hardwareState.Failed, _hardwareState.NoHdr);
+                ObsLog.Info($"hardware: {_hardware.CaptureGpu} (drivers {_hardware.Drivers}) | {_hardware.Cpu} ({_hardware.CpuThreads} threads) | {_hardware.ScreenWidth}x{_hardware.ScreenHeight}@{_hardware.RefreshHz} " +
                             $"| known to fail: {string.Join(", ", _hardwareState.Failed)}");
             }
-            string? noted = _hardwareState.NvidiaOutdatedDriver;
-            _nvidiaNote = ObsLog.NvencOutdated ? _hardwareState.NvidiaNote(_hardware.NvidiaDriver) : null;
-            if (_hardwareState.NvidiaOutdatedDriver != noted)
-                _hardwareState.Save(HardwarePath); // kept, so a driver update without a restart says "restart the PC"
+            var noted = (_hardwareState.NvidiaOutdatedDriver, _hardwareState.NvidiaRestartBoot);
+            _nvidiaNote = _hardwareState.NvidiaNote(ObsLog.NvencOutdated, _hardware.NvidiaDriver, HardwareState.BootedAt());
+            if ((_hardwareState.NvidiaOutdatedDriver, _hardwareState.NvidiaRestartBoot) != noted)
+                _hardwareState.Save(HardwarePath); // kept, so a driver update without a restart says "restart the PC"; forgotten once NVENC loads
             KeepNewRingOffHardDisk();
             p = new CapturePipeline(_settings, voice: _voice, encoders: _encoders, screenWgc: _screenWgc, dxgiCopied: _dxgiCopied)
             {
                 HookTries = _hookTries,
                 BlackHooks = _blackHooks,
+                HdrHookAnyway = _hdrHookAnyway,
                 DiskOff = _diskOff,
                 Hardware = _hardware,
                 Relief = WantedRelief().Relief,
@@ -688,7 +705,9 @@ public sealed partial class EngineApp : ApplicationContext
                 long save = p.SavedNumber; // read here, on libobs's thread: a save started later has its own number
                 _ui.BeginInvoke(() => OnClipSaved(path, names, quick, save));
             };
-            p.CannotEnterGame += (exe, title) => _unentered = (exe, title); // on the scene timer's tick: the UI thread
+            // On the scene timer's tick (the UI thread). Each pipeline's report is looked at anew (WatchUnenteredGame): a
+            // rebuild with the game in front, or one that cut a look short, left it unwatched until an Alt+Tab.
+            p.CannotEnterGame += (exe, title) => (_unentered, _unenteredInFront) = ((exe, title), false);
             p.CameraSaved += (path, save) => _ui.BeginInvoke(() => OnCameraSaved(path, save));
             p.SaveEmpty += () => _ui.BeginInvoke(() =>
             {
@@ -750,7 +769,7 @@ public sealed partial class EngineApp : ApplicationContext
             _frontHook.On = _frontLook != null;
             if (_settings.Audio.Layout == AudioLayout.Separate)
             {
-                _audioWatcher = new AudioWatcher(() => _settings, (assignment, heardOn, offDefault) => _pipeline?.UpdateAudioTargets(assignment, heardOn, offDefault), () => ChosenWindow);
+                _audioWatcher = new AudioWatcher(() => _settings, (assignment, heardOn, offDefault, otherApps) => _pipeline?.UpdateAudioTargets(assignment, heardOn, offDefault, otherApps), () => ChosenWindow);
                 _audioWatcher.Start();
             }
             if (!string.Equals(_scannedFolder, p.ClipsFolder, StringComparison.OrdinalIgnoreCase))
@@ -919,7 +938,7 @@ public sealed partial class EngineApp : ApplicationContext
             nothingToKeep: _nearlyAllLostSince is { } since && now - since >= TimeSpan.FromSeconds(ReplayHolds));
 
     /// <summary>The seconds of play the replay can hold.</summary>
-    int ReplayHolds => Math.Max(_settings.Replay.Seconds, _settings.Replay.QuickEnabled ? _settings.Replay.QuickSeconds : 0);
+    int ReplayHolds => Engine.Replay.DiskReplayPlace.RingSeconds(_settings.Replay);
 
     /// <summary>Since when nearly every frame is lost (<see cref="LagRelief.NothingToKeep"/>).</summary>
     DateTime? _nearlyAllLostSince;
@@ -928,17 +947,23 @@ public sealed partial class EngineApp : ApplicationContext
     /// Each 5 s, for everyone (the user's own settings or Automatic): when over 10 % of the frames lagged or were skipped
     /// in each 20 s for a minute (2 % with Automatic, which never goes onto the CPU for it), a game holds the graphics card
     /// and the clips stutter and come late, so recording gets one step lighter for that game (<see cref="LagRelief"/>),
-    /// never shown to the user (Kairos solves, it does not explain what it does inside). Any other game and the desktop
-    /// record as chosen, and with no game played nothing is stepped. A step that did not lower the share lost by a quarter
-    /// is that game's last this run. A change builds the pipeline again, which starts the replay empty, so with a game in
-    /// front it waits for the next saved clip (<see cref="LagRelief.RebuildNow"/>) unless the game just started, and never
-    /// comes during a recording or while a clip is written.
+    /// never shown to the user (Kairos solves, it does not explain what it does inside). Any other game records as chosen;
+    /// with no game in front the desktop is stepped the same way, by the 10 % watch only and never onto the CPU, under its
+    /// own step (<see cref="LagRelief.Desktop"/>), which a game coming in front drops. A step that did not lower the share
+    /// lost by a quarter is that game's (or the desktop's) last this run. A change builds the pipeline again, which starts
+    /// the replay empty, so with a game in front it waits for the next saved clip (<see cref="LagRelief.RebuildNow"/>)
+    /// unless the game just started, and never comes during a recording or while a clip is written.
     /// </summary>
     void RelieveWhenBehind(DateTime now, FrameCount frames, bool gameInReplay)
     {
+        if (_pipeline is { } any)
+            _onDesktop = CausingGame(any, now) == LagRelief.Desktop;
         if (_pipeline is not { BufferActive: true } p)
         {
-            _lag.Reset();
+            if (_pipeline is { Recording: true })
+                _lag.Add(now, frames); // the Status page's warning only: a step would wait for the recording to end anyway
+            else
+                _lag.Reset();
             _skipping.Reset();
             _nearlyAllLostSince = null;
             if (_pipeline is { } stopped && !Busy && stopped.Relief != WantedRelief().Relief)
@@ -952,10 +977,15 @@ public sealed partial class EngineApp : ApplicationContext
         if (wanted == p.Relief && StepWhenBehind(p, now, hard, soft) is { } step)
             wanted = step;
         if (wanted == p.Relief)
+        {
+            _reliefWait = null; // a save counts only for the change it was made under, not for the next one
             return;
+        }
         if (_reliefWait != (p, wanted))
             (_reliefWait, _savedSinceStep) = ((p, wanted), false); // a clip saved before this change holds no minute after it
-        if (RebuildNow(p, gameInReplay, now, _savedSinceStep) || wanted > p.Relief && JustStarted(p, pid, now))
+        if (RebuildNow(p, gameInReplay, now, _savedSinceStep) || wanted > p.Relief && JustStarted(p, pid, now)
+            || LagRelief.DropsDesktopStep(p.Relief, wanted, _hardwareState.ReliefFor(LagRelief.Desktop), _onDesktop)
+            && JustStarted(p, ProcessList.IdOf(CausingGame(p, now)), now))
             RequestRebuild("the lighter recording");
     }
 
@@ -975,15 +1005,21 @@ public sealed partial class EngineApp : ApplicationContext
     /// <summary>The pipeline and the relief it waits to be built with (a clip saved before that came does not count).</summary>
     (CapturePipeline Pipeline, int Relief)? _reliefWait;
 
-    /// <summary>"Behind with no game in front" is logged once a stall.</summary>
-    bool _saidNoGame;
+    /// <summary>
+    /// No game in front (<see cref="CausingGame"/>) on the last tick, replay running or not: the desktop's step is wanted
+    /// (<see cref="WantedRelief"/>). Kept, so a rebuild gets what the tick saw (a new pipeline has said nothing yet). False
+    /// at the start, which sees no game yet: built as for a game in front, the first tick on the desktop builds the desktop's
+    /// step at once (no game in the replay).
+    /// </summary>
+    bool _onDesktop;
 
     /// <summary>When the kept steps were last looked at for easing (<see cref="EaseHourly"/>).</summary>
     DateTime _easedLook;
 
     /// <summary>
     /// The step the pipeline should record with: the one kept for <see cref="_reliefGame"/> while it runs (one process
-    /// snapshot a tick, only while a step applies), with that game's process; 0, as chosen, for any other game and the desktop.
+    /// snapshot a tick, only while a step applies), with that game's process; else the desktop's while no game is in front
+    /// (<see cref="_onDesktop"/>, no process); 0, as chosen, for any other game.
     /// </summary>
     (int Relief, uint Pid) WantedRelief()
     {
@@ -995,22 +1031,21 @@ public sealed partial class EngineApp : ApplicationContext
             relief = 0;
         }
         if (relief == 0)
-            _reliefGame = null;
+            (_reliefGame, relief) = (null, _onDesktop ? _hardwareState.ReliefFor(LagRelief.Desktop) : 0);
         return (relief, pid);
     }
 
     /// <summary>
-    /// One step lighter for the game recording fell behind for a minute, kept in hardware.json; the step now wanted, or null.
-    /// The 10 % watch (<paramref name="hard"/>) may go onto the CPU, Automatic's 2 % (<paramref name="soft"/>) not.
+    /// One step lighter for the game recording fell behind for a minute (the desktop with none in front), kept in
+    /// hardware.json; the step now wanted, or null. The 10 % watch (<paramref name="hard"/>) may go onto the CPU,
+    /// Automatic's 2 % (<paramref name="soft"/>) not, and it never steps the desktop (<see cref="LagRelief.SoftSteps"/>).
     /// </summary>
     int? StepWhenBehind(CapturePipeline p, DateTime now, double? hard, double? soft)
     {
         bool hardFor = hard != null && _lag.BehindFor(now, SustainedBehind);
-        if (!hardFor && !(soft != null && _skipping.BehindFor(now, SustainedBehind)))
-        {
-            _saidNoGame = false;
+        string game = CausingGame(p, now);
+        if (!hardFor && !(soft != null && LagRelief.SoftSteps(game) && _skipping.BehindFor(now, SustainedBehind)))
             return null;
-        }
         double share = hardFor ? hard!.Value : soft!.Value;
         string behind = $"recording falls behind: {share:P0} of the frames lagged or skipped for a minute";
         if (now - _lookedWhenBehind >= TimeSpan.FromMinutes(10))
@@ -1018,20 +1053,12 @@ public sealed partial class EngineApp : ApplicationContext
             _lookedWhenBehind = now;
             LookForOtherRecorders(); // another recorder may be the cause, before any lighter step
         }
-        if (CausingGame(p, now) is not { } game)
-        {
-            if (!_saidNoGame)
-            {
-                ObsLog.Warn($"{behind} with no game played: as chosen (a lighter recording would not help)");
-                LogGpuMemory();
-            }
-            _saidNoGame = true;
-            return null;
-        }
+        string? relieved = game == LagRelief.Desktop ? null : game; // the desktop's step is wanted through _onDesktop, no process
+        string name = relieved ?? "the desktop";
         int kept = _hardwareState.ReliefFor(game);
         if (kept > p.Relief)
         {
-            _reliefGame = game; // its own kept step first (One app's app, recorded while not in front)
+            _reliefGame = relieved; // its own kept step first (One app's app, recorded while not in front)
             return kept;
         }
         if (_noFurtherSteps.Contains(game))
@@ -1039,10 +1066,10 @@ public sealed partial class EngineApp : ApplicationContext
         if (_lastStep is { Light: false } last && last.Game.Equals(game, StringComparison.OrdinalIgnoreCase) && !LagRelief.Helped(last.Share, share))
         {
             _noFurtherSteps.Add(game);
-            ObsLog.Warn($"{behind}: the last step for {game} did not help ({last.Share:P0} before it): no further step this run");
+            ObsLog.Warn($"{behind}: the last step for {name} did not help ({last.Share:P0} before it): no further step this run");
             return null;
         }
-        int next = LagRelief.Step(p.Relief, p.NextRelief, soft: !hardFor);
+        int next = LagRelief.Step(p.Relief, p.NextRelief, soft: !hardFor, game);
         if (next <= p.Relief)
         {
             if (!_saidBehind)
@@ -1055,25 +1082,27 @@ public sealed partial class EngineApp : ApplicationContext
         }
         _hardwareState.Relieve(game, now, next);
         _hardwareState.Save(HardwarePath);
-        (_reliefGame, _lastStep) = (game, (game, share, next == LagRelief.LightEncoder && p.Choice is { Vendor: not EncoderVendor.Nvidia }));
+        (_reliefGame, _lastStep) = (relieved, (game, share, next == LagRelief.LightEncoder && p.Choice is { Vendor: not EncoderVendor.Nvidia }));
         _lag.Reset();
         _skipping.Reset();
-        ObsLog.Warn($"{behind}: lighter for {game} (relief {next})");
+        ObsLog.Warn($"{behind}: lighter for {name} (relief {next})");
         LogGpuMemory();
         return next;
     }
 
     /// <summary>
-    /// The game recording fell behind for: One app's app while it is recorded, else the game in front within the last
-    /// minute; null with none (the PC itself is busy: a night went relief 1 to 4 that way, and it did not help).
+    /// What recording fell behind for: One app's app while it is recorded, else the game in front within the last minute;
+    /// <see cref="LagRelief.Desktop"/> with none, whose steps stop at the first that does not help, as a game's (a night
+    /// once went relief 1 to 4 that way for nothing).
     /// </summary>
-    string? CausingGame(CapturePipeline p, DateTime now) =>
-        SceneRules.RecordsChosenWindow(_settings.Capture, p.CaptureNotice) ? WindowTarget.ExeName(ChosenWindow)
-        : now - _lastPlayed <= SustainedBehind + TimeSpan.FromSeconds(10) ? _lastPlayedExe : null;
+    string CausingGame(CapturePipeline p, DateTime now) =>
+        (SceneRules.RecordsChosenWindow(_settings.Capture, p.CaptureNotice) ? WindowTarget.ExeName(ChosenWindow)
+        : now - _lastPlayed <= SustainedBehind + TimeSpan.FromSeconds(10) ? _lastPlayedExe : null) ?? LagRelief.Desktop;
 
     /// <summary>
-    /// The relieved game (process <paramref name="pid"/>) started under a minute ago: the replay holds only its launch, so its
-    /// step is built at once (never during a recording or while a clip is written). Asked only while its step waits.
+    /// The relieved game, or the one dropping the desktop's step (process <paramref name="pid"/>), started under a minute ago:
+    /// the replay holds only its launch, so its step is built at once (never during a recording or while a clip is
+    /// written). Asked only while its step waits.
     /// </summary>
     bool JustStarted(CapturePipeline p, uint pid, DateTime now) =>
         !p.Recording && !_saveWatch.Pending && pid > 0
@@ -1151,14 +1180,15 @@ public sealed partial class EngineApp : ApplicationContext
     string ReliefLine() => _hardwareState.Games.Count == 0 ? "none"
         : string.Join(", ", _hardwareState.Games.Select(g => $"{g.Key} relief {g.Value.Relief}"));
 
-    /// <summary>The user picked a format: its encoders that could not start before are tried again (a full card or a driver hiccup passes).</summary>
+    /// <summary>
+    /// The user chose video settings (a format, a size, a rate...): the format's encoders that could not start before are tried
+    /// again (a full card or a driver hiccup passes), and HDR on every encoder.
+    /// </summary>
     void ChoseFormat(Kairos.Settings.VideoCodec codec)
     {
-        bool kept = false;
-        foreach (string id in EncoderCatalog.IdsOf(codec))
-            kept |= _hardwareState.NoteWorked(id);
+        bool kept = _hardwareState.ChoseFormat(codec);
         if (_encoders.Retry(codec) | kept)
-            ObsLog.Info($"{EncoderCatalog.CodecName(codec)} chosen: its encoders that failed before are tried again");
+            ObsLog.Info($"video settings chosen: {EncoderCatalog.CodecName(codec)}'s encoders that failed before are tried again, and HDR");
         if (kept)
             _hardwareState.Save(HardwarePath);
     }
@@ -1181,7 +1211,7 @@ public sealed partial class EngineApp : ApplicationContext
     /// <summary>When Windows last said the screens changed (looked at once they settled).</summary>
     DateTime? _displaysChangedAt;
 
-    string DisplaysKey() => Displays.Key(Displays.All(), d => Displays.ShownMode(d), _settings.Capture.MonitorId, Displays.Hdr);
+    string DisplaysKey() => Displays.Key(Displays.All(), d => Displays.ShownMode(d), SceneRules.CanvasScreen(_settings.Capture), Displays.Hdr);
 
     void OnDisplaysChanged(object? sender, EventArgs e) => _ui.BeginInvoke(() =>
     {
@@ -1316,6 +1346,8 @@ public sealed partial class EngineApp : ApplicationContext
 
     /// <summary>The games whose hook gave black pictures this run (<see cref="Engine.GameWatch"/>): kept across rebuilds.</summary>
     readonly HashSet<uint> _blackHooks = [];
+    /// <summary>The HDR games back on their hook after a black screen copy this run (<see cref="CapturePipeline.HdrHookAnyway"/>): kept across rebuilds.</summary>
+    readonly HashSet<string> _hdrHookAnyway = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>A device lost since this engine's restart, left as it is, was logged.</summary>
     bool _saidDeviceLeft;
 
@@ -1498,13 +1530,14 @@ public sealed partial class EngineApp : ApplicationContext
     void TryNextEncoder(string what)
     {
         if (_pipeline?.Choice is not { } choice
-            || !_encoders.Failed(choice.Id, withBFrames: choice.Vendor == EncoderVendor.Nvidia && !choice.NoBFrames && _pipeline.Plan?.BFrames > 0, hdr: _pipeline.Hdr))
+            || !_encoders.Failed(choice.Id, withBFrames: EncoderCatalog.RetriesLighter(choice, _pipeline.Plan), hdr: _pipeline.Hdr))
             return;
         ObsLog.Warn($"{what} could not start with {choice.Id}: trying again (excluded: {string.Join(", ", _encoders.Excluded)}; " +
-                    $"without B-frames: {string.Join(", ", _encoders.WithoutBFrames)}; HDR {(_encoders.NoHdr ? "off" : "kept")})");
-        // Kept for good only when it fails in another run too: a second try in this run (RetryEncoders) is the same run's.
+                    $"lighter (without B-frames, AMD's without its cap too): {string.Join(", ", _encoders.WithoutBFrames)}; HDR {(_encoders.NoHdr(choice.Id) ? "off" : "kept")})");
+        // Kept for good only when it fails in another run too: a second try in this run (RetryEncoders, or a new fallback after
+        // a switch back to the other canvas) is the same run's.
         if (_encoders.Excluded.Contains(choice.Id) && _encoders.Retries(choice.Id) == 0)
-            _hardwareState.NoteFailure(choice.Id);
+            _hardwareState.NoteFailure(choice.Id, thisRun: _suspectedThisRun);
         _hardwareState.Save(HardwarePath);
         _ui.BeginInvoke(() => RequestRebuild($"{what} could not start with {choice.Id}"));
     }
@@ -1907,7 +1940,9 @@ public sealed partial class EngineApp : ApplicationContext
         _undoClip = later ? null : final; // a clip still being cut is not offered for deleting yet: the cut holds it
         long free = SaveWatch.FreeBytes(final);
         long bytes = File.Exists(final) ? new FileInfo(final).Length : 0;
-        if (_saveWatch.Saved(bytes, free) is { } problem)
+        string? problem0 = _saveWatch.Saved(bytes, free);
+        var late = _saveWatch.TakeLate(); // after Saved: a write long after the give-up is said late, without the chime
+        if (problem0 is { } problem)
         {
             if (later)
                 Settled(0, save.AskedUtc);
@@ -1923,9 +1958,10 @@ public sealed partial class EngineApp : ApplicationContext
         ObsLog.Info($"clip saved{(save.ByVoice ? " by voice" : "")}: {final}");
 
         _tray.FlashSaved();
-        if (_settings.General.SoundOnSave)
+        if (_settings.General.SoundOnSave && late is null)
             PlayChime();
-        Notify(Text.Get("toast.saved"), $"{app} • {Text.Duration(save.Seconds)}" + (save.ByVoice ? " • " + Text.Get("toast.byVoice") : ""),
+        string title = late is { } asked ? Text.Format("toast.savedLate", asked.ToLocalTime().ToString("HH:mm")) : Text.Get("toast.saved");
+        Notify(title, $"{app} • {Text.Duration(save.Seconds)}" + (save.ByVoice ? " • " + Text.Get("toast.byVoice") : ""),
             later ? null : final); // a phrase cut or a cut to length rewrites the file next: nothing to drag out yet
         RefreshTray();
         if (later)
@@ -2250,6 +2286,11 @@ public sealed partial class EngineApp : ApplicationContext
         if (_pipeline is not { } p)
             return;
         bool was = p.Recording;
+        if (was && p.RecordStartedUtc is { } startedUtc && RecordingStop.IsDoubleFire(startedUtc, DateTime.UtcNow))
+        {
+            ObsLog.Info("recording: a second press within 1 s of the start: ignored");
+            return;
+        }
         string? target = null;
         if (!was && GraphicsDevice.Lost())
         {
@@ -2962,7 +3003,10 @@ public sealed partial class EngineApp : ApplicationContext
     {
         if (_pipeline is not { } p)
             return null;
-        var status = p.GetStatus() with { NvidiaNote = _nvidiaNote, Behind = _lag.Behind && p.Lightest };
+        string behindFor = CausingGame(p, DateTime.UtcNow); // StepWhenBehind's own state: no second rule for when a step comes
+        bool willStep = LagRelief.WillStep(behindFor, soft: false, p.Relief, p.NextRelief, _hardwareState.ReliefFor(behindFor), _noFurtherSteps.Contains(behindFor),
+            p.Recording);
+        var status = p.GetStatus() with { NvidiaNote = _nvidiaNote, Behind = LagRelief.Warn(_lag.Behind, willStep) };
         return _pictureRestarts.Dead ? status with { BufferActive = false } : status;
     }
 
@@ -3003,7 +3047,8 @@ public sealed partial class EngineApp : ApplicationContext
     {
         string versionFile = Path.Combine(AppContext.BaseDirectory, "libobs-version.txt");
         return new CapsDto(
-            ObsHost.Started ? ObsHost.Monitors() : [],
+            // The Quality page reads the screen each mode records (Apps the primary, Full screen its own).
+            ObsHost.Started ? [.. ObsHost.Monitors().Select(AsRecorded)] : [],
             ObsHost.Started ? WindowTarget.AppWindows(ObsHost.ListProperty("window_capture", "window")) : [],
             List("wasapi_input_capture", "device_id"),
             List("wasapi_output_capture", "device_id"),
@@ -3012,7 +3057,20 @@ public sealed partial class EngineApp : ApplicationContext
             Engine.Audio.CoreAudio.DefaultRenderId(),
             _hardware?.RefreshHz ?? 0,
             Engine.Audio.CoreAudio.DefaultCaptureId(),
-            Engine.Audio.CoreAudio.Mics());
+            Engine.Audio.CoreAudio.Mics(),
+            Engine.Audio.CoreAudio.DefaultCallsId());
+    }
+
+    /// <summary>
+    /// A screen with its own rate and the size its clips are: a stretched resolution in the shape the screen shows it, as
+    /// the build records it (1440x1080 stretched on a 1080p panel: 1920x1080).
+    /// </summary>
+    static MonitorInfo AsRecorded(MonitorInfo m)
+    {
+        if (Displays.For(m.Id) is not { } screen)
+            return m with { Hz = 0 };
+        var (w, h) = Displays.Shown(screen.Device, m.Width, m.Height);
+        return m with { Hz = Displays.Mode(screen.Device).Hz, Width = w, Height = h };
     }
 
     Engine.Audio.CoreAudio.MicWatch? _micWatch;
@@ -3093,6 +3151,10 @@ public sealed partial class EngineApp : ApplicationContext
                 {
                     if (clip != null)
                         OnRecovered(clip);
+                    // The new ring was made while the old one still took its room: on a nearly full drive the replay went to
+                    // RAM, and that ring is gone now.
+                    if (_settings.Replay is { Enabled: true, OnDisk: true } && !_diskOff && !_stopped && _pipeline is { ReplayOnDisk: false })
+                        RequestRebuild("black box done: the replay tries the disk again");
                 });
             }
         }) { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "Kairos black box" }.Start();

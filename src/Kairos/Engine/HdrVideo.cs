@@ -6,26 +6,43 @@ using Kairos.Settings;
 namespace Kairos.Engine;
 
 /// <summary>
-/// HDR clips. Under Windows HDR the clip records as HDR10 (Rec. 2100 PQ, 10-bit HEVC or AV1), as NVIDIA's app does; every
-/// picture shown or shared from one is turned to SDR by one tone curve: <see cref="ToSdr"/> for the stills and the share
-/// copies (<see cref="SdrFilter"/>), Picture.hlsl's PqToSdr (the same steps) for the player.
+/// HDR clips. With HDR clips on (<see cref="VideoSettings.Hdr"/>, off by default) and Windows HDR on, the clip records as
+/// HDR10 (Rec. 2100 PQ, 10-bit HEVC or AV1); every picture shown or shared from one is turned to SDR by one tone curve:
+/// <see cref="ToSdr"/> for the stills and the share copies (<see cref="SdrFilter"/>), Picture.hlsl's PqToSdr (the same
+/// steps) for the player.
 /// </summary>
 public static class HdrVideo
 {
     /// <summary>
     /// The 10-bit encoder an HDR clip records with: the chosen one when it is HEVC or AV1, else AV1 then HEVC on the same
-    /// card; null for SDR (the screen not in HDR, the processor, no 10-bit codec on the card).
+    /// card; null for SDR in the chosen format (HDR clips off, the screen not in HDR, the processor, no 10-bit codec on
+    /// the card). <paramref name="noHdr"/>: the encoders that could not start in HDR (<see cref="App.HardwareState.NoHdr"/>), skipped.
     /// </summary>
-    public static EncoderChoice? TenBit(EncoderChoice choice, IEnumerable<string> usable, bool screenHdr)
+    public static EncoderChoice? TenBit(EncoderChoice choice, IEnumerable<string> usable, bool screenHdr, bool hdrClips,
+        IReadOnlyCollection<string>? noHdr = null)
     {
-        if (!screenHdr || choice.Vendor == EncoderVendor.Software)
+        if (!hdrClips || !screenHdr || choice.Vendor == EncoderVendor.Software)
             return null;
         if (choice.Codec != VideoCodec.H264)
-            return choice;
-        var sameCard = usable.Where(id => EncoderCatalog.ById(id) is { Codec: not VideoCodec.H264 } c && c.Vendor == choice.Vendor).ToList();
+            return noHdr?.Contains(choice.Id) == true ? null : choice;
+        var sameCard = usable.Where(id => noHdr?.Contains(id) != true && EncoderCatalog.ById(id) is { Codec: not VideoCodec.H264 } c && c.Vendor == choice.Vendor).ToList();
         var pick = EncoderCatalog.Pick(VideoCodec.Av1, sameCard);
         return pick.Vendor == EncoderVendor.Software ? null : pick;
     }
+
+    /// <summary>
+    /// The clip is SDR only because the card's 10-bit encoders could not start in HDR (<paramref name="noHdr"/>): HDR clips on,
+    /// the screen in HDR, and without them it would be HDR (the Status page's <c>status.noHdr</c>).
+    /// </summary>
+    public static bool CardRefused(EncoderChoice choice, IEnumerable<string> usable, bool screenHdr, bool hdrClips, IReadOnlyCollection<string> noHdr) =>
+        noHdr.Count > 0 && TenBit(choice, usable, screenHdr, hdrClips, noHdr) == null && TenBit(choice, usable, screenHdr, hdrClips) != null;
+
+    /// <summary>
+    /// A hooked game's picture under Windows HDR that the screen copy (Windows's own conversion) records instead: a 10-bit
+    /// one, whose hook never says whether it is PQ or SDR; and in an SDR clip an scRGB (HDR) one, which libobs's tone map
+    /// records grey (SDR white near 191 of 255) where Windows's puts it at white, as the screen shows it.
+    /// </summary>
+    public static bool LeftToScreen(bool screenHdr, bool tenBit, bool scRgb, bool hdrClip) => screenHdr && (tenBit || scRgb && !hdrClip);
 
     // ITU-R BT.2100 PQ.
     const double M1 = 0.1593017578125, M2 = 78.84375, C1 = 0.8359375, C2 = 18.8515625, C3 = 18.6875;

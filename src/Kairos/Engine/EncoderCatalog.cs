@@ -6,7 +6,10 @@ public enum EncoderVendor { Nvidia, Amd, Intel, Software }
 
 public sealed record EncoderChoice(string Id, EncoderVendor Vendor, VideoCodec Codec)
 {
-    /// <summary>The card cannot take B-frames for this codec (NVENC HEVC before Turing), or a start with them failed.</summary>
+    /// <summary>
+    /// The card cannot take B-frames for this codec (NVENC HEVC before Turing), or a start with them failed (AMD's: with its
+    /// bitrate cap too, <see cref="EncoderCatalog.RetriesLighter"/>).
+    /// </summary>
     public bool NoBFrames { get; init; }
 
     /// <summary>x264's speed: faster on a CPU with fewer threads (it records while the game runs).</summary>
@@ -64,6 +67,14 @@ public static class EncoderCatalog
     public static string Describe(EncoderChoice choice) =>
         $"{CodecName(choice.Codec)} ({(choice.Vendor == EncoderVendor.Software ? "CPU" : choice.Vendor == EncoderVendor.Nvidia ? "NVIDIA" : choice.Vendor == EncoderVendor.Amd ? "AMD" : "Intel")})";
 
+    /// <summary>
+    /// The CPU records because a graphics card's encoder could not start (<paramref name="excluded"/>: what failed, this run or
+    /// before); not when the card has none, nor when lag relief chose the CPU (<paramref name="reliefOnCpu"/>: the card works,
+    /// though another of its encoders may be left out).
+    /// </summary>
+    public static bool CardFailed(EncoderChoice? choice, IEnumerable<string>? excluded, bool reliefOnCpu) =>
+        !reliefOnCpu && choice?.Vendor == EncoderVendor.Software && excluded?.Any(id => ById(id).Vendor != EncoderVendor.Software) == true;
+
     /// <summary>The choice an encoder id is (x264 for an unknown one).</summary>
     public static EncoderChoice ById(string id) =>
         Table.FirstOrDefault(r => r.Id == id) is { Id: not null } row ? new EncoderChoice(row.Id, row.Vendor, row.Codec)
@@ -107,16 +118,25 @@ public static class EncoderCatalog
     }
 
     /// <summary>
-    /// libobs encoder settings for <paramref name="choice"/>, from the quality numbers in <paramref name="plan"/>;
-    /// <paramref name="light"/>: NVIDIA's encoder kept off the shader cores a game fills, AMD's and Intel's one preset faster
-    /// at the same quality number (<see cref="LagRelief.LightEncoder"/>);
+    /// The cards' encoders refuse H.264 wider than 4096 (a 32:9 screen at 1440p is 5120 wide): narrowed to 4096, its shape
+    /// and both sides even kept (5120x1440 records 4096x1152). x264 takes any width; HEVC and AV1 go wider.
+    /// </summary>
+    public static (int W, int H) LimitForH264((int W, int H) size, EncoderChoice choice) =>
+        choice is { Codec: VideoCodec.H264, Vendor: not EncoderVendor.Software } && size.W > Edit.EditExporter.H264MaxWidth
+            ? (Edit.EditExporter.H264MaxWidth, (int)Math.Round(size.H * (double)Edit.EditExporter.H264MaxWidth / size.W) & ~1)
+            : size;
+
+    /// <summary>
+    /// libobs encoder settings for <paramref name="choice"/>, from the quality numbers and encoder speed in <paramref name="plan"/>
+    /// (<see cref="SpeedStep"/>); <paramref name="light"/>: NVIDIA's encoder kept off the shader cores a game fills, AMD's and
+    /// Intel's one speed faster at the same quality number (<see cref="LagRelief.LightEncoder"/>);
     /// <paramref name="tenBit"/>: an HDR clip's (P010): HEVC Main10 on NVIDIA (AMD and Intel take their 10-bit profile from the picture).
     /// </summary>
     public static Dictionary<string, object> Settings(EncoderPlan plan, EncoderChoice choice, bool light = false, bool tenBit = false)
     {
         // plan.Cq is on the 1-63 scale for AV1 and the 1-51 scale for HEVC/H.264 (see EncoderPresets).
         long cq = plan.Cq;
-        long cq51 = choice.Codec == VideoCodec.Av1 ? (long)Math.Round(plan.Cq * 51.0 / 63.0, MidpointRounding.AwayFromZero) : plan.Cq;
+        long cq51 = Cq51(plan.Cq, choice.Codec);
         string profile = choice.Codec == VideoCodec.H264 ? "high" : "main";
 
         var s = new Dictionary<string, object> { ["keyint_sec"] = (long)plan.KeyintSec };
@@ -148,26 +168,85 @@ public static class EncoderCatalog
                 break;
             case EncoderVendor.Amd:
                 s["rate_control"] = "QVBR";
-                s["cqp"] = choice.Codec == VideoCodec.Av1 ? cq : cq51;
+                s["cqp"] = AmfQvbrLevel(plan.Cq, choice.Codec);
                 s["bitrate"] = (long)plan.MaxBitrateKbps;
-                s["preset"] = light ? "balanced" : "quality"; // obs-ffmpeg's AMF: quality, balanced, speed
+                s["preset"] = new[] { "speed", "balanced", "quality" }[SpeedStep(plan.Preset, light)]; // obs-ffmpeg's AMF presets
                 s["profile"] = profile;
-                s["bf"] = choice.Codec == VideoCodec.Hevc ? 0L : 2L;
+                s["bf"] = choice.Codec == VideoCodec.Hevc || choice.NoBFrames ? 0L : 2L;
+                if (!choice.NoBFrames)
+                {
+                    // obs-ffmpeg gives QVBR no bitrate (AMF kept its own 30 Mbps peak): the plan's cap goes on AMF's own
+                    // properties (AmfCapBps), the peak first (HEVC's and AV1's may not be under the target).
+                    long bps = AmfCapBps(plan, choice.Codec);
+                    string p = choice.Codec switch { VideoCodec.Hevc => "Hevc", VideoCodec.Av1 => "Av1", _ => "" };
+                    s["ffmpeg_opts"] = $"{p}PeakBitrate={bps} {p}VBVBufferSize={bps} {p}TargetBitrate={bps}";
+                }
                 break;
             case EncoderVendor.Intel:
                 s["rate_control"] = "ICQ";
                 s["icq_quality"] = cq51;
                 s["max_bitrate"] = (long)plan.MaxBitrateKbps;
-                s["target_usage"] = light ? "TU6" : "TU4"; // obs-qsv11: TU1 (slowest) to TU7
+                s["target_usage"] = new[] { "TU7", "TU6", "TU4" }[SpeedStep(plan.Preset, light)]; // obs-qsv11: TU1 (slowest) to TU7
                 s["profile"] = profile;
                 break;
             default:
-                s["rate_control"] = "CRF";
+                // The thread count's preset at best quality, one or two faster below it; no light step (LagRelief). A faster
+                // preset writes more at the same CRF, so below best quality the plan's max the replay is sized for caps it
+                // (obs-x264's VBR: CRF with that cap, a second's buffer).
+                int step = SpeedStep(plan.Preset, false);
+                s["rate_control"] = step < 2 ? "VBR" : "CRF";
+                if (step < 2)
+                    s["bitrate"] = (long)plan.MaxBitrateKbps;
                 s["crf"] = Math.Max(cq51, 20);
-                s["preset"] = choice.X264Preset;
+                int at = Array.IndexOf(X264Presets, choice.X264Preset);
+                s["preset"] = at < 0 ? choice.X264Preset : X264Presets[Math.Max(0, at - 2 + step)];
                 s["profile"] = "high";
                 break;
         }
         return s;
     }
+
+    /// <summary>x264's presets, fastest first.</summary>
+    static readonly string[] X264Presets = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo"];
+
+    /// <summary>
+    /// The encoder speed (p1-p5, <see cref="VideoSettings.Capped"/>) as the three speeds every encoder takes: 0 fastest (p1-2),
+    /// 1 balanced (p3-4), 2 best quality (p5); <paramref name="light"/> (<see cref="LagRelief.LightEncoder"/>) one faster.
+    /// </summary>
+    public static int SpeedStep(string preset, bool light)
+    {
+        int n = VideoSettings.Level(preset);
+        return Math.Max(0, (n <= 2 ? 0 : n < VideoSettings.MaxPreset ? 1 : 2) - (light ? 1 : 0));
+    }
+
+    /// <summary>
+    /// Whether the light step (<see cref="LagRelief.LightEncoder"/>) asks less of this encoder at <paramref name="preset"/>:
+    /// NVIDIA's always (its CUDA passes), AMD's and Intel's unless already at their fastest, the CPU's never.
+    /// </summary>
+    public static bool LightStepHelps(EncoderVendor vendor, string preset) =>
+        vendor == EncoderVendor.Nvidia || (vendor != EncoderVendor.Software && SpeedStep(preset, false) > 0);
+
+    /// <summary>
+    /// A start that failed is tried once more on the same encoder with less (<see cref="EncoderChoice.NoBFrames"/>) before the
+    /// next encoder: NVIDIA's without its B-frames, AMD's without its bitrate cap and B-frames.
+    /// </summary>
+    public static bool RetriesLighter(EncoderChoice choice, EncoderPlan? plan) =>
+        !choice.NoBFrames && (choice.Vendor == EncoderVendor.Amd || (choice.Vendor == EncoderVendor.Nvidia && plan?.BFrames > 0));
+
+    /// <summary>
+    /// AMF's QVBR level for a CQ (AV1's on its 1-63 scale): the level runs the other way (1 worst, 51 best, AMD's default 23),
+    /// so the CQ on the 1-51 scale, mirrored.
+    /// </summary>
+    public static long AmfQvbrLevel(int cq, VideoCodec codec) => 52 - Math.Clamp(Cq51(cq, codec), 1, 51);
+
+    /// <summary>
+    /// The cap AMF gets for <paramref name="plan"/>, in bits a second: never under its own 30 Mbps peak, H.264's 100 Mbps at
+    /// most (AMF takes no more), and each a 32-bit int (as obs-ffmpeg reads it).
+    /// </summary>
+    public static long AmfCapBps(EncoderPlan plan, VideoCodec codec) =>
+        Math.Clamp(plan.MaxBitrateKbps * 1000L, 30_000_000L, codec == VideoCodec.H264 ? 100_000_000L : int.MaxValue);
+
+    /// <summary>A CQ on the 1-51 scale: AV1's 1-63 scaled down.</summary>
+    internal static long Cq51(int cq, VideoCodec codec) =>
+        codec == VideoCodec.Av1 ? (long)Math.Round(cq * 51.0 / 63.0, MidpointRounding.AwayFromZero) : cq;
 }

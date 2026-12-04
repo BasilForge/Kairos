@@ -104,7 +104,7 @@ public static unsafe class EditMaskTests
         var info = ClipTranscoder.Probe(H264);
         var graph = EditGraph.Build(EditProject.For(H264, info.Duration), info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>(), Engine.Audio.TrackLayout.Of(info));
         graph = graph with { Video = graph.Video.Replace("[vout]", $",scale={width}:{height},{paint}[vout]") };
-        var plan = EncoderPresets.Plan(Settings.VideoCodec.Av1, Settings.QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40, nvencAvailable: true);
+        var plan = EncoderPresets.Plan(Settings.VideoCodec.Av1, Settings.QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40);
         return EditExporter.Export(H264, Path.Combine(dir, name), graph, plan, null, default).Path;
     }
 

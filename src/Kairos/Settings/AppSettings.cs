@@ -31,7 +31,7 @@ public static class AudioSourceKinds
 public sealed class AppSettings
 {
     /// <summary>The settings file's version: 2 since 1.1, 3 since 1.2 (<see cref="Upgrade"/>).</summary>
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -97,9 +97,15 @@ public sealed class AppSettings
         }
         if (Version < 4 && Video is { Auto: true } v) // "video": null is filled in by Normalize, after this
             (v.Auto, v.Codec, v.Quality, v.Resolution, v.Fps) = (false, VideoCodec.H264, QualityPreset.High, OutputResolution.P1440, 60);
+        // 1.3 (5): noise suppression is a row's own; the global flag stays for the together layout.
+        if (Version < 5 && Audio is { NoiseSuppression: true, Sources: { } rows } && rows.FirstOrDefault(r => r?.Kind == AudioSourceKind.Microphone) is { } mic)
+            mic.NoiseSuppression = true;
         // A newer Kairos's file keeps its number (going back to it must not run its steps again on it)
         Version = Math.Max(Version, CurrentVersion);
     }
+
+    static List<string> CleanExes(List<string>? exes) =>
+        [.. (exes ?? []).Where(e => !string.IsNullOrWhiteSpace(e)).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>Clamps every value into its supported range and replaces missing sections.</summary>
     public void Normalize()
@@ -158,6 +164,8 @@ public sealed class AppSettings
         if (string.IsNullOrWhiteSpace(Audio.MicDevice)) Audio.MicDevice = "default";
         if (!Enum.IsDefined(Audio.Layout)) Audio.Layout = AudioLayout.Together;
         Audio.MixersSetUp ??= [];
+        Audio.OtherLeftOut = CleanExes(Audio.OtherLeftOut);
+        Audio.OtherKeptIn = CleanExes(Audio.OtherKeptIn);
         Audio.Sources = (Audio.Sources ?? []).Where(r => r != null && Enum.IsDefined(r.Kind) && !string.IsNullOrWhiteSpace(r.Id))
             .DistinctBy(r => r.Id).ToList();
         foreach (var row in Audio.Sources)
@@ -168,23 +176,23 @@ public sealed class AppSettings
                 row.Target = row.Id["app:".Length..];
             row.Label ??= "";
             row.Volume = double.IsFinite(row.Volume) ? Math.Clamp(row.Volume, 0, 2) : 1;
+            row.Name = row.Name?.Trim() ?? "";
+            if (row.Track is < 0 or > AudioSettings.OwnTracks + 1) row.Track = 0;
+            row.OffsetMs = AudioSource.ClampOffset(row.OffsetMs);
             if (row.Kind == AudioSourceKind.Game)
                 row.Target = ""; // an app pinned before 1.2.0-beta.68: the row has no such choice now, it follows the game
         }
         if (Audio.Layout == AudioLayout.Separate)
         {
-            // The first time, every built-in row. After it, the ones that can't be removed come back when missing (an old
-            // or edited file); Discord goes with its X and stays gone. Each row in its place: an older file had the game
-            // first and Other sounds above the added apps.
-            bool first = Audio.Sources.Count == 0;
-            foreach (var row in AudioSettings.BuiltInSources())
-                if ((first || row.Kind != AudioSourceKind.Discord) && !Audio.Sources.Any(r => r.Kind == row.Kind))
-                    Audio.Sources.Add(row);
+            // Built-in rows only into an empty list (the first time): a row the user removed stays removed. Each row in
+            // its place: an older file had the game first and Other sounds above the added apps.
+            if (Audio.Sources.Count == 0)
+            {
+                Audio.Sources.AddRange(AudioSettings.BuiltInSources());
+                // The together layout's noise suppression is the microphone's: its row keeps it.
+                Audio.Sources.First(r => r.Kind == AudioSourceKind.Microphone).NoiseSuppression = Audio.NoiseSuppression;
+            }
             Audio.Sources = [.. Audio.Sources.OrderBy(r => AudioSettings.Place(r.Kind))];
-            // An older file could have more (the last ones shared a track): the last added go, their sound in Other sounds.
-            int extra = Audio.Sources.Count - AudioSettings.MaxSources;
-            if (extra > 0)
-                Audio.Sources.RemoveRange(Audio.Sources.Count - 1 - extra, extra);
         }
 
         Hotkeys.Save ??= "";
@@ -268,6 +276,12 @@ public sealed record VideoSettings
     /// <summary>Kairos picks the encoder, size, frame rate and quality from the hardware (<see cref="Engine.SmartSetup"/>).</summary>
     public bool Auto { get; set; }
     public VideoCodec Codec { get; set; } = VideoCodec.H264;
+    /// <summary>
+    /// HDR clips: under Windows HDR the clip records HDR10 (<see cref="Engine.HdrVideo.TenBit"/>). Off (the default, and a
+    /// file from before it): SDR in <see cref="Codec"/>, made by Windows as the screen shows it; most players, chats and
+    /// phones show HDR10 washed out.
+    /// </summary>
+    public bool Hdr { get; set; }
     public int Fps { get; set; } = 60;
     public OutputResolution Resolution { get; set; } = OutputResolution.P1440;
     public QualityPreset Quality { get; set; } = QualityPreset.Ultra;
@@ -286,6 +300,9 @@ public sealed record VideoSettings
     /// <summary><paramref name="preset"/> ("p1" to "p7") as recorded with: p5 at most; anything else p5.</summary>
     public static string Capped(string? preset) =>
         int.TryParse(preset?.TrimStart('p', 'P'), out int n) && n >= 1 ? $"p{Math.Min(n, MaxPreset)}" : DefaultPreset;
+
+    /// <summary><paramref name="preset"/>'s number as recorded with (<see cref="Capped"/>): 1 to <see cref="MaxPreset"/>.</summary>
+    public static int Level(string? preset) => int.Parse(Capped(preset).AsSpan(1));
 }
 
 public sealed class ReplaySettings
@@ -319,14 +336,20 @@ public sealed class AudioSettings
     public int BitrateKbps { get; set; } = 192;
     /// <summary>Missing in a settings file from before 1.1: Together, as it was. A new install starts Separate (SettingsStore).</summary>
     public AudioLayout Layout { get; set; } = AudioLayout.Together;
-    /// <summary>Separate sources: one row each, in <see cref="Place"/>'s order (the page's and the tracks'), <see cref="MaxSources"/> at most.</summary>
+    /// <summary>Separate sources: one row each, in <see cref="Place"/>'s order (the page's and the tracks'), as many as the user adds.</summary>
     public List<AudioSource> Sources { get; set; } = [];
 
-    /// <summary>
-    /// libobs records six tracks and the first is all the sound: five sources, each on a track of its own. The built-in
-    /// four leave room for one added; a sixth is refused (the owner: a track shared by two rows only confused).
-    /// </summary>
-    public const int MaxSources = 5;
+    /// <summary>libobs records six tracks and the first is all the sound: five rows can each have a track of their own.</summary>
+    public const int OwnTracks = 5;
+    /// <summary>Apps (exe names, no ".exe") Other sounds does not record, besides the mixer apps it leaves out by default.</summary>
+    public List<string> OtherLeftOut { get; set; } = [];
+    /// <summary>Mixer apps the user put back into Other sounds.</summary>
+    public List<string> OtherKeptIn { get; set; } = [];
+
+    /// <summary>Whether Other sounds leaves this app out: the user's choice, else a known mixer app until put back.</summary>
+    public bool LeavesOut(string exe) =>
+        OtherLeftOut.Contains(exe, StringComparer.OrdinalIgnoreCase)
+        || (Engine.Audio.VirtualAudio.IsMixerApp(exe) && !OtherKeptIn.Contains(exe, StringComparer.OrdinalIgnoreCase));
     /// <summary>The sound mixers (SteelSeries Sonar, GoXLR) whose sound Kairos has set up, once each (MixerSetup).</summary>
     public List<string> MixersSetUp { get; set; } = [];
     /// <summary>The recorded microphone without background noise (libobs's RNNoise filter); Smart Save hears it as before.</summary>
@@ -475,6 +498,19 @@ public sealed class AudioSource
     public string Label { get; set; } = "";
     public double Volume { get; set; } = 1.0;
     public bool Muted { get; set; }
+    /// <summary>The user's name for the row, and its track's name in the file; "" keeps the automatic one.</summary>
+    public string Name { get; set; } = "";
+    /// <summary>0 Automatic, 1 only in the full mix, 2 to 6 that track (shared with any other row on it).</summary>
+    public int Track { get; set; }
+    public bool NoiseSuppression { get; set; }
+    public bool NoiseGate { get; set; }
+    /// <summary>Sync offset in ms (<see cref="MinOffsetMs"/> to <see cref="MaxOffsetMs"/>); set live, no rebuild.</summary>
+    public int OffsetMs { get; set; }
+
+    public const int MinOffsetMs = -950, MaxOffsetMs = 2000;
+
+    /// <summary>A sync offset as a row takes it (<see cref="MinOffsetMs"/> to <see cref="MaxOffsetMs"/>).</summary>
+    public static int ClampOffset(int offsetMs) => Math.Clamp(offsetMs, MinOffsetMs, MaxOffsetMs);
 }
 
 /// <summary>Smart Save: save the replay when the user says their recorded phrase.</summary>

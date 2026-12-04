@@ -346,7 +346,7 @@ public static partial class SelfTest
             GameDetect.ForTest = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { testGame };
         ObsHost.Start(AppContext.BaseDirectory, SettingsStore.AppDataDir, LogDir, new VideoConfig(1920, 1080, 1920, 1080, 30));
         if (args.Contains("--hdr"))
-            CapturePipeline.HdrScreenForTest = true; // the scene on an HDR10 canvas, as under Windows HDR
+            AsUnderHdr(s); // the scene on an HDR10 canvas, as under Windows HDR
         var pipeline = new CapturePipeline(s);
         try
         {
@@ -744,6 +744,13 @@ public static partial class SelfTest
         }
     }
 
+    /// <summary>--hdr: HDR clips on, the captured screen counted as in Windows HDR: an HDR10 clip on any screen.</summary>
+    internal static void AsUnderHdr(AppSettings s)
+    {
+        s.Video.Hdr = true;
+        CapturePipeline.HdrScreenForTest = true;
+    }
+
     /// <summary>
     /// --hdr: the saved clip is HDR10 (10-bit, PQ, BT.2020, mastering levels) on a 10-bit encoder; its share copy is SDR
     /// (BT.709) and looks as the player shows the clip (the share's lut3d and the player's own curve agree). The problem, or null.
@@ -871,10 +878,12 @@ public static partial class SelfTest
                 case "--preview-shot": previewShot = next; i++; break; // the Status page's live picture, saved as a PNG
                 case "--camera-name": cameraName = next; i++; break; // the camera whose name has this (else OBS's virtual camera)
                 case "--move-folder": moveFolder = next; i++; break;
-                case "--hdr": CapturePipeline.HdrScreenForTest = true; break; // the clip in HDR10, as under Windows HDR
+                case "--hdr": AsUnderHdr(s); break; // the clip in HDR10, as under Windows HDR
             }
         }
         s.Normalize();
+        foreach (var mic in s.Audio.Sources.Where(r => r.Kind == AudioSourceKind.Microphone))
+            mic.NoiseSuppression = s.Audio.NoiseSuppression; // --noise with separate sources: the Microphone row's own switch
 
         ObsHost.Start(AppContext.BaseDirectory, SettingsStore.AppDataDir, LogDir, new VideoConfig(1920, 1080, 1920, 1080, 30));
         ObsHost.LoadLater(); // the self-tests try every encoder
@@ -894,18 +903,18 @@ public static partial class SelfTest
             var trial = new CapturePipeline(s, filter, null, fallback);
             trial.Build();
             var choice = trial.Choice!;
-            bool bframes = choice.Vendor == EncoderVendor.Nvidia && !choice.NoBFrames && trial.Plan?.BFrames > 0;
+            bool bframes = EncoderCatalog.RetriesLighter(choice, trial.Plan);
             bool started = trial.SetBufferActive(true);
             string error = trial.BufferError ?? "";
             trial.SetBufferActive(false);
             trial.Dispose();
             if (started)
             {
-                output.WriteLine($"fallback: started with {choice.Id}{(choice.NoBFrames ? " without B-frames" : "")} after {attempt} failure(s)");
+                output.WriteLine($"fallback: started with {choice.Id}{(choice.NoBFrames ? " lighter" : "")} after {attempt} failure(s)");
                 break;
             }
             bool again = fallback.Failed(choice.Id, bframes);
-            output.WriteLine($"fallback: {choice.Id}{(bframes ? " with B-frames" : "")} could not start ({error}): {(again ? "trying again" : "nothing left")}");
+            output.WriteLine($"fallback: {choice.Id}{(bframes ? " (a lighter try next)" : "")} could not start ({error}): {(again ? "trying again" : "nothing left")}");
             if (!again)
                 return 5;
         }

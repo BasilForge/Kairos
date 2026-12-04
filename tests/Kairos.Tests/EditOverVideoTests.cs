@@ -40,7 +40,7 @@ public static class EditOverVideoTests
     }
 
     static EncoderPlan Plan(MediaInfo info) =>
-        EncoderPresets.Plan(VideoCodec.Av1, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40, nvencAvailable: true);
+        EncoderPresets.Plan(VideoCodec.Av1, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40);
 
     /// <summary>
     /// A made-up clip: a fixture's length and sound, its picture all <paramref name="colour"/> (from <paramref name="turn"/>

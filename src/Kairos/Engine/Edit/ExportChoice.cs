@@ -66,10 +66,10 @@ public static class ExportRules
     /// </summary>
     public static EncoderPlan Plan(ExportQuality quality, VideoCodec codec, QualityPreset recorded, int width, int height, int fps, int customCq, int customMbps)
     {
-        var own = EncoderPresets.Plan(codec, recorded, width, height, fps, customCq, customMbps, nvencAvailable: true);
+        var own = EncoderPresets.Plan(codec, recorded, width, height, fps, customCq, customMbps);
         if (quality is ExportQuality.AsRecorded or ExportQuality.Custom)
             return own;
-        var step = EncoderPresets.Plan(codec, Level(quality), width, height, fps, 0, 0, nvencAvailable: true);
+        var step = EncoderPresets.Plan(codec, Level(quality), width, height, fps, 0, 0);
         return own with { Cq = Math.Max(own.Cq, step.Cq), MaxBitrateKbps = Math.Min(own.MaxBitrateKbps, step.MaxBitrateKbps) };
     }
 
@@ -121,7 +121,7 @@ public static class ExportRules
         if (c.Quality != ExportQuality.AsRecorded && sourceWidth > 0 && sourceHeight > 0)
         {
             var codec = c.Format switch { "av1" => VideoCodec.Av1, "hevc" => VideoCodec.Hevc, _ => VideoCodec.H264 };
-            var step = EncoderPresets.Plan(codec, Level(c.Quality), (int)(sourceWidth * height), (int)(sourceHeight * height), (int)Math.Round(sourceFps * frames), 0, 0, nvencAvailable: true);
+            var step = EncoderPresets.Plan(codec, Level(c.Quality), (int)(sourceWidth * height), (int)(sourceHeight * height), (int)Math.Round(sourceFps * frames), 0, 0);
             bytes = Math.Min(bytes, MeanRate(step) / 8.0 * seconds);
         }
         return (long)bytes;

@@ -166,7 +166,7 @@ public static class GpuPictureTests
             {
                 using var frame = FrameAt(gpu, H264, 1);
                 var results = new List<string>();
-                var plainPlan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.Ultra, info.Width, info.Height, 60, 22, 40, nvencAvailable: true);
+                var plainPlan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.Ultra, info.Width, info.Height, 60, 22, 40);
                 var plainGraph = EditGraph.Build(EditProject.For(H264, info.Duration) with { Look = ColourLook.None }, info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>());
                 string plainSaved = EditExporter.Export(H264, Path.Combine(dir, "plain.mp4"), plainGraph, plainPlan, null, CancellationToken.None).Path;
                 double plain = Psnr(Draw(gpu, frame, PictureRecipe.Plain, info.Width, info.Height), Reference(plainSaved, frame.Time, info.Width, info.Height));
@@ -179,7 +179,7 @@ public static class GpuPictureTests
                     Assert.True(GpuLook.Parse(text) != null, $"{look} reads as steps");
                     var p = EditProject.For(H264, info.Duration) with { Look = look, LookStrength = 1 };
                     var graph = EditGraph.Build(p, info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>());
-                    var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.Ultra, info.Width, info.Height, 60, 22, 40, nvencAvailable: true);
+                    var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.Ultra, info.Width, info.Height, 60, 22, 40);
                     string saved = EditExporter.Export(H264, Path.Combine(dir, look + ".mp4"), graph, plan, null, CancellationToken.None).Path;
                     var onCard = Draw(gpu, frame, new PictureRecipe(text), info.Width, info.Height);
                     double close = Psnr(onCard, Reference(saved, frame.Time, info.Width, info.Height));

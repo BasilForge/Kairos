@@ -97,6 +97,74 @@ public static class StatusRaiseTests
         Assert.True(told.Any(t => t.Name == nameof(SettingsViewModel.StartPrimaryVisible) && Equals(t.Value, false)), "recording: the start button goes");
     });
 
+    /// <summary>
+    /// A refused Smart Save button's note goes with its cause (it stayed, long after the microphone had started), and shows
+    /// under the card whose button was pressed.
+    /// </summary>
+    static StatusDto Voiced(bool mic, bool models = true) =>
+        Status() with { Voice = new Kairos.Engine.Voice.VoiceStatus(mic, true, "idle", 0, null, null, false, 0.06, models) };
+
+    [Test]
+    public static void A_smart_save_note_goes_with_its_cause_under_its_own_card() => TestKit.OnSta(() =>
+    {
+        var vm = Model(onStatusPage: false);
+        vm.VoiceEnabled = true;
+        vm.VoiceTestCommand.Execute(null); // every press here is refused: nothing reaches a real engine
+        Assert.Equal(Text.Get("voice.err.engine"), vm.VoiceNote, "no engine: said");
+        var told = Told(vm);
+        vm.SeedStatus(Voiced(mic: false));
+        Assert.True(vm.VoiceNote == "" && told.Any(t => t.Name == nameof(SettingsViewModel.VoiceNote)), "the engine answers: gone, and told");
+        vm.VoiceTestShotCommand.Execute(null);
+        Assert.Equal((Text.Get("voice.err.noMic"), ""), (vm.ShotNote, vm.VoiceNote), "the microphone still starting: under the screenshot card only");
+        vm.SeedStatus(Voiced(mic: true));
+        Assert.Equal("", vm.ShotNote, "the microphone started: gone");
+        vm.SeedStatus(Voiced(mic: false));
+        Assert.Equal("", vm.ShotNote, "the microphone gone again (a rebuild drops it a moment): no note without a press");
+        vm.SeedStatus(Voiced(mic: true, models: false));
+        vm.VoiceTestCommand.Execute(null);
+        Assert.Equal(Text.Get("voice.err.files"), vm.VoiceNote, "Smart Save's files missing: said");
+        vm.SeedStatus(Voiced(mic: true));
+        Assert.Equal("", vm.VoiceNote, "found again: gone");
+    });
+
+    /// <summary>
+    /// Test pressed with Smart Save off and the microphone not recorded said "the microphone is starting", but nothing
+    /// starts it then. It says to turn Smart Save on and changes no setting; with the microphone recorded, the test runs.
+    /// </summary>
+    [Test]
+    public static void Test_with_smart_save_off_says_to_turn_it_on() => TestKit.OnSta(() =>
+    {
+        var vm = Model(onStatusPage: false);
+        vm.VoiceEnabled = false;
+        vm.SeedStatus(Voiced(mic: false));
+        vm.VoiceTestShotCommand.Execute(null);
+        Assert.Equal((Text.Get("voice.err.smartSaveOff"), ""), (vm.ShotNote, vm.VoiceNote), "off, the microphone not open: turn it on, under its card");
+        Assert.True(!vm.VoiceEnabled, "no setting changed behind the player");
+        vm.VoiceEnabled = true;
+        Assert.Equal("", vm.ShotNote, "turned on: gone");
+        vm.VoiceTestShotCommand.Execute(null);
+        Assert.Equal(Text.Get("voice.err.noMic"), vm.ShotNote, "on, the microphone still starting: said so");
+        vm.VoiceEnabled = false;
+        vm.SeedStatus(Voiced(mic: true)); // the microphone recorded: Smart Save hears it while off too
+        var sent = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        SettingsViewModel.PipeSend = command =>
+        {
+            sent.Enqueue(command);
+            return null;
+        };
+        try
+        {
+            vm.VoiceTestCommand.Execute(null);
+            for (int i = 0; i < 50 && sent.IsEmpty; i++)
+                Thread.Sleep(20);
+            Assert.True(vm.VoiceNote == "" && sent.SequenceEqual(["voice-test"]), "off, but the microphone open: the test runs");
+        }
+        finally
+        {
+            SettingsViewModel.PipeSend = command => PipeClient.Send(command);
+        }
+    });
+
     static string Ui()
     {
         var repo = new DirectoryInfo(AppContext.BaseDirectory);

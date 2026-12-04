@@ -4,6 +4,43 @@
              xmlns:l="clr-namespace:Kairos.Ui"
              x:Name="Page">
     <UserControl.Resources>
+        <!-- "More": a caret and one small line open the row's name, device, track, filters and delay -->
+        <Style x:Key="MoreExpander" TargetType="Expander">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <StackPanel>
+                            <ToggleButton x:Name="Head" HorizontalAlignment="Left" Cursor="Hand" Focusable="True" FocusVisualStyle="{x:Null}"
+                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                          AutomationProperties.Name="{TemplateBinding Header}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                                            <l:PhIcon x:Name="Caret" Kind="caret-right" Mirrors="True" Size="11" Foreground="{DynamicResource AccentText}"
+                                                      VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Style="{StaticResource Caption}" Text="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}"
+                                                       Foreground="{DynamicResource AccentText}" Margin="0"/>
+                                        </StackPanel>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Caret" Property="Kind" Value="caret-down"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="Body" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <!-- Mute: the speaker, crossed out (in the accent) while muted -->
         <Style x:Key="MuteButton" TargetType="ToggleButton">
             <Setter Property="Width" Value="34"/>
@@ -115,6 +152,9 @@
                                         <l:PhIcon Kind="x" Size="14" Foreground="{DynamicResource TextSecondary}"/>
                                     </Button>
                                 </Grid>
+                                <!-- It can record what another row records too: said in one line under its state -->
+                                <TextBlock Style="{StaticResource Caption}" Text="{Binding Warning}" Foreground="{DynamicResource Warning}" Margin="30,4,0,0"
+                                           Visibility="{Binding Warning, Converter={StaticResource Vis}}"/>
                                 <Grid Margin="30,6,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -129,20 +169,123 @@
                                         <Run Text="{Binding Volume, Mode=OneWay}"/><Run Text="%"/>
                                     </TextBlock>
                                 </Grid>
-                                <StackPanel Margin="30,8,0,0" Visibility="{Binding IsMicrophone, Converter={StaticResource Vis}}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="288"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.device}" Margin="0" VerticalAlignment="Center"/>
-                                        <ComboBox Grid.Column="1" ItemsSource="{Binding DataContext.Mics, ElementName=Page}" DisplayMemberPath="Label" SelectedValuePath="Value"
-                                                  SelectedValue="{Binding DataContext.MicDevice, ElementName=Page}" AutomationProperties.Name="{l:T audio.device}"/>
-                                    </Grid>
-                                    <!-- A mixer's whole mix as the microphone: the other rows would be in it twice -->
-                                    <TextBlock Style="{StaticResource Caption}" Text="{Binding DataContext.MicDeviceWarning, ElementName=Page}" Foreground="{DynamicResource Warning}"
-                                               Margin="0,6,0,0" Visibility="{Binding DataContext.MicDeviceWarning, ElementName=Page, Converter={StaticResource Vis}}"/>
+                                <!-- Other sounds only: the apps it hears now, each with a switch to leave it out, and the way to give it a row -->
+                                <StackPanel Margin="30,10,0,0" Visibility="{Binding HasApps, Converter={StaticResource Vis}}">
+                                    <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.otherApps}" Margin="0,0,0,4"/>
+                                    <ItemsControl ItemsSource="{Binding Apps}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,4,0,0">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid Width="16" Height="16" Margin="0,0,10,0">
+                                                            <l:PhIcon Kind="{Binding Glyph}" Size="16" Foreground="{DynamicResource AccentText}"
+                                                                      Visibility="{Binding HasMark, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
+                                                            <Image Source="{Binding Mark}" Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality"
+                                                                   Visibility="{Binding HasMark, Converter={StaticResource Vis}}"/>
+                                                        </Grid>
+                                                        <TextBlock Grid.Column="1" Style="{StaticResource Label}" Text="{Binding Name}" VerticalAlignment="Center" Margin="0"/>
+                                                        <Button Grid.Column="2" Style="{StaticResource Link}" Content="{l:T audio.ownRow}" Command="{Binding OwnRow}"
+                                                                Margin="12,0,12,0" VerticalAlignment="Center" AutomationProperties.Name="{l:T audio.ownRow}"/>
+                                                        <CheckBox Grid.Column="3" Style="{StaticResource Switch}" IsChecked="{Binding Recorded}" VerticalAlignment="Center"
+                                                                  AutomationProperties.Name="{Binding Name}"/>
+                                                    </Grid>
+                                                    <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.otherMixerNote}" Margin="26,2,0,0" TextWrapping="Wrap"
+                                                               Visibility="{Binding ShowsMixerNote, Converter={StaticResource Vis}}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
+                                <!-- A mixer's whole mix as the microphone: the other rows would be in it twice -->
+                                <TextBlock Text="{Binding DataContext.MicDeviceWarning, ElementName=Page}" Foreground="{DynamicResource Warning}" Margin="30,8,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsMicrophone}" Value="True"/>
+                                                        <Condition Binding="{Binding DataContext.MicDeviceWarning, ElementName=Page, Converter={StaticResource Vis}}" Value="Visible"/>
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <Expander Style="{StaticResource MoreExpander}" Header="{l:T audio.more}" Margin="30,8,0,0">
+                                    <StackPanel Margin="0,8,0,0">
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="288"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.rowName}" Margin="0"/>
+                                                <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.rowNameHint}" Margin="0,2,16,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <TextBox Grid.Column="1" Text="{Binding CustomName}" AutomationProperties.Name="{l:T audio.rowName}"/>
+                                        </Grid>
+                                        <Grid Margin="0,0,0,8" Visibility="{Binding CanSwitchDevice, Converter={StaticResource Vis}}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="288"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.device}" Margin="0" VerticalAlignment="Center"/>
+                                            <ComboBox Grid.Column="1" ItemsSource="{Binding Devices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                                      SelectedValue="{Binding Device}" AutomationProperties.Name="{l:T audio.device}"/>
+                                        </Grid>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="288"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.track}" Margin="0"/>
+                                                <TextBlock Style="{StaticResource Caption}" Margin="0,2,16,0" TextWrapping="Wrap">
+                                                    <Run Text="{l:T audio.trackNow}"/><Run Text=" "/><Run Text="{Binding TrackNow, Mode=OneWay}"/>
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <ComboBox Grid.Column="1" ItemsSource="{Binding Tracks}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                                      SelectedValue="{Binding Track}" AutomationProperties.Name="{l:T audio.track}"/>
+                                        </Grid>
+                                        <StackPanel Visibility="{Binding HasFilters, Converter={StaticResource Vis}}">
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.noise}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                                                <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding NoiseSuppression}" AutomationProperties.Name="{l:T audio.noise}"/>
+                                            </Grid>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.noiseGate}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                                                <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding NoiseGate}" AutomationProperties.Name="{l:T audio.noiseGate}"/>
+                                            </Grid>
+                                        </StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="96"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.delay}" Margin="0"/>
+                                                <TextBlock Style="{StaticResource Caption}" Text="{l:T audio.delayHint}" Margin="0,2,16,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <TextBox Grid.Column="1" Text="{Binding OffsetMs}" FlowDirection="LeftToRight" AutomationProperties.Name="{l:T audio.delay}"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Expander>
                             </StackPanel>
                             <DataTemplate.Triggers>
                                 <Trigger Property="ItemsControl.AlternationIndex" Value="0">
@@ -284,15 +427,18 @@
                         <Border Style="{StaticResource Divider}"/>
                     </StackPanel>
                 </StackPanel>
-                <Grid ToolTip="{l:T audio.noiseTip}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Style="{StaticResource Label}" Text="{l:T audio.noise}" Margin="0,0,16,0" VerticalAlignment="Center"/>
-                    <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding NoiseSuppression}" AutomationProperties.Name="{l:T audio.noise}"/>
-                </Grid>
-                <Border Style="{StaticResource Divider}"/>
+                <!-- Separate sources: the microphone row's own switch (under More) replaces this one -->
+                <StackPanel Visibility="{Binding AudioTogether, Converter={StaticResource Vis}}">
+                    <Grid ToolTip="{l:T audio.noiseTip}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Label}" Text="{l:T audio.noise}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding NoiseSuppression}" AutomationProperties.Name="{l:T audio.noise}"/>
+                    </Grid>
+                    <Border Style="{StaticResource Divider}"/>
+                </StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>

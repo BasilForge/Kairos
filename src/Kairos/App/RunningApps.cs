@@ -4,8 +4,8 @@ namespace Kairos.App;
 
 /// <summary>
 /// The apps open now, for the Audio page's "Add source": any with a window someone can see, or with sound, read when the
-/// menu opens (an app opened a moment ago is there, playing or not). Kairos, Discord (its own row), sound mixer apps
-/// (their sound is every other app's again) and Windows's own shell are left out.
+/// menu opens (an app opened a moment ago is there, playing or not). Kairos, Discord (its own row) and Windows's own
+/// shell are left out; a sound mixer app is offered, its row says its sound is every other app's again.
 /// </summary>
 public static class RunningApps
 {
@@ -33,7 +33,7 @@ public static class RunningApps
         [.. processes.Where(p => (withWindow.Contains(p.Pid) || withSound.Contains(p.Pid)) && !Shell.Contains(p.Name)
                                  && !p.Name.Equals(ProcessList.SelfName, StringComparison.OrdinalIgnoreCase)
                                  && !p.Name.Equals(AppInfo.Name, StringComparison.OrdinalIgnoreCase)
-                                 && !p.Name.StartsWith("Discord", StringComparison.OrdinalIgnoreCase) && !VirtualAudio.IsMixerApp(p.Name))
+                                 && !p.Name.StartsWith("Discord", StringComparison.OrdinalIgnoreCase))
             .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .Select(app => new NameValue(name(app.First().Pid, app.Key), app.Key))
             .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)];

@@ -49,6 +49,18 @@ public static partial class Gpus
     };
 
     /// <summary>
+    /// <paramref name="adapter"/> (the card libobs draws on) when an encoder of <paramref name="vendor"/> runs on it, else null,
+    /// so the Status badge names the encoder: libobs may draw on the motherboard's Intel chip while NVENC encodes on the RTX.
+    /// </summary>
+    public static string? EncoderCard(EncoderVendor? vendor, string? adapter) => adapter != null && vendor switch
+    {
+        EncoderVendor.Nvidia => adapter.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase),
+        EncoderVendor.Amd => adapter.Contains("AMD", StringComparison.OrdinalIgnoreCase) || adapter.Contains("Radeon", StringComparison.OrdinalIgnoreCase),
+        EncoderVendor.Intel => adapter.Contains("Intel", StringComparison.OrdinalIgnoreCase),
+        _ => false,
+    } ? adapter : null;
+
+    /// <summary>
     /// NVIDIA chips with no NVENC or a weak first one (the list another recorder ships): GeForce MX110, MX130, MX150,
     /// GT 1030, and the 900M laptop chips up to the 960M. The 965M, 970M and 980M carry the GTX 970's encoder and stay.
     /// </summary>

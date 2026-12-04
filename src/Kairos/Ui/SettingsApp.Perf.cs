@@ -207,8 +207,7 @@ public static partial class SettingsApp
                 double.Parse(r[0], System.Globalization.CultureInfo.InvariantCulture), double.Parse(r[1], System.Globalization.CultureInfo.InvariantCulture)))] };
         var graph = Engine.Edit.EditGraph.Build(p, info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Engine.Edit.Overlay>(),
             Engine.Audio.TrackLayout.Of(info));
-        var plan = Engine.EncoderPresets.Plan(VideoCodec.Av1, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40,
-            nvencAvailable: true);
+        var plan = Engine.EncoderPresets.Plan(VideoCodec.Av1, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40);
         // KAIROS_PERF_OWNDEVICE=1: the encoder on a device of its own (as before the shared one), to compare.
         if (Environment.GetEnvironmentVariable("KAIROS_PERF_OWNDEVICE") == "1")
             Engine.Share.ClipTranscoder.UseDecoderDevice = false;

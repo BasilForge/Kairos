@@ -83,7 +83,8 @@ public sealed class LagGuard(double share = 0.10, int windowSeconds = 20)
 
 /// <summary>
 /// Recording lighter when it falls behind a game (<see cref="LagGuard"/>), a step after each minute behind, kept for that
-/// game only (any other game and the desktop record as chosen) and eased after a quiet day (a week when it came back).
+/// game only (any other game records as chosen; with no game in front the desktop has its own, <see cref="Desktop"/>) and
+/// eased after a quiet day (a week when it came back).
 /// One ladder, in the owner's order: what the encoder asks of the card, then the frame rate, then the size, quality last.
 /// <list type="number">
 /// <item>NVIDIA's encoder without its multipass and adaptive quantization, which NVIDIA runs on the shader cores the game
@@ -93,7 +94,8 @@ public sealed class LagGuard(double share = 0.10, int windowSeconds = 20)
 /// <item>30 fps: half the work on the graphics card.</item>
 /// <item>1080p at most.</item>
 /// <item>Automatic's quality one lighter (a quality chosen by hand is kept).</item>
-/// <item>The CPU's encoder (12 threads or more), which needs no time on the graphics card: Medal's own advice.</item>
+/// <item>The CPU's encoder (12 threads or more), which needs no time on the graphics card: Medal's own advice. A game's
+/// only, never the desktop's (<see cref="Step"/>).</item>
 /// </list>
 /// The user's settings stay as they are. The REALTIME GPU class, 1.1.1's second step, runs from the start now where the
 /// card's hardware scheduling is off (<see cref="GpuPriority"/>).
@@ -102,7 +104,8 @@ public static class LagRelief
 {
     /// <summary>
     /// The card's encoder asked for less (kept by every later step): NVIDIA's without the passes it runs on the shader
-    /// cores, AMD's at "balanced", Intel's at TU6 (<see cref="EncoderCatalog.Settings"/>).
+    /// cores, AMD's and Intel's one speed faster than chosen (<see cref="EncoderCatalog.Settings"/>; no such step at their
+    /// fastest, <see cref="EncoderCatalog.LightStepHelps"/>).
     /// </summary>
     public const int LightEncoder = 1;
 
@@ -151,13 +154,41 @@ public static class LagRelief
     }
 
     /// <summary>
-    /// The step to take: <paramref name="next"/> (<see cref="Next"/>); none for Automatic's 2 % watch (<paramref name="soft"/>)
-    /// when that is the CPU's step, as no step before it changes anything.
+    /// The step to take: <paramref name="next"/> (<see cref="Next"/>); none when that is the CPU's step for Automatic's 2 %
+    /// watch (<paramref name="soft"/>), as no step before it changes anything, nor for the desktop (<paramref name="subject"/>),
+    /// whose step a game launched from it records with until its own comes.
     /// </summary>
-    public static int Step(int relief, int next, bool soft) => soft && next > SoftMax ? relief : next;
+    public static int Step(int relief, int next, bool soft, string? subject = null) =>
+        (soft || subject == Desktop) && next > SoftMax ? relief : next;
 
     /// <summary>A step helped when the share lost a minute later is at least a quarter lower; else it was the game's last.</summary>
     public static bool Helped(double before, double after) => after <= before * 0.75;
+
+    /// <summary>The desktop's own step, kept beside the games' (a '*' no exe name holds: desktop.exe is a game like any other).</summary>
+    public const string Desktop = "*desktop";
+
+    /// <summary>Whether Automatic's 2 % watch steps <paramref name="subject"/>: a game, never the desktop (only falling behind does).</summary>
+    public static bool SoftSteps(string subject) => subject != Desktop;
+
+    /// <summary>
+    /// Whether a lighter step can still come for <paramref name="subject"/>, what recording falls behind for, on the watch that
+    /// sees it (<paramref name="soft"/>, <see cref="SoftSteps"/>): its <paramref name="kept"/> step is lighter than the
+    /// <paramref name="relief"/> recorded with (built at the next rebuild), or <paramref name="next"/> is a step it may take
+    /// (<see cref="Step"/>) and none of its steps was found not to help this run (<paramref name="noFurther"/>, <see cref="Helped"/>).
+    /// None while <paramref name="recording"/>: a step waits for the recording to end (<see cref="RebuildNow"/>).
+    /// </summary>
+    public static bool WillStep(string subject, bool soft, int relief, int next, int kept, bool noFurther, bool recording = false) =>
+        !recording && (!soft || SoftSteps(subject)) && (kept > relief || !noFurther && Step(relief, next, soft, subject) > relief);
+
+    /// <summary>
+    /// A game in front (not <paramref name="onDesktop"/>) records with the desktop's step (<paramref name="relief"/>, the
+    /// <paramref name="desktop"/>'s) and wants its own, less light: built at once when the game just started, as the replay
+    /// holds only desktop time and its launch; else after the next saved clip, as a game's steps.
+    /// </summary>
+    public static bool DropsDesktopStep(int relief, int wanted, int desktop, bool onDesktop) => !onDesktop && relief == desktop && wanted < relief;
+
+    /// <summary>The Status page warns while recording is behind and no lighter step will come: only the user can help then.</summary>
+    public static bool Warn(bool behind, bool willStep) => behind && !willStep;
 
     /// <summary>
     /// Whether a step that builds the pipeline again, which starts the replay empty, is taken now: never during a

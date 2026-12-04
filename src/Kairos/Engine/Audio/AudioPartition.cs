@@ -9,7 +9,8 @@ public readonly record struct ProcInfo(uint Pid, uint Parent, string Name);
 /// What the partition needs: the game's process (0: none yet), the rows, Kairos's own process name, and the processes
 /// playing on a playback device added as a row, with that device's id (heard from that device, so from no process row).
 /// </summary>
-public sealed record PartitionInput(uint GamePid, IReadOnlyList<AudioSource> Rows, string SelfName, IReadOnlyDictionary<uint, string>? OnOutputs = null);
+public sealed record PartitionInput(uint GamePid, IReadOnlyList<AudioSource> Rows, string SelfName, IReadOnlyDictionary<uint, string>? OnOutputs = null,
+    Func<string, bool>? LeavesOut = null);
 
 /// <summary>
 /// Which processes each Separate-sources row captures. A capture takes a process and its children, so each row gets the
@@ -127,10 +128,11 @@ public static class AudioPartition
         // child's sound on every device, a second time (review 2026-11-14: Discord's voice twice through its parent).
         // A program above Kairos that stays (Steam, Playnite): its tree's capture would hold Kairos's own sounds, the chime
         var aboveKairos = processes.Where(p => p.Name.Equals(input.SelfName, StringComparison.OrdinalIgnoreCase)).SelectMany(p => Ancestors(p.Pid)).ToHashSet();
+        var leavesOut = input.LeavesOut ?? VirtualAudio.IsMixerApp;
         bool Candidate(uint pid) => pid != 0 && !onOutputs.ContainsKey(pid) && !deviceOf.ContainsKey(pid) && !above.Contains(pid) && !aboveKairos.Contains(pid)
                                    && (!inside.Contains(pid) || extraRoots.Contains(pid))
                                    && !(byPid.TryGetValue(pid, out var p)
-                                        && (p.Name.Equals(input.SelfName, StringComparison.OrdinalIgnoreCase) || VirtualAudio.IsMixerApp(p.Name)));
+                                        && (p.Name.Equals(input.SelfName, StringComparison.OrdinalIgnoreCase) || leavesOut(p.Name)));
         var others = withSound.Select(pid => extraRoots.Contains(Top(pid)) ? Top(pid) : pid).Where(Candidate).ToHashSet();
         // One with an ancestor among the others is heard in that ancestor's tree.
         var other = others.Where(pid => !Ancestors(pid).Any(others.Contains)).Order().ToArray();
@@ -146,17 +148,19 @@ public static class AudioPartition
     /// captured from the next look on, its start lost. A capture left on a silent process records nothing. One that has
     /// exited is dropped: its pid may be another program's next. Only what Other sounds took is kept: a process heard
     /// from a device row or in another row's tree was never its capture, and kept it was captured here as well the moment
-    /// its session there closed, its next sound recorded twice (review 2026-11-25).
+    /// its session there closed, its next sound recorded twice (review 2026-11-25). <paramref name="seen"/> gets what it
+    /// looked at: those kept that still run, and those with sound.
     /// shortcut: a program's very first sound still waits for the next look (2 s at most); session notifications from
     /// Windows would close that, if it is ever reported.
     /// </summary>
     public static IReadOnlyDictionary<string, uint[]> AssignKeeping(HashSet<uint> kept, IReadOnlyCollection<ProcInfo> processes,
         IReadOnlySet<uint> withSound, PartitionInput input, Func<uint, long?>? startedAt = null, IDictionary<string, string>? heardOn = null,
-        Func<uint, string?>? pathOf = null)
+        Func<uint, string?>? pathOf = null, ISet<uint>? seen = null)
     {
         kept.IntersectWith(processes.Select(p => p.Pid));
         kept.UnionWith(withSound);
         var result = Assign(processes, kept, input, startedAt, heardOn, pathOf);
+        seen?.UnionWith(kept);
         kept.Clear();
         if (input.Rows.FirstOrDefault(r => r.Kind == AudioSourceKind.OtherSounds) is { } other)
             kept.UnionWith(result.GetValueOrDefault(other.Id, []));

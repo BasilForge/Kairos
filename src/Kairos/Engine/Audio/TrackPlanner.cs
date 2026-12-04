@@ -19,9 +19,9 @@ public sealed class TrackPlan(IReadOnlyList<PlannedTrack> tracks, IReadOnlyDicti
 }
 
 /// <summary>
-/// Turns the audio settings into tracks. Track 1 is everything (what any player plays). After it, each row gets a track
-/// of its own, in row order (a track a source is what the layout is for: no switch asks), so tracks 2 and on add up to
-/// track 1 and an edit can set each apart. libobs has six mixes: five rows at most (<see cref="AudioSettings.MaxSources"/>).
+/// Turns the audio settings into tracks. Track 1 is everything (what any player plays). After it, rows take tracks 2–6:
+/// the one a row chose (rows may share), else the first free in row order. libobs has six mixes, so rows past
+/// <see cref="AudioSettings.OwnTracks"/> with none free are only in track 1.
 /// </summary>
 public static class TrackPlanner
 {
@@ -57,13 +57,34 @@ public static class TrackPlanner
     {
         var tracks = new List<PlannedTrack> { new(0, TrackRole.Mix) };
         var mixers = new Dictionary<string, uint>();
-        foreach (var row in a.Sources.Take(AudioSettings.MaxSources)) // AppSettings.Normalize keeps no more
+        var assigned = Assign(a);
+        foreach (var group in a.Sources.Where(r => assigned[r.Id] > 1).GroupBy(r => assigned[r.Id]).OrderBy(g => g.Key))
         {
-            int mixer = tracks.Count;
-            tracks.Add(new(mixer, Role(row.Kind), Name(row)));
-            mixers[row.Id] = 1u | (1u << mixer);
+            int mixer = group.Key - 1;
+            // A chosen Track N is file track N: each unused mixer below it records a silent track.
+            for (int gap = tracks.Count; gap < mixer; gap++)
+                tracks.Add(new(gap, TrackRole.App, $"Track {gap + 1}"));
+            var roles = group.Select(r => Role(r.Kind)).Distinct().ToList();
+            tracks.Add(new(mixer, roles.Count == 1 ? roles[0] : TrackRole.App, string.Join(" + ", group.Select(Name))));
+            foreach (var row in group) mixers[row.Id] = 1u | (1u << mixer);
         }
+        foreach (var row in a.Sources.Where(r => assigned[r.Id] == 1)) mixers[row.Id] = 1u;
         return new TrackPlan(tracks, mixers);
+    }
+
+    /// <summary>The track (as people count: 1 = only in the mix, 2–6 = a file track) a row is on in the separate layout.</summary>
+    public static int TrackOf(AudioSettings a, string rowId) => Assign(a).GetValueOrDefault(rowId, 1);
+
+    /// <summary>Chosen tracks first (rows may share one), then each automatic row takes the lowest track no row holds; none left: only the mix.</summary>
+    static Dictionary<string, int> Assign(AudioSettings a)
+    {
+        var track = new Dictionary<string, int>();
+        var held = new HashSet<int>();
+        foreach (var row in a.Sources)
+            if (row.Track is >= 2 and <= AudioSettings.OwnTracks + 1) { track[row.Id] = row.Track; held.Add(row.Track); }
+        foreach (var row in a.Sources.Where(r => !track.ContainsKey(r.Id)))
+            track[row.Id] = row.Track == 0 ? Enumerable.Range(2, AudioSettings.OwnTracks).Where(t => held.Add(t)).FirstOrDefault(1) : 1;
+        return track;
     }
 
     /// <summary>What a row's track holds: the built-in rows' own; an added app or device is known by its name.</summary>
@@ -77,6 +98,7 @@ public static class TrackPlanner
     };
 
     /// <summary>The track's name in the file: the built-in rows' own, an added app's or device's label.</summary>
-    public static string Name(AudioSource row) => Role(row.Kind) is var role and not TrackRole.App ? TrackLayout.FileName(role)
+    public static string Name(AudioSource row) => !string.IsNullOrWhiteSpace(row.Name) ? row.Name
+        : Role(row.Kind) is var role and not TrackRole.App ? TrackLayout.FileName(role)
         : row.Label.Length > 0 ? row.Label : row.Target;
 }

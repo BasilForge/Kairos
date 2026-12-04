@@ -502,7 +502,7 @@ public sealed class EditorPlayback : IDisposable
     internal static IEnumerable<System.Windows.Rect> BlursOnSource(EditProject p, double source, double sourceAspect)
     {
         foreach (var blur in p.Items.OfType<BlurItem>())
-            if (EditGeometry.ShowsAt(p, blur, source))
+            if (EditGeometry.ShowsAt(p, blur, source) && Tracks.Shown(p, blur)) // a hidden track's: not in the saved video either
             {
                 if (p.Frame == null)
                     yield return blur.Box;

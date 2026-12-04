@@ -23,13 +23,13 @@ public static class VirtualAudio
 {
     /// <summary>
     /// A mixer app: the word its devices' names carry (written without spaces, matched with spaces and case aside: Windows
-    /// names a GoXLR Mini "GO XLR MINI"), its name, its own exe when that exe plays everyone's sound again, mixed
-    /// (capturing it records every other app a second time, a moment late), whether it plays all it mixes on your own
-    /// headphones or speakers, and the words of the recording devices that carry its whole mix and the voice alone. A
-    /// headset that splits game and chat itself (ChatApart) may name its chat device its own way (ChatWords).
+    /// names a GoXLR Mini "GO XLR MINI"), its name, its own exe (left out of Other sounds) and whether that exe plays
+    /// everyone's sound again, mixed (capturing it records every other app a second time, a moment late), whether it plays
+    /// all it mixes on your own headphones or speakers, and the words of the recording devices that carry its whole mix and
+    /// the voice alone. A headset that splits game and chat itself (ChatApart) may name its chat device its own way (ChatWords).
     /// </summary>
-    sealed record Mixer(string[] Match, string Brand, string? App = null, bool MixOnYourDevice = false, string[]? WholeMix = null, string? Voice = null,
-        bool ChatApart = false, string[]? ChatWords = null);
+    sealed record Mixer(string[] Match, string Brand, string? App = null, bool AppPlaysAgain = true, bool MixOnYourDevice = false, string[]? WholeMix = null,
+        string? Voice = null, bool ChatApart = false, string[]? ChatWords = null);
 
     /// <summary>
     /// GoXLR mixes in the hardware: its playback devices are the mixer's inputs and its mix comes back as the recording
@@ -42,7 +42,7 @@ public static class VirtualAudio
     static readonly Mixer[] Mixers =
     [
         new(["Sonar"], "SteelSeries Sonar", App: "SteelSeriesSonar", MixOnYourDevice: true),
-        new(["GoXLR"], "GoXLR", App: "GoXLR", WholeMix: ["BroadcastStreamMix", "VOD"], Voice: "ChatMic"),
+        new(["GoXLR"], "GoXLR", App: "GoXLR", AppPlaysAgain: false, WholeMix: ["BroadcastStreamMix", "VOD"], Voice: "ChatMic"),
         new(["RODECaster", "RØDECaster"], "RØDECaster", WholeMix: ["MainStereo"]),
         new(["WaveLink", "ElgatoVirtual"], "Wave Link", App: "WaveLink", MixOnYourDevice: true, WholeMix: ["StreamMix"]),
         new(["MIXLINE"], "Logitech MIXLINE", App: "MIXLINE", MixOnYourDevice: true, WholeMix: ["MIXLINEStream", "MIXLINERecord"]),
@@ -52,6 +52,9 @@ public static class VirtualAudio
         new(["Arctis"], "SteelSeries Arctis", ChatApart: true),
         new(["ASTRO"], "ASTRO", ChatApart: true, ChatWords: ["Voice"]),
     ];
+
+    /// <summary>The mixers with an app, its exe's name squeezed once (<see cref="MixerOfApp"/> asks per process, every look).</summary>
+    static readonly (Mixer Mixer, string App)[] MixerApps = [.. Mixers.Where(m => m.App != null).Select(m => (m, Squeeze(m.App!)))];
 
     static readonly (string Word, VirtualRole Role)[] Roles =
     [
@@ -111,14 +114,23 @@ public static class VirtualAudio
         return new VirtualDevice(mixer.Brand, role.Word == null ? VirtualRole.System : role.Role, mixer.MixOnYourDevice, mixer.WholeMix != null, mixer.ChatApart);
     }
 
-    /// <summary>Whether a process (its exe name, no ".exe") is a mixer app that plays other apps' sound again.</summary>
-    public static bool IsMixerApp(string processName)
+    /// <summary>Whether a process (its exe name, no ".exe") is a mixer's own app, which Other sounds leaves out.</summary>
+    public static bool IsMixerApp(string processName) => MixerOfApp(processName) != null;
+
+    /// <summary>
+    /// Whether a process is a mixer app that plays every other app's sound again (Sonar, Wave Link): recording it records
+    /// them twice. GoXLR's app only drives the hardware.
+    /// </summary>
+    public static bool PlaysEveryAppAgain(string processName) => MixerOfApp(processName) is { AppPlaysAgain: true };
+
+    static Mixer? MixerOfApp(string processName)
     {
-        foreach (var mixer in Mixers)
-            if (mixer.App != null && processName.StartsWith(mixer.App, StringComparison.OrdinalIgnoreCase))
-                return true;
-        return false;
+        // Spaces, dots, dashes and underscores aside: Wave Link 3's process is "Elgato Wave Link", not "WaveLink".
+        string name = Squeeze(processName);
+        return MixerApps.FirstOrDefault(m => name.Contains(m.App, StringComparison.OrdinalIgnoreCase)).Mixer;
     }
+
+    static string Squeeze(string text) => string.Concat(text.Where(c => c is not (' ' or '.' or '-' or '_')));
 
     /// <summary>A virtual device's name without its driver in brackets when the name already says the app ("SteelSeries Sonar - Chat"); any other as it is.</summary>
     public static string ShortName(string name)

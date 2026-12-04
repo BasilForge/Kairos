@@ -20,14 +20,14 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     static readonly int[] SecondsSteps = [15, 30, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200];
     internal static readonly string[] StatusProperties =
     [
-        nameof(CanCheckUpdates), nameof(IsCheckingUpdates), nameof(UpdateLookText), nameof(UpdateLookOk), nameof(UpdateLookFailed), nameof(UpdateLookIdle), nameof(CpuOnly),
+        nameof(CanCheckUpdates), nameof(IsCheckingUpdates), nameof(UpdateLookText), nameof(UpdateLookOk), nameof(UpdateLookFailed), nameof(UpdateLookIdle), nameof(CpuOnly), nameof(CpuOnlyText),
         nameof(EngineOnline), nameof(State), nameof(StateTitle), nameof(StateDetail), nameof(BufferProgress), nameof(BufferText),
         nameof(QualityPicture), nameof(QualityCodec), nameof(FramesNow), nameof(FramesLosing), nameof(LastClipPath), nameof(LastShotPath),
         nameof(LastClipName), nameof(LastShotName), nameof(HasLastClip), nameof(HasLastShot), nameof(CloudOff), nameof(FolderWarning), nameof(CaptureWarning), nameof(CameraOn), nameof(EffectiveFolder),
         nameof(SaveVisible), nameof(ReplayPauseVisible), nameof(ReplayPauseLabel), nameof(RecordState), nameof(RecordDetail),
         nameof(IsRecording), nameof(IsRecordingLive), nameof(StartPrimaryVisible), nameof(StartGhostVisible), nameof(RecordPauseLabel), nameof(RecordPauseTip),
         nameof(VoiceView), nameof(ShotView), nameof(VoiceStep), nameof(VoiceDone1), nameof(VoiceDone2), nameof(VoiceDone3), nameof(VoiceMessage),
-        nameof(VoiceResult), nameof(VoiceLastMatch), nameof(VoiceStrength), nameof(VoiceNote), nameof(Av1NeedsExtension),
+        nameof(VoiceResult), nameof(VoiceLastMatch), nameof(VoiceStrength), nameof(VoiceNote), nameof(ShotNote), nameof(Av1NeedsExtension),
         nameof(ShowErrorActions), nameof(WelcomeView),
         nameof(LengthCost), // Automatic's pick comes with the status
     ];
@@ -213,6 +213,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     /// </summary>
     void RaiseStatus()
     {
+        if (_voiceNote.Length > 0 && Note(_noteCard).Length == 0)
+            _voiceNote = ""; // its cause has gone: a later one (a rebuild drops the microphone a moment) is no refused press
         foreach (var getter in StatusGetters)
         {
             string name = getter.Name;
@@ -656,7 +658,16 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     // ------------------------------------------------------------------ capture
 
-    public CaptureMode Mode { get => _s.Capture.Mode; set => Set(() => _s.Capture.Mode = value); }
+    public CaptureMode Mode
+    {
+        get => _s.Capture.Mode;
+        set
+        {
+            Set(() => _s.Capture.Mode = value);
+            RebuildResolutions(); // Apps sizes its clips from the primary screen (SceneRules.CanvasScreen)
+            Raise(nameof(Resolutions), nameof(Resolution));
+        }
+    }
 
     /// <summary>Windows 10 with Apps chosen: the line saying its yellow frame around the app is not in the clip.</summary>
     public bool AppsYellowFrame => Mode == CaptureMode.Window && WindowsCaptureFrame.Shown;
@@ -847,7 +858,11 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     // ------------------------------------------------------------------ quality
 
-    IReadOnlyCollection<string>? EncoderIds => _caps?.Encoders;
+    /// <summary>
+    /// The encoders libobs has, or null while not known: none came yet, or an empty list, sent before libobs starts (the
+    /// boot's wait, an update check first, libobs failing). Once it runs there is always x264.
+    /// </summary>
+    IReadOnlyCollection<string>? EncoderIds => _caps?.Encoders is { Count: > 0 } ids ? ids : null;
 
     CapsDto? _cardOf;
     IReadOnlyCollection<string> _card = [];
@@ -857,17 +872,13 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     {
         get
         {
-            if (_caps == null)
+            if (EncoderIds is not { } ids)
                 return null;
             if (_cardOf != _caps)
-                (_cardOf, _card) = (_caps, EncoderCatalog.FirstCard(_caps.Encoders));
+                (_cardOf, _card) = (_caps, EncoderCatalog.FirstCard(ids));
             return _card;
         }
     }
-
-
-    /// <summary>The encoder speed reaches NVIDIA's encoders only: AMD's, Intel's and the CPU's take no such setting from it.</summary>
-    public bool EncoderSpeedWorks => _caps == null || EncoderCatalog.FirstCard(_caps.Encoders).Any(id => EncoderCatalog.ById(id).Vendor == EncoderVendor.Nvidia);
 
     /// <summary>The chosen format, or what records instead when this card cannot (its card greyed out, never ticked).</summary>
     public VideoCodec Codec
@@ -880,6 +891,9 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public bool H264Available => CodecAvailable(VideoCodec.H264);
     bool CodecAvailable(VideoCodec c) => CardIds is not { } card || EncoderCatalog.HasHardware(c, card);
 
+    /// <summary>HDR clips under Windows HDR (<see cref="VideoSettings.Hdr"/>); off, SDR as the screen shows it.</summary>
+    public bool RecordHdr { get => _s.Video.Hdr; set => Set(() => _s.Video.Hdr = value); }
+
     /// <summary>
     /// Each format's line: its size, nothing more. One the card cannot record is greyed out; a note (not supported, an
     /// add-on Windows lacks) read as "your card cannot" to players whose card can (owner, 2026-11-26).
@@ -888,14 +902,33 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public string HevcTip => Text.Get("quality.codecHevcTip");
     public string H264Tip => Text.Get("quality.codecH264Tip");
 
-    /// <summary>No card encoder, or none that starts here: the processor records (the engine says which it uses).</summary>
-    public bool CpuOnly => EncoderIds != null && (!Av1Available && !HevcAvailable && !H264Available || _status?.Engine?.Encoder == EncoderCatalog.X264);
+    /// <summary>
+    /// No card encoder, or the card's could not start (<see cref="EngineStatus.CardFailed"/>): the processor records. Not when
+    /// relief chose the processor with the card working.
+    /// </summary>
+    public bool CpuOnly => EncoderIds != null && (!Av1Available && !HevcAvailable && !H264Available || _status?.Engine?.CardFailed == true);
+
+    /// <summary>
+    /// Why: NVIDIA's driver is too old for its encoder (the Status page's note: update or restart), the card could not
+    /// start (its driver, to reinstall), or it has no encoder.
+    /// </summary>
+    public string CpuOnlyText => Text.Get(_status?.Engine switch
+    {
+        { NvidiaNote: { } nvidia } => nvidia,
+        { CardFailed: true } => "quality.cardFailed",
+        _ => "quality.cpuOnly",
+    });
 
     /// <summary>Whether Windows plays a format (<see cref="CodecPlayback"/>); tests set their own.</summary>
     internal static Func<VideoCodec, bool> Plays = CodecPlayback.CanPlay;
 
-    /// <summary>AV1 is recorded and Windows cannot play it (Windows 10 often): its free extension is offered.</summary>
-    public bool Av1NeedsExtension => Codec == VideoCodec.Av1 && !Plays(VideoCodec.Av1);
+    /// <summary>
+    /// AV1 is recorded (chosen, or H.264's HDR clips, AV1 under Windows HDR on a card with it: <see cref="HdrVideo.TenBit"/>,
+    /// as the engine says) and Windows cannot play it (Windows 10 often): its free extension is offered.
+    /// </summary>
+    public bool Av1NeedsExtension => (Codec == VideoCodec.Av1 || RecordHdr && Codec == VideoCodec.H264
+                                      && _status?.Engine?.Encoder is { Length: > 0 } id && EncoderCatalog.ById(id).Codec == VideoCodec.Av1)
+                                     && !Plays(VideoCodec.Av1);
     public bool Av1Installing { get; private set; }
     public bool Av1InstallReady => !Av1Installing;
     public ICommand InstallAv1Command { get; }
@@ -941,18 +974,18 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public int CustomMbps { get => _s.Video.CustomMbps; set => Set(() => _s.Video.CustomMbps = value); }
     public int PresetLevel
     {
-        get => int.Parse(VideoSettings.Capped(_s.Video.Preset).AsSpan(1));
+        get => VideoSettings.Level(_s.Video.Preset);
         set => Set(() => _s.Video.Preset = $"p{Math.Clamp(value, 1, VideoSettings.MaxPreset)}");
     }
 
-    /// <summary>The encoder speed in words: faster (1–2), balanced (3–4), best quality (5).</summary>
-    public string PresetWord => Text.Get(PresetLevel switch { <= 2 => "quality.speedFast", < VideoSettings.MaxPreset => "quality.speedBalanced", _ => "quality.speedBest" });
+    /// <summary>The encoder speed in words (<see cref="EncoderCatalog.SpeedStep"/>): faster (1–2), balanced (3–4), best quality (5).</summary>
+    public string PresetWord => Text.Get(EncoderCatalog.SpeedStep(_s.Video.Preset, false) switch { 0 => "quality.speedFast", 1 => "quality.speedBalanced", _ => "quality.speedBest" });
 
     (int W, int H) BaseSize
     {
         get
         {
-            var m = VideoMath.PickMonitor(_caps?.Monitors ?? [], _s.Capture.MonitorId);
+            var m = VideoMath.PickMonitor(_caps?.Monitors ?? [], SceneRules.CanvasScreen(_s.Capture));
             return m == null ? (2560, 1440) : (m.Width, m.Height);
         }
     }
@@ -991,10 +1024,11 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             (w, h) = (auto.Height * bw / Math.Max(1, bh) & ~1, auto.Height);
         }
         var plan = EncoderPresets.Plan(video.Codec, video.Quality, w, h, video.Fps, video.CustomCq,
-            video.CustomMbps, nvencAvailable: true, video.Preset);
+            video.CustomMbps, video.Preset);
         if (_s.Replay.OnDisk)
             return (true, Engine.Replay.DiskReplayPlace.RingBytes(
-                plan.MaxBitrateKbps + _s.Audio.BitrateKbps * Math.Max(1, _s.Audio.Layout == AudioLayout.Separate ? 6 : 3), _s.Replay.Seconds));
+                plan.MaxBitrateKbps + _s.Audio.BitrateKbps * Math.Max(1, _s.Audio.Layout == AudioLayout.Separate ? 6 : 3),
+                Engine.Replay.DiskReplayPlace.RingSeconds(_s.Replay))); // the quick clip's seconds too, as the ring holds them
         int estimate = EncoderPresets.EstimateBufferMb(plan.MaxBitrateKbps, _s.Replay.Seconds);
         return (false, Math.Min(estimate, BufferBudget.CapMb(estimate, BufferBudget.PhysicalMemoryBytes)) * 1024L * 1024);
     }
@@ -1111,7 +1145,18 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     // ------------------------------------------------------------------ general
 
-    public string Folder { get => _s.Output.Folder; set => Set(() => _s.Output.Folder = value ?? ""); }
+    public string Folder { get => _s.Output.Folder; set => SetFolder(value ?? ""); }
+
+    /// <summary>
+    /// A new clips folder; this window's log and its report write it %CLIPS% from now on, as the engine's log does (the
+    /// one read when the window opened left the new one in a report: D:\Sara\Clips).
+    /// </summary>
+    void SetFolder(string folder)
+    {
+        Set(() => _s.Output.Folder = folder);
+        if (_s.Output.Folder is { Length: > 0 } chosen)
+            Engine.ObsLog.ClipsFolder = chosen;
+    }
     public bool PerAppFolders { get => _s.Output.PerAppFolders; set => Set(() => _s.Output.PerAppFolders = value); }
 
     /// <summary>OneDrive, Dropbox and Google Drive on this PC: one press saves new clips in its Kairos folder.</summary>
@@ -1124,7 +1169,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public ICommand SaveToCloudCommand => _saveToCloud ??= new RelayCommand(p =>
     {
         if (p is string provider)
-            Set(() => _s.Output.Folder = Path.Combine(provider, AppInfo.Name));
+            SetFolder(Path.Combine(provider, AppInfo.Name));
     });
     RelayCommand? _saveToCloud;
 
@@ -1276,7 +1321,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public VoiceSensitivity VoiceSensitivity { get => _s.Voice.Sensitivity; set => Set(() => _s.Voice.Sensitivity = value); }
 
     Engine.Voice.VoiceStatus? Voice => _status?.Voice;
-    string _voiceNote = "";
+    /// <summary>The text key of the last refused phrase button, and the card it was on ("clip" or "shot").</summary>
+    string _voiceNote = "", _noteCard = "clip";
 
     /// <summary>
     /// The card a test was started from ("clip" or "shot"): it shows the test. A test listens for both phrases and
@@ -1317,7 +1363,21 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         : Text.Get(!Voice.LastMatch ? "voice.notMatched" : Voice.LastPhrase == "shot" ? "voice.matchedShot" : "voice.matchedClip");
     public bool VoiceLastMatch => Voice?.LastMatch == true;
     public double VoiceStrength => Voice is { LastScore: double score } v ? Engine.Voice.PhraseMatcher.Strength(score, v.Threshold) : 0;
-    public string VoiceNote => _voiceNote;
+    public string VoiceNote => Note("clip");
+    public string ShotNote => Note("shot");
+
+    /// <summary>
+    /// The refused button's note, under its own card, until what caused it is gone (it stayed after the microphone had
+    /// started), and then for good (<see cref="RaiseStatus"/>).
+    /// </summary>
+    string Note(string card) => card != _noteCard ? "" : _voiceNote switch
+    {
+        "voice.err.engine" when _status == null => Text.Get(_voiceNote),
+        "voice.err.smartSaveOff" when !VoiceEnabled && Voice?.Available != true => Text.Get(_voiceNote),
+        "voice.err.noMic" when Voice?.Available != true => Text.Get(_voiceNote),
+        "voice.err.files" when Voice?.ModelsFound == false => Text.Get(_voiceNote),
+        _ => "",
+    };
 
     public ICommand VoiceRecordCommand { get; }
     public ICommand VoiceTestCommand { get; }
@@ -1331,11 +1391,14 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     void VoiceCommand(string command)
     {
-        _voiceNote = _status == null ? Text.Get("voice.err.engine")
-            : Voice?.ModelsFound == false && command is "voice-enroll" or "voice-enroll-shot" or "voice-test" ? Text.Get("voice.err.files")
-            : Voice?.Available != true && command is "voice-enroll" or "voice-enroll-shot" or "voice-test" ? Text.Get("voice.err.noMic")
+        _voiceNote = _status == null ? "voice.err.engine"
+            : Voice?.ModelsFound == false && command is "voice-enroll" or "voice-enroll-shot" or "voice-test" ? "voice.err.files"
+            // Test with Smart Save off and the microphone not recorded: nothing opens it, and no setting changes behind the player
+            : Voice?.Available != true && command == "voice-test" && !VoiceEnabled ? "voice.err.smartSaveOff"
+            : Voice?.Available != true && command is "voice-enroll" or "voice-enroll-shot" or "voice-test" ? "voice.err.noMic"
             : "";
-        Raise(nameof(VoiceNote));
+        _noteCard = command.EndsWith("-shot", StringComparison.Ordinal) || command == "voice-test" && _testCard == "shot" ? "shot" : "clip";
+        Raise(nameof(VoiceNote), nameof(ShotNote));
         if (_voiceNote.Length == 0)
             SendAsync(command);
     }
@@ -1637,14 +1700,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public string LoadMemoryText => _load is { } r ? Text.Ltr(FormatSize(r.MemoryBytes)) : "–";
     static readonly string[] LoadFigures = [nameof(LoadCpuText), nameof(LoadEncoderText), nameof(LoadMemoryText)];
 
-    string EncoderText => _status?.Engine?.Encoder switch
-    {
-        null or "" => "",
-        var id when id.Contains("nvenc") => "NVIDIA NVENC",
-        var id when id.Contains("amf") => "AMD AMF",
-        var id when id.Contains("qsv") => "Intel Quick Sync",
-        _ => "CPU (x264)",
-    };
+    string EncoderText => _status?.Engine is { } e ? StatusLogic.EncoderName(e) : "";
 
     static string CodecName(string encoderId) =>
         encoderId.Contains("av1") ? "AV1" : encoderId.Contains("hevc") || encoderId.Contains("h265") ? "HEVC" : "H.264";
@@ -1666,8 +1722,12 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     /// <summary>A folder in a line of text: left to right, and onto the next line only as a whole (it broke at a "\").</summary>
     static string Whole(string folder) => Text.Ltr(folder.Replace("\\", "⁠\\⁠"));
-    public string CaptureWarning => StatusLogic.CaptureWarning(_status?.Engine) is { Length: > 0 } engine ? engine
+    public string CaptureWarning => StatusLogic.CaptureWarning(_status?.Engine, SpeakerName) is { Length: > 0 } engine ? engine
         : SystemDeviceWarning is { Length: > 0 } device ? device : MicDeviceWarning;
+
+    /// <summary>A playback device by its name ("default" the one Windows has), or as libobs said it when it is not listed.</summary>
+    string SpeakerName(string device) => _caps?.Speakers is { } speakers
+        && Engine.Audio.VirtualAudio.Chosen(speakers, device, _caps.DefaultSpeaker)?.Name is { } name ? Shown(name) : device;
 
     // ------------------------------------------------------------------ commands
 
@@ -1744,8 +1804,14 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Above the screen's own refresh rate the extra frames are never seen.</summary>
-    public string FpsWarning => _caps is { RefreshHz: > 0 } caps && Fps > caps.RefreshHz ? Text.Format("quality.fpsAboveScreen", caps.RefreshHz) : "";
+    /// <summary>Above the recorded screen's own refresh rate the extra frames are never seen.</summary>
+    public string FpsWarning => ScreenHz is > 0 and var hz && Fps > hz ? Text.Format("quality.fpsAboveScreen", hz) : "";
+
+    /// <summary>
+    /// The refresh rate of the screen each mode sizes its canvas from (<see cref="BaseSize"/>'s): a mode switch changes it
+    /// before the engine rebuilds; the engine's own when the screens carry none.
+    /// </summary>
+    int ScreenHz => VideoMath.PickMonitor(_caps?.Monitors ?? [], SceneRules.CanvasScreen(_s.Capture)) is { Hz: > 0 } m ? m.Hz : _caps?.RefreshHz ?? 0;
     public ICommand OpenLastClipCommand { get; }
     public ICommand StartEngineCommand { get; }
     public ICommand ApplyCommand { get; }
@@ -2068,7 +2134,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             _status = null;
         else
             UseStatus(read);
-        if (!wasOnline && _status != null && _caps == null)
+        if (_status != null && AskCapsAgain(EncoderIds != null, cameOnline: !wasOnline, DateTime.UtcNow - _capsAsked))
             LoadCapsAsync();
         RefreshAudioRowStates();
         RaiseStatus();
@@ -2101,22 +2167,46 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         NoteFrames();
     }
 
-    void LoadCapsAsync() => Task.Run(() =>
+    /// <summary>
+    /// The screens, windows, devices and encoders asked for again while no encoders came: libobs starts after the boot's
+    /// wait (or an update check, or not at all), and the window would keep "your card can't record" until reopened. At
+    /// once when the engine comes back, else every few seconds.
+    /// </summary>
+    internal static bool AskCapsAgain(bool encodersKnown, bool cameOnline, TimeSpan sinceAsked) =>
+        !encodersKnown && (cameOnline || sinceAsked >= TimeSpan.FromSeconds(5));
+
+    /// <summary>1 while a caps question is out (one at a time), and when the last was asked.</summary>
+    int _capsAsking;
+    DateTime _capsAsked;
+
+    void LoadCapsAsync()
     {
-        // The camera's list beside the encoders' when it is on (asked of the engine only then: win-dshow loads then), on
-        // its own so the screens, windows and devices never wait for it.
-        if (_s.Camera.Enabled && CameraDevices.Count == 0)
-            LoadCameras();
-        string? reply = PipeClient.Send("caps", 3000);
-        if (reply == null)
+        if (Interlocked.Exchange(ref _capsAsking, 1) == 1)
             return;
-        try
+        _capsAsked = DateTime.UtcNow;
+        Task.Run(() =>
         {
-            var caps = JsonSerializer.Deserialize<CapsDto>(reply, Ipc.Json);
-            System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => SetCaps(caps));
-        }
-        catch (JsonException) { }
-    });
+            try
+            {
+                // The camera's list beside the encoders' when it is on (asked of the engine only then: win-dshow loads then), on
+                // its own so the screens, windows and devices never wait for it.
+                if (_s.Camera.Enabled && CameraDevices.Count == 0)
+                    LoadCameras();
+                string? reply = PipeClient.Send("caps", 3000);
+                if (reply == null)
+                    return;
+                var caps = JsonSerializer.Deserialize<CapsDto>(reply, Ipc.Json);
+                // Still no encoders (libobs not up): the same lists again, so nothing is rebuilt under an open list
+                if (caps?.Encoders.Count > 0 || _caps is not { Encoders.Count: 0 })
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => SetCaps(caps));
+            }
+            catch (JsonException) { }
+            finally
+            {
+                Volatile.Write(ref _capsAsking, 0);
+            }
+        });
+    }
 
     static void StartEngine()
     {

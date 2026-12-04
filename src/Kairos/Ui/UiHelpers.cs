@@ -95,7 +95,7 @@ public sealed class RelayCommand(Action<object?> run, Func<object?, bool>? canRu
     public void Execute(object? parameter) => run(parameter);
 }
 
-public sealed record Option(string Label, object Value);
+public sealed record Option(string Label, object Value, string? Glyph = null);
 
 /// <summary>Where a window opens.</summary>
 public static class WindowPlacement

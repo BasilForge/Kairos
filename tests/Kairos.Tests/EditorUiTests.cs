@@ -845,6 +845,26 @@ public static class EditorUiTests
         Assert.Near(12, vm.Project.OutputDuration, 1e-9, "nothing chosen: W cuts the clip after the playhead");
     }
 
+    /// <summary>Q and W trim as dragging a bar's edge does: a caption's words stay where they are said, a sound stops with its file.</summary>
+    [Test]
+    public static void Q_and_W_trim_as_dragging_an_edge_does()
+    {
+        var vm = Video();
+        var caption = TextBetween(2, 8) with { WordStarts = [0, 1, 3] };
+        var sound = new SoundItem(Guid.NewGuid(), 1, 3, "s.wav") { FileSeconds = 4 };
+        vm.Apply(vm.Project.With(caption).With(sound));
+        vm.Select(caption);
+        vm.PlayheadOutput = 3;
+        vm.KeyCommand("Q");
+        var trimmed = vm.Project.Items.OfType<TextItem>().Single();
+        Assert.Equal("0,0,2", string.Join(",", trimmed.WordStarts!), "each word still said when it was: a second later from the new start");
+        vm.ClearChoice();
+        vm.Select(vm.Project.Items.OfType<SoundItem>().Single());
+        vm.PlayheadOutput = 9;
+        vm.KeyCommand("W");
+        Assert.Near(5, vm.Project.Items.OfType<SoundItem>().Single().End, 1e-9, "no further than its 4 s file");
+    }
+
     [Test]
     public static void Alt_arrows_move_the_chosen_in_time()
     {

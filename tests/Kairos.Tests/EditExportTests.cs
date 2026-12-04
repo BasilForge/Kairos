@@ -21,7 +21,7 @@ public static unsafe class EditExportTests
     static string Five => Path.Combine(Fixtures, "clip-h264-5tracks.mp4");
 
     static EncoderPlan Plan(MediaInfo info) =>
-        EncoderPresets.Plan(VideoCodec.Av1, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40, nvencAvailable: true);
+        EncoderPresets.Plan(VideoCodec.Av1, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40);
 
     internal static ShareResult Export(string source, EditProject p, string target, IReadOnlyDictionary<Guid, Overlay>? pngs = null,
         IProgress<double>? progress = null, CancellationToken ct = default)
@@ -736,7 +736,7 @@ public static unsafe class EditExportTests
 
     /// <summary>The plan an edit was written with before the page had a quality: what MainWindow.RenderEdit asked at 77f0556.</summary>
     static EncoderPlan Before(VideoCodec codec, QualityPreset recorded, int width, int height, int fps, int cq, int mbps) =>
-        EncoderPresets.Plan(codec, recorded, width, height, fps, cq, mbps, nvencAvailable: true);
+        EncoderPresets.Plan(codec, recorded, width, height, fps, cq, mbps);
 
     [Test]
     public static void As_recorded_asks_for_the_plan_it_always_did()

@@ -17,7 +17,7 @@ public static class FrameExportTests
         var info = ClipTranscoder.Probe(p.Source);
         var (w, h) = FrameLayout.Size();
         var graph = EditGraph.Build(p, w, h, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>(), TrackLayout.Of(info));
-        var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, w, h, (int)Math.Round(info.Fps), 22, 40, nvencAvailable: true);
+        var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, w, h, (int)Math.Round(info.Fps), 22, 40);
         return EditExporter.Export(p.Source, target, graph, plan, null, default).Path;
     }
 

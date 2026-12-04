@@ -33,6 +33,9 @@ public static class DiskReplayPlace
     /// <summary>Windows's drive ("C:").</summary>
     static string SystemDrive => (Path.GetPathRoot(Environment.SystemDirectory) ?? "C:").TrimEnd('\\');
 
+    /// <summary>What the main ring holds: the quick clip comes from it too, so the longer of the two.</summary>
+    public static int RingSeconds(Settings.ReplaySettings replay) => Math.Max(replay.Seconds, replay.QuickEnabled ? replay.QuickSeconds : 0);
+
     /// <summary>The ring's size: the RAM budget's worst case and room (<see cref="BufferBudget"/>), without its RAM cap.</summary>
     public static long RingBytes(int maxKbps, int seconds) =>
         (EncoderPresets.EstimateBufferMb(maxKbps, seconds) * 5L / 4 + 64) * 1024 * 1024;
@@ -246,7 +249,7 @@ public static class DiskReplayPlace
     public static string? AutoDrive(Settings.ReplaySettings replay, string clipsFolder, bool diskOff)
     {
         string folder = Folder(null, clipsFolder);
-        int seconds = Math.Max(replay.Seconds, replay.QuickEnabled ? replay.QuickSeconds : 0);
+        int seconds = RingSeconds(replay);
         // A generous bitrate's ring, and the drive never short enough for the low-disk note because of it.
         long needed = NeededBytes(RingBytes(150_000, seconds)) + SaveWatch.LowDiskBytes;
         return AutoDrive(replay.OnDisk && !diskOff, replay.DiskDrive, () => HasRing(folder), Path.GetPathRoot(folder)!.TrimEnd('\\'),

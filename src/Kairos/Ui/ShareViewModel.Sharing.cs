@@ -155,7 +155,7 @@ public sealed partial class ShareViewModel
         catch (Exception e)
         {
             if (_cts == cts)
-                Fail(e, posting: true);
+                Fail(e, PostFailed, posting: true);
             return;
         }
         if (_cts != cts)
@@ -294,6 +294,9 @@ public sealed partial class ShareViewModel
         return done.Task;
     }
 
+    /// <summary>A post that failed for no known reason: the clip was ready, so its line says posting, never preparing.</summary>
+    const string PostFailed = "share.err.postFailed";
+
     async Task PostOne(SiteJob job, ShareResult file, CancellationToken ct)
     {
         job.Status("share.pub.opening");
@@ -309,7 +312,7 @@ public sealed partial class ShareViewModel
         }
         catch (Exception e)
         {
-            job.Failed(UserErrors.Line(e, ShareException.Failed, "share post"));
+            job.Failed(UserErrors.Line(e, PostFailed, "share post"));
         }
     }
 

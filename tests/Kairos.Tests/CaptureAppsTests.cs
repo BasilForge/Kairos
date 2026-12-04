@@ -85,6 +85,53 @@ public static class CaptureAppsTests
     }
 
     /// <summary>
+    /// Apps records at the primary screen's size (<see cref="SceneRules.CanvasScreen"/>), so the Quality page offers that
+    /// screen's sizes, not those of a portrait screen picked once in Full screen and hidden in Apps.
+    /// </summary>
+    [Test]
+    public static void Apps_offers_the_primary_screens_sizes_not_the_hidden_full_screen_choice()
+    {
+        var s = new AppSettings();
+        s.Capture.Mode = CaptureMode.Window;
+        s.Capture.Apps.Add("VALORANT:UnrealWindow:VALORANT-Win64-Shipping.exe");
+        s.Capture.MonitorId = "id-lg";
+        s.Normalize();
+        var vm = new SettingsViewModel();
+        vm.SeedSettings(s);
+        vm.Seed(null, new CapsDto([new("id-lg", "LG FULL HD: 1080x1920 @ 2560,0", 1080, 1920, false),
+            new("id-samsung", "LS27AG55x: 2560x1440 @ 0,0 (Primary Monitor)", 2560, 1440, true)], [], [], [], [], "32.2.2"));
+        Assert.True(vm.Resolutions[0].Label.Contains("2560×1440"), "Apps: the primary's own size");
+        Assert.Equal("", vm.ResolutionHint, "no 4K note for the 1440p primary");
+        vm.Mode = CaptureMode.Screen;
+        Assert.True(vm.Resolutions[0].Label.Contains("1080×1920"), "Full screen: the screen chosen there");
+        vm.Mode = CaptureMode.Window;
+        Assert.True(vm.Resolutions[0].Label.Contains("2560×1440"), "Apps again: the primary's");
+    }
+
+    /// <summary>
+    /// The frame rate note reads the screen each mode records (its own refresh rate), not the one the engine was built
+    /// for when the page opened: a switch to Apps warned of the 60 Hz portrait screen it no longer records.
+    /// </summary>
+    [Test]
+    public static void The_frame_rate_note_follows_the_screen_each_mode_records()
+    {
+        Text.Language = "en";
+        var s = new AppSettings();
+        s.Capture.MonitorId = "id-lg";
+        s.Normalize();
+        var vm = new SettingsViewModel();
+        vm.SeedSettings(s);
+        vm.Seed(null, new CapsDto([new("id-lg", "LG FULL HD: 1080x1920 @ 2560,0", 1080, 1920, false, Hz: 60),
+            new("id-samsung", "LS27AG55x: 2560x1440 @ 0,0 (Primary Monitor)", 2560, 1440, true, Hz: 165)], [], [], [], [], "32.2.2", RefreshHz: 165));
+        vm.Fps = 120;
+        Assert.Equal("Your screen shows 60 frames a second: more are never seen", vm.FpsWarning, "Full screen: the 60 Hz screen chosen there");
+        vm.Mode = CaptureMode.Window;
+        Assert.Equal("", vm.FpsWarning, "Apps: the 165 Hz primary it records");
+        vm.Seed(null, new CapsDto([new("id-lg", "LG FULL HD: 1080x1920 @ 2560,0", 1080, 1920, false)], [], [], [], [], "32.2.2", RefreshHz: 60));
+        Assert.Equal("Your screen shows 60 frames a second: more are never seen", vm.FpsWarning, "no rate per screen: the engine's, as before");
+    }
+
+    /// <summary>
     /// The Capture page's mode is two buttons side by side, Full screen (the default) then Apps, and the rows under it
     /// follow it: two big cards read as two pages, a list for two choices hid them (the owner's choices, 2026-11-24).
     /// </summary>

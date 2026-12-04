@@ -50,6 +50,7 @@ static class RecordingFinish
             }
             if (!File.Exists(path) || HeldFile.InUse(path))
                 return false; // deleted, or opened meanwhile: as it is
+            WholeFile.Flush(copy); // the only copy of the recording once it takes the name: on the disk first
             File.Move(copy, path, overwrite: true);
             copy = null;
             ObsLog.Info($"recording finish: {size >> 20} MB made a normal MP4 in {clock.Elapsed.TotalSeconds:F1} s");

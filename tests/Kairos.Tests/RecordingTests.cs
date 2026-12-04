@@ -32,6 +32,41 @@ public static class RecordingTests
     }
 
     [Test]
+    public static void A_second_press_within_a_second_is_a_double_fire()
+    {
+        Assert.True(RecordingStop.IsDoubleFire(T0, T0.AddMilliseconds(500)), "0.5 s after the start");
+    }
+
+    [Test]
+    public static void A_press_after_a_second_stops()
+    {
+        Assert.True(!RecordingStop.IsDoubleFire(T0, T0.AddSeconds(1)), "exactly 1 s");
+        Assert.True(!RecordingStop.IsDoubleFire(T0, T0.AddSeconds(30)), "30 s");
+    }
+
+    [Test]
+    public static void A_stop_is_forced_after_ten_seconds()
+    {
+        Assert.True(!RecordingStop.MustForce(T0, T0.AddSeconds(9.9), true), "9.9 s");
+        Assert.True(RecordingStop.MustForce(T0, T0.AddSeconds(10), true), "10 s");
+    }
+
+    [Test]
+    public static void A_press_while_stopping_keeps_the_first_ask_time()
+    {
+        Assert.True(!RecordingStop.IsStopping(null), "nothing asked yet");
+        Assert.True(RecordingStop.IsStopping(T0), "asked, file still open");
+        Assert.True(RecordingStop.MustForce(T0, T0.AddSeconds(10), true), "10 s from the first press, however often pressed since");
+    }
+
+    [Test]
+    public static void A_stop_that_closed_is_never_forced()
+    {
+        Assert.True(!RecordingStop.MustForce(T0, T0.AddSeconds(60), false), "the file closed");
+        Assert.True(!RecordingStop.MustForce(null, T0.AddSeconds(60), true), "no stop was asked");
+    }
+
+    [Test]
     public static void The_pause_hotkey_is_the_recording_hotkey_with_shift_unless_set()
     {
         var fresh = new AppSettings();
@@ -275,6 +310,80 @@ public static class RecordingTests
         var engine = Status().Engine! with { AudioDeviceTrouble = "26 (soundcore Q20i)" };
         Assert.Equal("Kairos can't hear the sound from 26 (soundcore Q20i). In Audio, pick it by name, or set the headset to Stereo",
             StatusLogic.CaptureWarning(engine), "the line");
+    }
+
+    /// <summary>libobs names the refused device "default" or by its id ("Kairos can't hear the sound from default"): the Status page names it.</summary>
+    [Test]
+    public static void A_refused_sound_device_is_named_as_the_audio_page_lists_it()
+    {
+        Text.Language = "en";
+        var vm = new SettingsViewModel();
+        vm.SeedSettings(new AppSettings());
+        const string q20i = "{0.0.0.00000000}.{6a1f}";
+        vm.Seed(null, new CapsDto([], [], [], [new("Default", "default"), new("Headphones (soundcore Q20i)", q20i)], [], "32.2.2", DefaultSpeaker: q20i));
+        string Says(string device)
+        {
+            vm.SeedStatus(Status() with { Engine = Status().Engine! with { AudioDeviceTrouble = device } });
+            return vm.CaptureWarning;
+        }
+        Assert.True(Says("default").StartsWith("Kairos can't hear the sound from Headphones (soundcore Q20i).", StringComparison.Ordinal), "Default: the device Windows has");
+        Assert.True(Says(q20i).StartsWith("Kairos can't hear the sound from Headphones (soundcore Q20i).", StringComparison.Ordinal), "an id: its name");
+        Assert.True(Says("26 (soundcore Q20i)").StartsWith("Kairos can't hear the sound from 26 (soundcore Q20i).", StringComparison.Ordinal),
+            "a name libobs gave that is not listed: as it is");
+    }
+
+    /// <summary>
+    /// One notice shows: what ruins or blocks clips first, information last. A disk replay in RAM, or a capture notice that
+    /// lasts the session, hid "Kairos can't hear the sound" and "the recording can't keep up".
+    /// </summary>
+    [Test]
+    public static void The_status_page_says_what_ruins_clips_first()
+    {
+        Text.Language = "en";
+        var e = Status().Engine! with
+        {
+            NvidiaNote = "status.nvidiaDriver", AudioDeviceTrouble = "Speakers", Behind = true, CaptureNotice = "status.captureGone", CardFailed = true,
+            CameraBusy = true, Encoder = EncoderCatalog.X264, EncoderFallback = "HEVC", NoHdr = true, SpatialSound = true, DiskFellBack = true,
+        };
+        (string Says, Func<EngineStatus, EngineStatus> Then)[] order =
+        [
+            (Text.Get("status.nvidiaDriver"), s => s with { NvidiaNote = null }),
+            (Text.Format("status.audioDevice", "Speakers"), s => s with { AudioDeviceTrouble = null }),
+            (Text.Get("status.behind"), s => s with { Behind = false }),
+            (Text.Get("status.captureGone"), s => s with { CaptureNotice = null }),
+            (Text.Get("status.cardFailed"), s => s with { CardFailed = false }),
+            (Text.Get("status.cameraBusy"), s => s with { CameraBusy = false }),
+            ("Recording with H.264 (CPU), because HEVC doesn't work on this PC", s => s with { EncoderFallback = null }),
+            (Text.Get("status.noHdr"), s => s with { NoHdr = false }),
+            (Text.Get("status.spatialSound"), s => s with { SpatialSound = false }),
+            (Text.Get("status.diskReplayFailed"), s => s with { DiskFellBack = false }),
+        ];
+        foreach (var (says, then) in order)
+        {
+            Assert.Equal(says, StatusLogic.CaptureWarning(e), says);
+            e = then(e);
+        }
+        Assert.Equal("", StatusLogic.CaptureWarning(e), "nothing left to say");
+    }
+
+    /// <summary>
+    /// The chosen app open with no picture (minimized, it blocks capture, it runs as admin) was said to be "not open". The
+    /// notice follows the app while the screen shows, and goes when the window is recorded again.
+    /// </summary>
+    [Test]
+    public static void An_open_app_without_a_picture_is_not_said_to_be_closed()
+    {
+        Text.Language = "en";
+        var presence = new WindowPresence();
+        Assert.Equal(null, presence.Notice(open: true), "the window recorded: nothing");
+        presence.Update(hasPicture: false);
+        presence.Update(hasPicture: false);
+        Assert.Equal("status.captureNoPicture", presence.Notice(open: true), "open, no picture twice: the screen, and why");
+        Assert.Equal("status.captureGone", presence.Notice(open: false), "closed while the screen shows");
+        presence.Update(hasPicture: true);
+        Assert.Equal(null, presence.Notice(open: true), "its picture back");
+        Assert.Equal("The chosen app shows no picture (minimized, or it blocks capture), so Kairos records the full screen",
+            StatusLogic.CaptureWarning(Status().Engine! with { CaptureNotice = "status.captureNoPicture" }), "the line");
     }
 
     // Full recordings, written in fragments, end as normal MP4s, index first (q15).

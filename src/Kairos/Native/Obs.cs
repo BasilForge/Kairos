@@ -257,6 +257,7 @@ public static class Obs
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_source_get_signal_handler(IntPtr source);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_set_muted(IntPtr source, [MarshalAs(UnmanagedType.U1)] bool muted);
     [DllImport(Lib, CallingConvention = Cc)] [return: MarshalAs(UnmanagedType.U1)] public static extern bool obs_source_muted(IntPtr source);
+    [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_source_set_sync_offset(IntPtr source, long offsetNs);
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_scene_create([MarshalAs(U8)] string name);
     [DllImport(Lib, CallingConvention = Cc)] public static extern void obs_scene_release(IntPtr scene);
     [DllImport(Lib, CallingConvention = Cc)] public static extern IntPtr obs_scene_get_source(IntPtr scene);

@@ -688,12 +688,13 @@ begin
 end;
 
 { Kairos's own data in %LocalAppData%\Kairos (InstallPaths.LocalNames: sign-ins, drafts, captions...) moved from FromDir to
-  ToDir, each a rename (one disk: instant), tried a few times while a browser helper still lets go. }
-procedure MoveData(FromDir, ToDir: String);
+  ToDir, each a rename (one disk: instant), tried a few times while a browser helper still lets go. False when one stayed. }
+function MoveData(FromDir, ToDir: String): Boolean;
 var
   Names, Name, From: String;
   Comma, Attempt: Integer;
 begin
+  Result := True;
   Names := 'WebView,captions,Share,EditTemp,Replay,Drafts,steam-shots,jit,share-links.json,signed-in.txt,';
   while Names <> '' do
   begin
@@ -708,7 +709,10 @@ begin
       Sleep(300);
     end;
     if FileExists(From) or DirExists(From) then
+    begin
       Log('Kept data: ' + Name + ' could not be moved from ' + FromDir);
+      Result := False;
+    end;
   end;
 end;
 
@@ -738,9 +742,17 @@ begin
     Aside := '';
     if (CompareText(ChosenDir(), ExpandConstant('{localappdata}\Kairos')) = 0) and IsKairosInstall(ChosenDir()) then
     begin
-      Aside := ExpandConstant('{localappdata}\Kairos-kept-data');
+      { A folder of its own each run: one an interrupted run left holds what it holds, and nothing is moved onto it. }
+      Aside := ExpandConstant('{localappdata}\Kairos-kept-data-') + GetDateTimeString('yyyymmddhhnnss', #0, #0);
       ForceDirectories(Aside);
-      MoveData(ChosenDir(), Aside);
+      if not MoveData(ChosenDir(), Aside) then
+      begin
+        { Setup deletes what stays in the folder (it replaces it whole): all of it back, nothing installed. }
+        MoveData(Aside, ChosenDir());
+        RemoveDir(Aside);
+        SuppressibleMsgBox(CustomMessage('CauseInUse'), mbError, MB_OK, IDOK);
+        Abort;
+      end;
     end;
     Started := Exec(ExpandConstant('{tmp}\{#PackId}-win-Setup.exe'),
       '--silent --verbose --log "' + LogFile + '" --installto "' + ChosenDir() + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);

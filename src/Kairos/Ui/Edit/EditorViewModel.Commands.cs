@@ -242,10 +242,9 @@ public sealed partial class EditorViewModel
             foreach (var item in SelectedItems)
             {
                 double at = item is SoundItem ? _playhead : source; // a sound is on the edit's time
-                if (start && at < item.End - TimelineMath.MinItemSeconds)
-                    project = project.With(item is SoundItem sound ? sound.StartingAt(at) : item is VideoItem video ? video.StartingAt(at) : item with { Start = at });
-                else if (!start && at > item.Start + TimelineMath.MinItemSeconds)
-                    project = project.With(item with { End = at });
+                // As dragging its edge there: a caption's words stay where they are said, a sound or video stops with its file.
+                if (start ? at < item.End - TimelineMath.MinItemSeconds : at > item.Start + TimelineMath.MinItemSeconds)
+                    project = project.With(TimelineMath.WithBarEdge(project, item, start, _playhead));
             }
             Apply(project);
             return;

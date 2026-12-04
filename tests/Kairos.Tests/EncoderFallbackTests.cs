@@ -48,11 +48,29 @@ public static class EncoderFallbackTests
     [Test]
     public static void B_frame_and_HDR_limits_are_kept_for_the_run()
     {
-        var f = new EncoderFallback();
+        List<string> keeper = [];
+        var f = new EncoderFallback([], keeper);
         Assert.True(f.Failed("jim_nvenc", withBFrames: true, hdr: true, now: Start), "first without B-frames");
         Assert.True(f.Failed("jim_nvenc", hdr: true, now: Start), "then in SDR");
         Assert.True(!f.Forgive(Start.AddDays(2)), "neither limit is an exclusion to forgive");
-        Assert.True(f.NoBFrames("jim_nvenc") && f.NoHdr, "both kept");
+        Assert.True(f.NoBFrames("jim_nvenc") && f.NoHdr("jim_nvenc") && !f.NoHdr("obs_x264"), "both kept, HDR for that encoder");
+        Assert.True(keeper.SequenceEqual(["jim_nvenc"]), "HDR's in the keeper's list (hardware.json), B-frames this run only");
+    }
+
+    /// <summary>
+    /// One start that failed for another reason (NVENC's session limit, a full graphics card memory) failed in HDR, then in
+    /// SDR: HDR was kept off for good, and the Status page blamed a card that records HDR fine.
+    /// </summary>
+    [Test]
+    public static void An_encoder_that_fails_in_SDR_too_keeps_HDR()
+    {
+        List<string> keeper = [];
+        var f = new EncoderFallback([], keeper);
+        Assert.True(f.Failed("obs_nvenc_hevc_tex", withBFrames: true, hdr: true, now: Start), "first without B-frames");
+        Assert.True(f.Failed("obs_nvenc_hevc_tex", hdr: true, now: Start) && f.NoHdr("obs_nvenc_hevc_tex"), "then in SDR");
+        Assert.True(f.Failed("obs_nvenc_hevc_tex", now: Start), "it failed in SDR too: the next encoder");
+        Assert.True(!f.NoHdr("obs_nvenc_hevc_tex") && keeper.Count == 0, "so HDR was not why: not kept");
+        Assert.True(f.Excluded.SequenceEqual(["obs_nvenc_hevc_tex"]), "left out as any failed encoder");
     }
 
     [Test]

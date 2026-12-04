@@ -101,16 +101,20 @@ public sealed class SoundMap
         foreach (uint pid in under.Skip(1).Order().Concat(above))
             if (byPid[pid] is var p && !Self(p) && ofPid.Contains(pid))
                 entries.Add(Entry(p, under.Contains(pid) ? "under the game" : "above the game"));
-        var others = sessions.Select(s => s.Pid).Distinct().Order()
-            .Where(pid => !under.Contains(pid) && !above.Contains(pid) && byPid.TryGetValue(pid, out var p) && !Self(p))
-            .Select(pid => (byPid[pid].Name, Entry: Entry(byPid[pid], null))).ToList();
+        var pids = sessions.Select(s => s.Pid).Distinct().Order()
+            .Where(pid => !under.Contains(pid) && !above.Contains(pid) && byPid.TryGetValue(pid, out var p) && !Self(p)).ToList();
+        var others = pids.Select(pid => (byPid[pid].Name, Entry: Entry(byPid[pid], null))).ToList();
         var named = others.Where(o => !o.Entry.Recorded).Select(o => o.Entry).DistinctBy(e => e.Line).ToList();
         entries.AddRange(named.Take(8));
         if (named.Count > 8)
             entries.Add(($"+{named.Count - 8} more", $"+{named.Count - 8} more", false));
-        int counted = others.Where(o => o.Entry.Recorded).Select(o => o.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        if (counted > 0)
-            entries.Add(($"{counted} more apps recorded", $"{counted} more apps recorded", true));
+        var inOther = pids.Where(pid => RowOf(pid) == "Other sounds").Select(pid => byPid[pid].Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        if (inOther.Count > 0)
+        {
+            string names = string.Join(", ", inOther.Take(8)) + (inOther.Count > 8 ? $", +{inOther.Count - 8} more" : "");
+            entries.Add(($"other sounds: {names}", $"other sounds: {names}", true));
+        }
 
         string key = string.Join(" | ", entries.Select(e => e.Key));
         if (key == _key)

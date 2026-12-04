@@ -9,9 +9,6 @@ namespace Kairos.Engine;
 public sealed record HardwareProfile(string? CaptureGpu, IReadOnlyList<string> Gpus, string? NvidiaDriver, int CpuThreads, string Cpu,
     int RefreshHz, int ScreenWidth, int ScreenHeight, bool OnBattery)
 {
-    /// <summary>The captured screen's Windows device name (\\.\DISPLAY1), for the game layer; null when unknown.</summary>
-    public string? CaptureDevice { get; init; }
-
     /// <summary>The card libobs draws on (<see cref="ObsHost.AdapterName"/>); null before libobs starts.</summary>
     public string? RenderGpu { get; init; }
 
@@ -20,6 +17,9 @@ public sealed record HardwareProfile(string? CaptureGpu, IReadOnlyList<string> G
     /// (<see cref="GpuAdapters.Pick"/>) the screen is on the Intel chip, which neither encodes nor says what NVENC takes.
     /// </summary>
     public string? EncodeGpu => RenderGpu ?? CaptureGpu;
+
+    /// <summary>Every graphics card's driver version, joined ("32.0.21045.29003"): a new one may start an encoder that failed.</summary>
+    public string Drivers { get; init; } = "";
 
     /// <summary>Changes when the hardware, NVIDIA's driver or the screen changes (what an encoder's result is kept for).</summary>
     public string Fingerprint => $"{string.Join("+", Gpus)}|{NvidiaDriver}|{Cpu}|{ScreenWidth}x{ScreenHeight}@{RefreshHz}";
@@ -34,8 +34,8 @@ public sealed record HardwareProfile(string? CaptureGpu, IReadOnlyList<string> G
             adapters.FirstOrDefault(a => a.Name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)).Driver,
             Environment.ProcessorCount, App.Displays.CpuName(), hz, width, height, App.Displays.OnBattery())
         {
-            CaptureDevice = screen?.Device,
             RenderGpu = ObsHost.AdapterName,
+            Drivers = string.Join("+", adapters.Select(a => a.Driver)),
         };
     }
 }
@@ -47,7 +47,7 @@ public sealed record SmartChoice(EncoderChoice Encoder, OutputResolution Resolut
 /// Picks what to record with from the hardware and the encoders libobs has (which already says what the card encodes):
 /// the card before the codec (NVIDIA, AMD, Intel, then the CPU), its best codec, a size and rate the encoder keeps up
 /// with, never above the screen's own rate, and 60 at most (what every site plays). Frames lost while recording make it
-/// lighter for that game (<see cref="LagRelief"/>).
+/// lighter for that game, or for the desktop with none in front (<see cref="LagRelief"/>).
 /// </summary>
 public static class SmartSetup
 {
@@ -62,14 +62,17 @@ public static class SmartSetup
     }
 
     /// <summary>The best encoder for <paramref name="codec"/> this card can use (<see cref="Usable"/>), with its limits.</summary>
-    public static EncoderChoice Pick(VideoCodec codec, IReadOnlyList<string> ids, HardwareProfile hw)
-    {
-        var encoder = EncoderCatalog.Pick(codec, Usable(ids, hw));
-        // NVENC HEVC before Turing has no B-frames (the GPU the picture is encoded on).
-        return encoder.Vendor == EncoderVendor.Nvidia && encoder.Codec == VideoCodec.Hevc && !Gpus.NvencHevcBFrames(hw.EncodeGpu)
+    public static EncoderChoice Pick(VideoCodec codec, IReadOnlyList<string> ids, HardwareProfile hw) =>
+        Limited(EncoderCatalog.Pick(codec, Usable(ids, hw)), hw);
+
+    /// <summary>
+    /// <paramref name="encoder"/> with its card's limits: NVENC HEVC before Turing has no B-frames (the GPU the picture is
+    /// encoded on). Also for HDR clips' switch to HEVC (<see cref="HdrVideo.TenBit"/>), which would fail a start first.
+    /// </summary>
+    public static EncoderChoice Limited(EncoderChoice encoder, HardwareProfile hw) =>
+        encoder.Vendor == EncoderVendor.Nvidia && encoder.Codec == VideoCodec.Hevc && !Gpus.NvencHevcBFrames(hw.EncodeGpu)
             ? encoder with { NoBFrames = true }
             : encoder;
-    }
 
     /// <summary>
     /// Automatic's format, and what a choice the card lacks falls to: H.264, the most stable and it plays everywhere.

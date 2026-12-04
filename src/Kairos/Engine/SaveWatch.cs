@@ -8,7 +8,7 @@ namespace Kairos.Engine;
 public sealed class SaveWatch
 {
     /// <summary>What a save request found.</summary>
-    public enum Request { Started, Off, Starting, Busy, NoRoom }
+    public enum Request { Started, Off, Starting, Busy, NoRoom, Paused }
 
     /// <summary>Under this, a save is followed by a "low disk space" note.</summary>
     public const long LowDiskBytes = 10L << 30;
@@ -27,6 +27,7 @@ public sealed class SaveWatch
     DateTime? _since;
     TimeSpan _limit;
     DateTime _lowDiskSaid = DateTime.MinValue;
+    DateTime? _askedLate; // the ask time of a save said "not saved", until it is reported written after all
 
     /// <summary>How long writing a save may take before it counts as failed: 30 s plus the buffer at 40 MB/s (a slow disk).</summary>
     public static TimeSpan WriteLimit(long bufferBytes) => TimeSpan.FromSeconds(30 + Math.Max(0, bufferBytes) / (40.0 * 1024 * 1024));
@@ -47,6 +48,9 @@ public sealed class SaveWatch
     /// </summary>
     public static TimeSpan DiskWriteLimit(long bufferBytes) => WriteLimit(bufferBytes) * 10;
 
+    /// <summary>The write limit of a save of the disk replay (<paramref name="onDisk"/>) or of the one in RAM.</summary>
+    public static TimeSpan Limit(bool onDisk, long bufferBytes) => onDisk ? DiskWriteLimit(bufferBytes) : WriteLimit(bufferBytes);
+
     /// <summary>A save was asked for: the reason to show (a text key), or null.</summary>
     /// <param name="onDisk">The disk replay writes it (<see cref="DiskWriteLimit"/>).</param>
     public string? Requested(Request request, DateTime now, long bufferBytes, string? offReason, bool onDisk = false)
@@ -55,7 +59,8 @@ public sealed class SaveWatch
         {
             case Request.Started:
                 _since = now;
-                _limit = onDisk ? DiskWriteLimit(bufferBytes) : WriteLimit(bufferBytes);
+                _askedLate = null;
+                _limit = Limit(onDisk, bufferBytes);
                 return null;
             case Request.Off:
                 return offReason ?? "toast.notSaved.off";
@@ -65,6 +70,8 @@ public sealed class SaveWatch
                 return "toast.notSaved.disk";
             case Request.Busy:
                 return "toast.notSaved.busy"; // pressed again while one is written: said, so the second moment is never taken as saved (audit 2026-11-28)
+            case Request.Paused:
+                return "toast.recordPaused"; // in RAM the replay shares the paused recording's encoders: nothing to save until it goes on
             default:
                 return null;
         }
@@ -91,6 +98,7 @@ public sealed class SaveWatch
         if (_since is not { } since || now - since <= _limit)
             return null;
         _since = null;
+        _askedLate = since;
         return behind ? "toast.notSaved.behind" : "toast.notSaved.write";
     }
 
@@ -98,7 +106,15 @@ public sealed class SaveWatch
     public bool Pending => _since != null;
 
     /// <summary>The pipeline was built again: the save it was writing is gone, and is not reported later as not written.</summary>
-    public void Cancel() => _since = null;
+    public void Cancel() => _since = _askedLate = null;
+
+    /// <summary>Call right after <see cref="Saved"/>: when this clip was said not saved already, the time it was asked for (once), else null.</summary>
+    public DateTime? TakeLate()
+    {
+        var asked = _askedLate;
+        _askedLate = null;
+        return asked;
+    }
 
     /// <summary>After a save: true when the disk is nearly full and that was not said in the last hours.</summary>
     public bool ShouldWarnLowDisk(long freeBytes, DateTime now)

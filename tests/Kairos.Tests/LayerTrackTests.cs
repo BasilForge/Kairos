@@ -111,6 +111,31 @@ public static class LayerTrackTests
     });
 
     [Test]
+    public static void A_bar_dragged_in_time_onto_another_track_is_one_undo_step() => TestKit.OnSta(() =>
+    {
+        var a = Words(2, 6);
+        var b = Words(3, 7);
+        var c = Words(10, 14);
+        var vm = Clip(a, b, c);
+        var timeline = new EditTimeline(vm);
+        var root = new System.Windows.Controls.Grid { Children = { timeline } };
+        EditorView.EndStepsOnRelease(root, vm.EndAmend); // as the editor has it: a button let go ends a step
+        EditorUiTests.Shot(root, 1100, 320);
+        var layout = timeline.Layout();
+        var from = Middle(layout, c.Id);
+        timeline.Press(from);
+        timeline.Drag(new Point(from.X + layout.XOf(12) - layout.XOf(10), MiddleOf(layout, RowOf(layout, a.Id))));
+        timeline.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            { RoutedEvent = UIElement.PreviewMouseUpEvent });
+        timeline.Release();
+        Assert.Equal(TrackOf(vm, a), TrackOf(vm, c), "dropped on the first text's track");
+        Assert.Near(12, vm.Project.Items.Single(i => i.Id == c.Id).Start, 0.1, "two seconds later");
+        vm.UndoCommand.Execute(null);
+        Assert.True(!vm.Project.Tracked, "one undo: off the track");
+        Assert.Near(10, vm.Project.Items.Single(i => i.Id == c.Id).Start, 1e-9, "and back at its time, in the same step");
+    });
+
+    [Test]
     public static void Dragging_a_bar_past_its_tracks_makes_a_track() => TestKit.OnSta(() =>
     {
         var a = Words(2, 6);

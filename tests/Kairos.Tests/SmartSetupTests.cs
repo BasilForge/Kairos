@@ -148,6 +148,22 @@ public static class SmartSetupTests
     }
 
     /// <summary>
+    /// HDR clips switch H.264 to the card's HEVC (<see cref="HdrVideo.TenBit"/>), which came without the rule a card before
+    /// Turing needs: its first start failed with B-frames, and that failure is kept for the run only now.
+    /// </summary>
+    [Test]
+    public static void Hdr_clips_on_a_card_before_turing_switch_to_hevc_without_b_frames()
+    {
+        string[] ids = ["obs_nvenc_hevc_tex", "obs_nvenc_h264_tex", "obs_x264"];
+        var h264 = EncoderCatalog.ById("obs_nvenc_h264_tex");
+        var pascal = HdrVideo.TenBit(h264, ids, screenHdr: true, hdrClips: true)!;
+        Assert.True(SmartSetup.Limited(pascal, Pc("NVIDIA GeForce GTX 1060 6GB", "AMD Ryzen 5 3600", 12)) is { Id: "obs_nvenc_hevc_tex", NoBFrames: true },
+            "Pascal: HEVC without B-frames from the start");
+        Assert.True(!SmartSetup.Limited(pascal, Pc("NVIDIA GeForce RTX 3060", "AMD Ryzen 5 3600", 12)).NoBFrames, "an RTX card keeps them");
+        Assert.True(!SmartSetup.Limited(h264, Pc("NVIDIA GeForce GTX 1060 6GB", "AMD Ryzen 5 3600", 12)).NoBFrames, "H.264 on Pascal keeps them");
+    }
+
+    /// <summary>
     /// Every Intel encoder counted as a chip (an Arc A770 recorded 1080p Balanced) and AMD as a card only with " RX " in the
     /// name (a Radeon PRO W7800 a chip, "RX Vega 11 Graphics" chips a card). Names as Windows reports them.
     /// </summary>

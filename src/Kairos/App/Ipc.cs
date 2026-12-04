@@ -33,7 +33,9 @@ public sealed record CapsDto(
     string? DefaultSpeaker = null,
     int RefreshHz = 0,
     string? DefaultMic = null,
-    Engine.Audio.MicFacts? MicFacts = null);
+    Engine.Audio.MicFacts? MicFacts = null,
+    /// <summary>Windows' default communications playback device, which All PC sound records beside it (<see cref="Engine.Audio.ProcessAudioSupport.CallsToRecord"/>).</summary>
+    string? DefaultCalls = null);
 
 public static class Ipc
 {

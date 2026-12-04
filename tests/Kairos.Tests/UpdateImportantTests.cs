@@ -116,10 +116,13 @@ public static class UpdateImportantTests
         string dir = Folder();
         var gate = new TaskCompletionSource();
         var service = new UpdateService(new SlowUpdater("1.2.0", Notes, gate.Task), Path.Combine(dir, "update-seen.txt"), localSource: false);
+        Assert.True(service.Fetching.IsCompleted, "nothing downloading before a look");
         var look = service.Check(T0, "en");
         Assert.True(look.Wait(2000), "the look ends while the download runs");
         Assert.True(service.Look is { Done: 1, Last: LookResult.Found, Running: false }, "Check now says found");
+        Assert.True(!service.Fetching.IsCompleted, "the download is what a start after early ends still waits for");
         gate.SetResult();
+        Assert.True(service.Fetching.Wait(2000), "done once the download is");
         service.Download().GetAwaiter().GetResult();
         Assert.Equal("1.2.0", UpdateService.PendingImportant(dir, pendingVersion: "1.2.0"), "the download finished by itself");
         UpdateService.ForgetImportant(dir);

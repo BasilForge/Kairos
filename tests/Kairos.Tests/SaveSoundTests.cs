@@ -76,17 +76,20 @@ public static class SaveSoundTests
             int asked = 0;
             bool Off() { asked++; return false; }
             bool On() { asked++; return true; }
-            Assert.True(ProcessAudioSupport.WithoutKairos(a, Off), "the default device, nothing elsewhere");
-            Assert.True(!ProcessAudioSupport.WithoutKairos(a, On), "an app plays on another device");
+            Assert.True(ProcessAudioSupport.WithoutKairos(a, Off, Off), "the default device, nothing elsewhere");
+            Assert.True(!ProcessAudioSupport.WithoutKairos(a, Off, On), "an app plays on another device");
             asked = 0;
-            Assert.True(!ProcessAudioSupport.WithoutKairos(new AudioSettings { SystemDevice = "{0.0.0.00000000}.{sam}" }, On), "a chosen device");
-            Assert.True(!ProcessAudioSupport.WithoutKairos(new AudioSettings { Layout = AudioLayout.Separate }, On), "separate sources");
-            Assert.True(!ProcessAudioSupport.WithoutKairos(new AudioSettings { System = false }, On), "no system sound");
+            Assert.True(!ProcessAudioSupport.WithoutKairos(a, On, On), "spatial sound is on: Windows leaves a game's voices out, the device keeps them");
+            Assert.Equal(1, asked, "the other devices are not asked then");
+            asked = 0;
+            Assert.True(!ProcessAudioSupport.WithoutKairos(new AudioSettings { SystemDevice = "{0.0.0.00000000}.{sam}" }, On, On), "a chosen device");
+            Assert.True(!ProcessAudioSupport.WithoutKairos(new AudioSettings { Layout = AudioLayout.Separate }, On, On), "separate sources");
+            Assert.True(!ProcessAudioSupport.WithoutKairos(new AudioSettings { System = false }, On, On), "no system sound");
             ProcessAudioSupport.ExcludeFailed = true;
-            Assert.True(!ProcessAudioSupport.WithoutKairos(a, On), "failed this session");
+            Assert.True(!ProcessAudioSupport.WithoutKairos(a, On, On), "failed this session");
             ProcessAudioSupport.ExcludeFailed = false;
             ProcessAudioSupport.ExcludeAvailable = false;
-            Assert.True(!ProcessAudioSupport.WithoutKairos(a, On), "a Windows before build 20348");
+            Assert.True(!ProcessAudioSupport.WithoutKairos(a, On, On), "a Windows before build 20348");
             Assert.Equal(0, asked, "Windows is not asked when an earlier condition already says no");
         }
         finally

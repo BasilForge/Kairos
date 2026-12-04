@@ -122,6 +122,8 @@ public static class ShareSettingsTests
         Assert.Equal(@"D:\Clips\Shared\ELDEN RING 2026-10-12 21-04-55 (0.05-0.35).mp4", ShareFiles.CopyTarget(@"D:\Clips\Shared", clip, 5, 35, 0), "a cut");
         Assert.Equal(@"D:\Clips\Shared\ELDEN RING 2026-10-12 21-04-55 (4.30-5.00, 10 MB).mp4", ShareFiles.CopyTarget(@"D:\Clips\Shared", clip, 270, 300, 10), "a cut at a size");
         Assert.Equal(@"D:\Clips\Shared\ELDEN RING 2026-10-12 21-04-55 (1.00.00-1.02.30).mp4", ShareFiles.CopyTarget(@"D:\Clips\Shared", clip, 3600, 3750, 0), "past an hour");
+        Assert.Equal(@"D:\Clips\Shared\ELDEN RING 2026-10-12 21-04-55 (Kairos, 0.05-0.35).mp4",
+            ShareFiles.CopyTarget(@"D:\Clips\Shared", @"D:\Kairos\ELDEN RING 2026-10-12 21-04-55.mp4", 5, 35, 0), "one of that name outside its game's folder: its own copy");
         Assert.Equal(@"D:\Clips\Shared", ShareFiles.SharedIn(@"D:\Clips"), "the clips folder's Shared");
     }
 

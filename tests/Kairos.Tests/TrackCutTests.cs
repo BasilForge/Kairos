@@ -94,7 +94,7 @@ public static class TrackCutTests
             int micOwn = layout.PartitionTracks.ToList().IndexOf(mic);
             var p = EditProject.For(Five, info.Duration).SplitTrack(micOwn, 1).SplitTrack(micOwn, 2).WithTrackPieceLevel(micOwn, 1, 2, 0);
             var graph = EditGraph.Build(p, info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>(), layout);
-            var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40, nvencAvailable: true);
+            var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40);
             string saved = EditExporter.Export(Five, Path.Combine(dir, "o.mp4"), graph, plan, null, CancellationToken.None).Path;
             Assert.True(Peak(saved, mic, 1.2, 1.8) < 0.01, "the mic is silent there");
             Assert.True(Peak(saved, mic, 2.2, 2.8) > 0.01, "and heard after it");

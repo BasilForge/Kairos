@@ -86,8 +86,8 @@ public static class CameraMath
 
     /// <summary>
     /// The size ladder's next try after no picture at <paramref name="step"/> of <paramref name="count"/>: the next smaller
-    /// size, looked at 8 s later; after the last, the first again, looked at 30 s later (a busy camera is not asked every
-    /// few seconds).
+    /// size, looked at 8 s later; after the last, the first again, looked at five minutes later (a camera busy in another
+    /// app is not opened again every few seconds, nor written down each time: a day of it filled the log's room).
     /// </summary>
-    public static (int Step, int WaitSeconds) NextTry(int step, int count) => step + 1 < count ? (step + 1, 8) : (0, 30);
+    public static (int Step, int WaitSeconds) NextTry(int step, int count) => step + 1 < count ? (step + 1, 8) : (0, 300);
 }

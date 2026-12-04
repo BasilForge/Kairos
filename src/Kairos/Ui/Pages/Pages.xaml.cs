@@ -471,13 +471,10 @@ public partial class AudioPage : UserControl
             AddSourceMenu(vm, (Button)sender).IsOpen = true;
     }
 
-    /// <summary>
-    /// "+ Add source": the apps open now, input devices, then playback devices (each list only when it has any). With
-    /// five sources already, only the line that says to remove one first.
-    /// </summary>
-    internal static ContextMenu AddSourceMenu(SettingsViewModel vm, System.Windows.FrameworkElement under) => vm.AudioSourcesFull
-        ? OptionsMenu(under, "audio.sourcesFull")
-        : OptionsMenu(under, "audio.addNone",
+    /// <summary>"+ Add source": the built-in rows that were removed, the apps open now, input devices, then playback devices (each list only when it has any).</summary>
+    internal static ContextMenu AddSourceMenu(SettingsViewModel vm, System.Windows.FrameworkElement under) =>
+        OptionsMenu(under, "audio.addNone",
+            (null, vm.AddBuiltIns, vm.AddBuiltInCommand),
             ("audio.addApps", vm.AddAudioApps, vm.AddAudioAppCommand),
             ("audio.addDevices", vm.AddAudioDevices, vm.AddAudioDeviceCommand),
             ("audio.addOutputs", vm.AddAudioOutputs, vm.AddAudioOutputCommand));
@@ -496,7 +493,11 @@ public partial class AudioPage : UserControl
             if (title != null)
                 menu.Items.Add(new MenuItem { Header = App.Text.Get(title), IsEnabled = false });
             foreach (var o in options)
-                menu.Items.Add(new MenuItem { Header = o.Label, Command = command, CommandParameter = o.Value });
+                menu.Items.Add(new MenuItem
+                {
+                    Header = o.Label, Command = command, CommandParameter = o.Value,
+                    Icon = o.Glyph == null ? null : new PhIcon { Kind = o.Glyph, Size = 16 },
+                });
         }
         if (menu.Items.Count == 0)
             menu.Items.Add(new MenuItem { Header = App.Text.Get(none), IsEnabled = false });

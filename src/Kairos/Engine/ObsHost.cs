@@ -10,7 +10,7 @@ public sealed record VideoConfig(int BaseW, int BaseH, int OutW, int OutH, int F
 /// <summary>What a DXGI copy of a screen gives: it copies, it is refused (the lock screen), or the screen is out of reach.</summary>
 public enum DxgiProbe { Copies, Refused, Unreachable }
 
-public sealed record MonitorInfo(string Id, string Name, int Width, int Height, bool Primary);
+public sealed record MonitorInfo(string Id, string Name, int Width, int Height, bool Primary, int Hz = 0);
 
 /// <summary>Owns the process-wide libobs instance.</summary>
 public static partial class ObsHost

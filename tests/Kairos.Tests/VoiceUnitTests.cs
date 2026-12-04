@@ -289,6 +289,8 @@ public static class VoiceUnitTests
         }
         var separate = With(AudioLayout.Separate, mic: false);
         Assert.Equal(false, SettingsDiff.NeedsRebuild(separate, Changed(separate, s => s.Voice.Enabled = true)), "separate rows: the microphone row is there");
+        var noRow = Changed(separate, s => s.Audio.Sources.RemoveAll(r => r.Kind == AudioSourceKind.Microphone));
+        Assert.Equal(true, SettingsDiff.NeedsRebuild(noRow, Changed(noRow, s => s.Voice.Enabled = true)), "separate rows, the Microphone row removed: Smart Save opens its own");
         var recorded = With(AudioLayout.Together, mic: true);
         Assert.Equal(false, SettingsDiff.NeedsRebuild(recorded, Changed(recorded, s => s.Voice.Enabled = true)), "together, microphone recorded: its source is there");
         var noMic = With(AudioLayout.Together, mic: false);

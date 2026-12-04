@@ -178,6 +178,24 @@ public static class UiRefreshTests
         Assert.Equal(5, vm.PresetLevel, "p6 and p7 turn NVIDIA's look-ahead on, which a game holding the card starves: never");
     });
 
+    /// <summary>The encoder speed reaches every encoder (NVIDIA's, AMD's, Intel's and the CPU's): it showed for NVIDIA only.</summary>
+    [Test]
+    public static void Encoder_speed_shows_for_every_card()
+    {
+        var page = System.Xml.Linq.XElement.Load(EditorLayoutTests.SourceFile("Ui", "Pages", "QualityPage.xaml"));
+        var slider = page.Descendants().Single(e => e.Name.LocalName == "Slider" && (string?)e.Attribute("Value") == "{Binding PresetLevel}");
+        Assert.True(slider.AncestorsAndSelf().All(e => e.Attribute("Visibility") == null), "nothing hides the slider");
+        Assert.True(slider.Parent!.ElementsBeforeSelf().Last().Attribute("Visibility") == null, "nor its divider");
+    }
+
+    /// <summary>
+    /// Shown on every PC now, under the CPU-only note "Your graphics card can't record": on the processor's x264 a faster
+    /// speed eases the processor, so its tip names the PC, not the card.
+    /// </summary>
+    [Test]
+    public static void The_speed_tip_holds_on_a_pc_that_records_on_its_processor() => LanguageTests.WithLanguage("en", () =>
+        Assert.True(!Text.Get("quality.encoderPresetTip").Contains("graphics card", StringComparison.OrdinalIgnoreCase), Text.Get("quality.encoderPresetTip")));
+
     /// <summary>
     /// NVIDIA's p6 and p7 presets turn look-ahead on (libobs keeps the preset's), which a game holding an RTX 30 card
     /// starved: 55-86 % of the frames skipped and frozen clips, gone at p5 (a user's report, 1.1.0). Settings from before

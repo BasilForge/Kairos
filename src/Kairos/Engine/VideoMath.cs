@@ -15,9 +15,9 @@ public static class VideoMath
         return (w & ~1, targetH & ~1);
     }
 
-    /// <summary>The monitor with <paramref name="id"/>, else the primary, else the first.</summary>
+    /// <summary>The monitor with <paramref name="id"/> (any case, as <see cref="App.Displays.Pick"/> reads it), else the primary, else the first.</summary>
     public static MonitorInfo? PickMonitor(IReadOnlyList<MonitorInfo> monitors, string? id) =>
-        monitors.FirstOrDefault(m => m.Id == id)
+        monitors.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase))
         ?? monitors.FirstOrDefault(m => m.Primary)
         ?? monitors.FirstOrDefault();
 

@@ -144,11 +144,11 @@ public static class FilterFiles
             WriteManifest(manifestPath, placed); // at once: a failure below must not leave our DLL looking like another mod's
             Directory.CreateDirectory(Path.Combine(folder, Folder));
             CopyIfChanged(Path.Combine(assets, Effect), Path.Combine(folder, effect));
-            WriteAtomic(Path.Combine(folder, Config), ConfigText(kairosExe, toggleKey));
+            WholeFile.Write(Path.Combine(folder, Config), ConfigText(kairosExe, toggleKey));
             // The user's look is kept; the one with no effect (taken off while the game ran) is never theirs
             string preset = Path.Combine(folder, Preset);
             if (!File.Exists(preset) || File.ReadAllText(preset) == NoEffect)
-                WriteAtomic(preset, values.PresetText());
+                WholeFile.Write(preset, values.PresetText());
             WriteManifest(manifestPath, placed);
             return true;
         }
@@ -178,7 +178,7 @@ public static class FilterFiles
             return;
         Directory.CreateDirectory(Path.Combine(folder, Folder));
         CopyIfChanged(Path.Combine(assets, Effect), Path.Combine(folder, Folder, Effect));
-        WriteAtomic(Path.Combine(folder, Preset), values.PresetText());
+        WholeFile.Write(Path.Combine(folder, Preset), values.PresetText());
     }
 
     /// <summary>Scroll Lock or the key the user chose, written into the settings the copy reads at the game's start.</summary>
@@ -186,7 +186,7 @@ public static class FilterFiles
     {
         string folder = Path.GetDirectoryName(exe)!;
         if (File.Exists(Path.Combine(folder, Manifest)))
-            WriteAtomic(Path.Combine(folder, Config), ConfigText(kairosExe, toggleKey));
+            WholeFile.Write(Path.Combine(folder, Config), ConfigText(kairosExe, toggleKey));
     }
 
     /// <summary>
@@ -210,7 +210,7 @@ public static class FilterFiles
             placed.Files.Remove(theirs); // another mod's DLL under our name since: left where it is
         bool held = placed.Files.Any(f => ProxyNames.Contains(f, StringComparer.OrdinalIgnoreCase) && !TryDelete(Path.Combine(folder, f)));
         if (held && placed.Files.Contains(Preset, StringComparer.OrdinalIgnoreCase))
-            WriteAtomic(Path.Combine(folder, Preset), NoEffect);
+            WholeFile.Write(Path.Combine(folder, Preset), NoEffect);
         bool all = !held;
         foreach (string name in placed.Files.Concat(Logs(folder)).ToList())
             if (held && name.Equals(Preset, StringComparison.OrdinalIgnoreCase))
@@ -294,24 +294,7 @@ public static class FilterFiles
         return placed.Wrote is { } wrote ? hash == wrote : PlacedBeforeHashes.Contains(hash);
     }
 
-    static void WriteManifest(string path, Placed placed) => WriteAtomic(path, JsonSerializer.Serialize(placed, new JsonSerializerOptions { WriteIndented = true }));
-
-    /// <summary>
-    /// A new file put in place whole, so the running game never reads half of it (tried again while it reads the old one);
-    /// on the disk before the swap, so a power cut never leaves a list of zeros that loses track of what Kairos put there.
-    /// </summary>
-    static void WriteAtomic(string path, string text)
-    {
-        string temp = path + ".new";
-        using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-        using (var writer = new StreamWriter(file))
-            writer.Write(text);
-        HeldFile.Retry(() =>
-        {
-            File.Move(temp, path, overwrite: true);
-            return true;
-        });
-    }
+    static void WriteManifest(string path, Placed placed) => WholeFile.Write(path, JsonSerializer.Serialize(placed, new JsonSerializerOptions { WriteIndented = true }));
 
     static void CopyIfChanged(string from, string to)
     {

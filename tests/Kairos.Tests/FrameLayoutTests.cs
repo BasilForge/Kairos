@@ -173,4 +173,14 @@ public static class FrameLayoutTests
         Assert.True(box.X >= window.X && box.Right <= window.Right + 1e-9, $"inside the window: {box} in {window}");
         Assert.Near(0.1 * window.Width, box.Width, 1e-9, "a frame's share of the window");
     }
+
+    [Test]
+    public static void A_hidden_blur_track_is_not_blurred_in_the_preview()
+    {
+        var blur = new BlurItem(Guid.NewGuid(), 0, 5, new Rect(0.5, 0.5, 0.1, 0.1));
+        var p = Tracks.Packed(EditProject.For("c.mp4", 30)).With(blur);
+        Assert.Equal(1, EditorPlayback.BlursOnSource(p, 1, Wide).Count(), "shown at first");
+        var hidden = Tracks.WithTrack(p, p.Tracks.Single(t => t.Family == TrackFamily.Blur) with { Hidden = true });
+        Assert.Equal(0, EditorPlayback.BlursOnSource(hidden, 1, Wide).Count(), "the saved video leaves a hidden track's blur out: so does the preview");
+    }
 }

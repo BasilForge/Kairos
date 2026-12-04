@@ -14,7 +14,7 @@ public static class EditMotionTests
     {
         var info = ClipTranscoder.Probe(p.Source);
         var graph = EditGraph.Build(p, info.Width, info.Height, info.Fps, info.AudioStreams, overlays ?? new Dictionary<Guid, Overlay>());
-        var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, 60, 22, 40, nvencAvailable: true);
+        var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, 60, 22, 40);
         return EditExporter.Export(p.Source, Path.Combine(dir, Guid.NewGuid().ToString("N") + ".mp4"), graph, plan, null, CancellationToken.None).Path;
     }
 

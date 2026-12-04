@@ -35,7 +35,7 @@ public static class Displays
     /// <summary>
     /// What a pipeline was built for: the captured screen (the primary one when none is chosen), its id and its own mode
     /// (<see cref="Mode"/>: a game's exclusive full screen keeps the key) and whether it is in Windows HDR (<paramref name="hdr"/>:
-    /// the clip records HDR then); "none" when the chosen screen is gone (<see cref="Pick"/>).
+    /// with HDR clips on the clip records HDR then); "none" when the chosen screen is gone (<see cref="Pick"/>).
     /// </summary>
     public static string Key(IReadOnlyList<Screen> screens, Func<string, (int W, int H, int Hz)> mode, string? monitorId, Func<string, bool>? hdr = null) =>
         Pick(screens, monitorId) is { } s ? $"{s.Device} {s.MonitorId} {mode(s.Device)}{(hdr?.Invoke(s.Device) == true ? " HDR" : "")}" : "none";

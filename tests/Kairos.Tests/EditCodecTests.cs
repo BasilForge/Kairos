@@ -98,7 +98,7 @@ public static class EditCodecTests
         {
             var info = ClipTranscoder.Probe(source);
             var graph = EditGraph.Build(EditProject.For(source, info.Duration), info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>(), TrackLayout.Of(info));
-            var plan = EncoderPresets.Plan(VideoCodec.Hevc, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40, nvencAvailable: true);
+            var plan = EncoderPresets.Plan(VideoCodec.Hevc, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40);
             var made = EditExporter.Export(source, hevc, graph, plan, null, CancellationToken.None, "hevc");
             if (!made.Encoder.StartsWith("hevc", StringComparison.Ordinal))
             {
@@ -137,7 +137,7 @@ public static class EditCodecTests
         {
             var info = ClipTranscoder.Probe(source);
             var graph = EditGraph.Build(EditProject.For(source, info.Duration), info.Width, info.Height, info.Fps, info.AudioStreams, new Dictionary<Guid, Overlay>(), TrackLayout.Of(info));
-            var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40, nvencAvailable: true);
+            var plan = EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40);
             foreach (string encoder in new[] { "h264_mf", "hevc_mf" })
             {
                 ShareResult made;

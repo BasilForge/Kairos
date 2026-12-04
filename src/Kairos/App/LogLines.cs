@@ -30,7 +30,7 @@ public static class LogLines
             ("only-gaming", OnOff(s.General.OnlyWhenGaming)),
             ("quality", v.Auto ? "auto"
                 : $"{EncoderCatalog.CodecName(v.Codec)} {v.Resolution} {v.Fps}fps {v.Quality}"
-                  + (v.Quality == QualityPreset.Custom ? $" cq{v.CustomCq} {v.CustomMbps}Mbps" : "")),
+                  + (v.Quality == QualityPreset.Custom ? $" cq{v.CustomCq} {v.CustomMbps}Mbps" : "") + (v.Hdr ? " hdr" : "")),
             ("replay", OnOff(r.Enabled)),
             ("length", $"{r.Seconds}s"),
             ("replay-store", r.OnDisk ? $"disk {r.DiskDrive ?? "auto"}" : "ram"),
@@ -212,6 +212,15 @@ public static class LogLines
     /// </summary>
     public static string ClipsFolder(string folder, bool fellBack, bool blocked = false) =>
         $"{(blocked ? "protected" : fellBack ? "fallback" : "chosen")} on {Drive(folder)}";
+
+    /// <summary>
+    /// The encoder's quality numbers on the "pipeline built" line: AMD's with the level and the cap AMF gets (its scale runs
+    /// the other way, <see cref="EncoderCatalog.AmfQvbrLevel"/>; <see cref="EncoderCatalog.AmfCapBps"/>) and, after the
+    /// lighter retry, that the cap no longer reaches it.
+    /// </summary>
+    public static string EncoderNumbers(EncoderChoice c, EncoderPlan p) => c.Vendor == EncoderVendor.Amd
+        ? $"cq={p.Cq} (AMF level {EncoderCatalog.AmfQvbrLevel(p.Cq, c.Codec)}) max={(c.NoBFrames ? "AMF's own (no cap)" : $"{EncoderCatalog.AmfCapBps(p, c.Codec) / 1000}kbps")}"
+        : $"cq={p.Cq} max={p.MaxBitrateKbps}kbps";
 
     /// <summary>A path's drive only ("D:"; "network" for a share).</summary>
     public static string Drive(string path) => Path.GetPathRoot(path) is { Length: > 0 } root

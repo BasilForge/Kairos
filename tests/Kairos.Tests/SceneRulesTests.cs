@@ -19,6 +19,31 @@ public static class SceneRulesTests
         Assert.Equal(CaptureMode.Screen, SceneRules.BuildMode(new CaptureSettings { Mode = CaptureMode.Game }), "Games before 1.2: games and screen");
     }
 
+    /// <summary>
+    /// Apps shows no screen picker: its canvas is the primary screen's, never the one Full screen keeps. A VALORANT player
+    /// had once picked his portrait LG there, so every Apps clip came out 810x1440 with the game a thin band in it.
+    /// </summary>
+    [Test]
+    public static void Apps_take_the_primary_screen_not_the_hidden_full_screen_choice()
+    {
+        const string lg = "id-lg";
+        var apps = new CaptureSettings { Mode = CaptureMode.Window, Apps = ["VALORANT:UnrealWindow:VALORANT-Win64-Shipping.exe"], MonitorId = lg };
+        var full = new CaptureSettings { Mode = CaptureMode.Screen, MonitorId = lg };
+        Assert.Equal("", SceneRules.CanvasScreen(apps), "Apps: the primary");
+        Assert.Equal("", SceneRules.CanvasScreen(new CaptureSettings { Mode = CaptureMode.Window, Apps = [], MonitorId = lg }), "Apps with no app chosen: the primary too");
+        Assert.Equal(lg, SceneRules.CanvasScreen(full), "Full screen: the screen chosen there");
+
+        List<MonitorInfo> screens =
+        [
+            new(lg, "LG FULL HD: 1080x1920 @ 2560,0", 1080, 1920, false),
+            new("id-samsung", "LS27AG55x: 2560x1440 @ 0,0 (Primary Monitor)", 2560, 1440, true),
+        ];
+        var canvas = VideoMath.PickMonitor(screens, SceneRules.CanvasScreen(apps))!;
+        Assert.Equal((2560, 1440), VideoMath.OutputSize(canvas.Width, canvas.Height, OutputResolution.P1440), "Apps at 1440p: the primary's 16:9, the game fills it");
+        var chosen = VideoMath.PickMonitor(screens, SceneRules.CanvasScreen(full))!;
+        Assert.Equal((810, 1440), VideoMath.OutputSize(chosen.Width, chosen.Height, OutputResolution.P1440), "Full screen on the LG: portrait, as chosen");
+    }
+
     /// <summary>"Only record while gaming" shows in Games and screen only, and only there does the replay wait for a game.</summary>
     [Test]
     public static void Only_while_gaming_waits_in_games_and_screen_only()

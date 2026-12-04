@@ -145,11 +145,23 @@ public static class CameraTests
     {
         Assert.Equal((1, 8), CameraMath.NextTry(0, 3), "the next smaller size, soon");
         Assert.Equal((2, 8), CameraMath.NextTry(1, 3), "the last size");
-        Assert.Equal((0, 30), CameraMath.NextTry(2, 3), "every size tried: the first again, 30 s later (another app may let it go)");
-        Assert.Equal((0, 30), CameraMath.NextTry(0, 1), "its own default alone: asked again every 30 s");
+        Assert.Equal((0, 300), CameraMath.NextTry(2, 3), "every size tried: the first again, five minutes later (another app may let it go)");
+        Assert.Equal((0, 300), CameraMath.NextTry(0, 1), "its own default alone: asked again every five minutes");
     }
 
     static string? First(params string[] sizes) => CameraMath.SizeLadder(sizes)[0];
 
     static string Ladder(params string[] sizes) => string.Join(" ", CameraMath.SizeLadder(sizes).Select(s => s ?? "default"));
+
+    [Test]
+    public static void A_camera_clip_that_never_came_lets_the_next_save_ask_again()
+    {
+        var coming = new System.Collections.Concurrent.ConcurrentQueue<long>();
+        var limit = TimeSpan.FromSeconds(30);
+        Assert.True(Kairos.Engine.CapturePipeline.CameraFree(coming, TimeSpan.Zero, limit), "none coming: asked");
+        coming.Enqueue(7);
+        Assert.True(!Kairos.Engine.CapturePipeline.CameraFree(coming, TimeSpan.FromSeconds(5), limit), "one still being written: not asked again");
+        Assert.True(Kairos.Engine.CapturePipeline.CameraFree(coming, TimeSpan.FromSeconds(31), limit), "asked longer ago than a save takes: it never came");
+        Assert.True(coming.IsEmpty, "its number goes, never onto the next camera clip");
+    }
 }

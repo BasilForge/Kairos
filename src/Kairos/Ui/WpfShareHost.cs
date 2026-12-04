@@ -1,6 +1,5 @@
 using System.Collections.Specialized;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using Kairos.Engine.Share;
@@ -90,21 +89,7 @@ public sealed class WpfShareHost(Action<ShareSettings> remember, Func<string> cl
             data.SetFileDropList(new StringCollection { file });
         if (!string.IsNullOrEmpty(text))
             data.SetText(text, TextDataFormat.UnicodeText);
-        // Another app can hold the clipboard for a moment; a few short retries cover it.
-        for (int attempt = 0; attempt < 5; attempt++)
-        {
-            try
-            {
-                Clipboard.SetDataObject(data, copy: true);
-                return true;
-            }
-            catch (COMException)
-            {
-                Thread.Sleep(60);
-            }
-        }
-        Engine.ObsLog.Warn("share: the clipboard stayed held by another app, nothing copied");
-        return false;
+        return PictureClipboard.Put(data);
     }
 
     public void Launch(string target) => App.ShellPaths.Open(target);
@@ -341,12 +326,11 @@ public sealed class WpfShareHost(Action<ShareSettings> remember, Func<string> cl
 
     public void SaveLinks(IReadOnlyList<SharedLink> links)
     {
-        string path = ShareLinks.DefaultPath, temp = path + ".tmp";
+        string path = ShareLinks.DefaultPath;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(temp, ShareLinks.Format(links));
-            File.Move(temp, path, overwrite: true);
+            Engine.WholeFile.Write(path, ShareLinks.Format(links));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

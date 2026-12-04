@@ -211,7 +211,7 @@ public static class WordCaptionTests
             }
         });
         var graph = EditGraph.Build(p, info.Width, info.Height, info.Fps, info.AudioStreams, pngs, TrackLayout.Of(info));
-        var plan = Engine.EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40, nvencAvailable: true);
+        var plan = Engine.EncoderPresets.Plan(VideoCodec.H264, QualityPreset.High, info.Width, info.Height, (int)Math.Round(info.Fps), 22, 40);
         string saved = EditExporter.Export(clip, Path.Combine(dir, "words.mp4"), graph, plan, null, default).Path;
         Assert.Near(info.Duration, ClipTranscoder.Probe(saved).Duration, 0.15, "the whole clip, 120 word pictures in it");
     }

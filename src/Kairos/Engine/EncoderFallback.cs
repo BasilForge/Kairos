@@ -7,7 +7,18 @@ namespace Kairos.Engine;
 public sealed class EncoderFallback
 {
     readonly List<string> _excluded;
-    readonly List<string> _noBFrames;
+    /// <summary>
+    /// NVIDIA's encoders tried without B-frames this run: never kept, as one passing failure (a full graphics card memory,
+    /// a driver reset) cost B-frames until the driver changed. A card before Turing has none in HEVC by its name
+    /// (<see cref="SmartSetup.Limited"/>).
+    /// </summary>
+    readonly List<string> _noBFrames = [];
+    readonly List<string> _noHdr;
+    /// <summary>
+    /// AMD's encoders tried without their bitrate cap this run (<see cref="EncoderCatalog.RetriesLighter"/>): never kept, as one
+    /// failed start (a driver reset, a busy card) would leave every later clip at AMF's own 30 Mbps peak.
+    /// </summary>
+    readonly List<string> _lighterThisRun = [];
     /// <summary>When each encoder was left out this run, and how often each was tried again (<see cref="Forgive"/>).</summary>
     readonly Dictionary<string, DateTime> _excludedAt = [];
     readonly Dictionary<string, int> _retries = [];
@@ -18,19 +29,20 @@ public sealed class EncoderFallback
 
     /// <summary>
     /// What failed on this PC before (kept with its hardware), so it is not tried again at each start. A failure this run
-    /// is left out for this run only (the keeper decides what it keeps); B-frame failures go into the keeper's list.
+    /// is left out for this run only (the keeper decides what it keeps); an encoder that could not start in HDR goes into
+    /// the keeper's list (<see cref="App.HardwareState.NoHdr"/>), so the next launch records SDR on it from the start.
     /// </summary>
-    public EncoderFallback(IEnumerable<string> failed, List<string> noBFrames)
+    public EncoderFallback(IEnumerable<string> failed, List<string> noHdr)
     {
         _excluded = [.. failed];
-        _noBFrames = noBFrames;
+        _noHdr = noHdr;
     }
 
-    /// <summary>The encoders that failed with B-frames.</summary>
-    public IReadOnlyCollection<string> WithoutBFrames => _noBFrames;
+    /// <summary>The encoders that failed with B-frames this run (AMD's: with its cap too).</summary>
+    public IReadOnlyCollection<string> WithoutBFrames => [.. _noBFrames, .. _lighterThisRun];
 
     /// <summary>The encoder failed with B-frames once: it is tried again without them.</summary>
-    public bool NoBFrames(string id) => _noBFrames.Contains(id);
+    public bool NoBFrames(string id) => _noBFrames.Contains(id) || _lighterThisRun.Contains(id);
 
     /// <summary>The ids that failed, in order.</summary>
     public IReadOnlyList<string> Excluded => _excluded;
@@ -38,25 +50,32 @@ public sealed class EncoderFallback
     /// <summary>The encoder ids still worth picking from.</summary>
     public IReadOnlyList<string> Usable(IReadOnlyList<string> ids) => [.. ids.Where(id => !_excluded.Contains(id))];
 
-    /// <summary>An HDR clip could not start this session (a card without 10-bit encoding): SDR as before, said nowhere.</summary>
-    public bool NoHdr { get; private set; }
+    /// <summary>An HDR clip could not start on <paramref name="id"/> (a card without 10-bit encoding): SDR on it, said on the Status page.</summary>
+    public bool NoHdr(string id) => _noHdr.Contains(id);
+
+    /// <summary>The encoders that could not start in HDR, here or in a run before (<see cref="HdrVideo.TenBit"/> skips them).</summary>
+    public IReadOnlyCollection<string> WithoutHdr => _noHdr;
 
     /// <summary>
     /// Notes that <paramref name="id"/> could not start: true when another try is worth it, first the same encoder without
-    /// B-frames when it had them (an NVENC card before Turing), then in SDR when it was <paramref name="hdr"/>, then the next encoder.
+    /// B-frames when it had them (NVIDIA's; AMD's without its cap too), for this run, then in SDR when it was
+    /// <paramref name="hdr"/> (kept, unless it fails in SDR too), then the next encoder.
     /// </summary>
     public bool Failed(string id, bool withBFrames = false, bool hdr = false, DateTime? now = null)
     {
-        if (withBFrames && !_noBFrames.Contains(id))
+        if (withBFrames && !NoBFrames(id))
         {
-            _noBFrames.Add(id);
+            (EncoderCatalog.ById(id).Vendor == EncoderVendor.Amd ? _lighterThisRun : _noBFrames).Add(id);
             return true;
         }
-        if (hdr && !NoHdr)
+        _lighterThisRun.Remove(id); // it failed without its cap too, so the cap was not why: the next try has it again
+        if (hdr && !NoHdr(id))
         {
-            NoHdr = true;
+            _noHdr.Add(id);
             return true;
         }
+        if (!hdr)
+            _noHdr.Remove(id); // it failed in SDR too, so HDR was not why (a full card, NVENC's session limit): HDR again next launch
         if (id == EncoderCatalog.X264 || _excluded.Contains(id))
             return false;
         _excluded.Add(id);
@@ -85,7 +104,7 @@ public sealed class EncoderFallback
     /// <summary>
     /// The encoders left out this run long enough ago may be picked again (a driver reset or a full graphics card passes;
     /// a run used to stay on x264 until Kairos restarted). True when one may. Those that failed in earlier runs wait for
-    /// the kept state's week; B-frame and HDR limits stay for the run.
+    /// the kept state's week; B-frame limits stay for the run, HDR ones with the hardware.
     /// </summary>
     public bool Forgive(DateTime now)
     {

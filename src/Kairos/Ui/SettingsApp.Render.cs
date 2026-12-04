@@ -385,21 +385,33 @@ public static partial class SettingsApp
                     : new Engine.Voice.VoiceStatus(true, false, "enrolling", 1, "voice.err.different", null, false, 0.06),
             };
         // status idle|recording|record-paused|ready: before a recording, during one, paused, or instant replay off;
-        // notice-noapp|notice-gone|notice-nvidia|notice-camera: idle, saying why the full screen is recorded, the driver is old or
-        // the camera gives no picture (made-up figures).
+        // notice-noapp|notice-gone|notice-nopicture|notice-nvidia|notice-camera: idle, saying why the full screen is recorded, the
+        // driver is old or the camera gives no picture (made-up figures); encoder-amd|encoder-cpu: an AMD card encodes, or its
+        // encoder could not start and the CPU records.
         string? notice = voiceState switch
         {
             "notice-noapp" => "status.captureNoApp",
             "notice-gone" => "status.captureGone",
+            "notice-nopicture" => "status.captureNoPicture",
             _ => null,
         };
-        if (voiceState is "recording" or "record-paused" or "ready" or "idle" or "notice-nvidia" or "notice-camera" || notice != null)
+        if (voiceState is "recording" or "record-paused" or "ready" or "idle" or "notice-nvidia" or "notice-camera" or "encoder-amd" or "encoder-cpu" || notice != null)
         {
             bool recording = voiceState is "recording" or "record-paused";
-            var engine = new Engine.EngineStatus(voiceState != "ready", recording, 60, 0, 0, 1000, 300, 300,
-                "obs_nvenc_av1_tex", 2560, 1440, 729, 600, @"D:\Clips", false, null,
+            var (encoderId, w, h, fps) = voiceState switch
+            {
+                "encoder-amd" => ("h264_texture_amf", 1920, 1080, 60),
+                "encoder-cpu" => (Engine.EncoderCatalog.X264, 1920, 1080, 30),
+                _ => ("obs_nvenc_av1_tex", 2560, 1440, 60),
+            };
+            var engine = new Engine.EngineStatus(voiceState != "ready", recording, fps, 0, 0, 1000, 300, 300,
+                encoderId, w, h, 729, 600, @"D:\Clips", false, null,
                 voiceState == "record-paused", 754, 1_300_000_000, notice, NvidiaNote: voiceState == "notice-nvidia" ? "status.nvidiaDriver" : null,
-                CameraBusy: voiceState == "notice-camera");
+                CameraBusy: voiceState == "notice-camera",
+                EncoderGpu: voiceState == "encoder-cpu" ? null : voiceState == "encoder-amd" ? "AMD Radeon RX 6750 XT" : "NVIDIA GeForce RTX 4070",
+                CardFailed: voiceState == "encoder-cpu");
+            if (voiceState is "encoder-amd" or "encoder-cpu")
+                caps = new CapsDto([], [], [], [], ["h264_texture_amf", "h265_texture_amf", "obs_x264"], "32.2.2", RefreshHz: 60);
             status = new StatusDto(engine, @"D:\Clips\Desktop\Desktop 2026-10-14 20-37-26.mp4", null, false, false, AppInfo.Version);
             if (voiceState == "ready")
                 vm.SeedReplay(false);
@@ -492,9 +504,13 @@ public static partial class SettingsApp
         // together-arctis and together-astro have a headset whose Chat device takes Discord, Default on its Game device.
         bool audioState = page == "audio" && voiceState is "separate" or "separate-full" or "separate-full-add" or "separate-new" or "together" or "together-sonar"
             or "together-goxlr" or "separate-goxlr" or "separate-add" or "separate-rode" or "separate-rode-add" or "separate-failed"
-            or "together-bluetooth" or "separate-bluetooth" or "together-arctis" or "together-astro";
+            or "together-bluetooth" or "separate-bluetooth" or "together-arctis" or "together-astro" or "separate-mixer" or "separate-mixer-add";
         if (audioState)
         {
+            // separate-mixer: a Wave Link 3 user's eight rows (the microphone's More open, a whole-mix input, the default playback
+            // device, a shared Track 4, a mixer app, Other sounds with its apps); separate-mixer-add: the same minus the
+            // microphone and the output row, "+ Add source" open.
+            bool mixer = voiceState is "separate-mixer" or "separate-mixer-add";
             bool goxlr = voiceState is "together-goxlr" or "separate-goxlr";
             bool rode = voiceState is "separate-rode" or "separate-rode-add";
             var made = new AppSettings();
@@ -505,6 +521,24 @@ public static partial class SettingsApp
                 made.Audio.Sources.Add(new AudioSource { Id = "app:spotify", Kind = AudioSourceKind.App, Target = "Spotify", Label = "Spotify", Volume = 0.6, Muted = true });
             if (goxlr)
                 made.Audio.SelectMic("goxlr-mix");
+            if (mixer)
+            {
+                made.Audio.SelectMic("wave3");
+                made.Audio.Sources =
+                [
+                    new() { Id = "mic", Kind = AudioSourceKind.Microphone, NoiseSuppression = true, NoiseGate = true, OffsetMs = -120 },
+                    new() { Id = "game", Kind = AudioSourceKind.Game },
+                    new() { Id = "discord", Kind = AudioSourceKind.Discord, Track = 4 },
+                    new() { Id = "input:wl-mix", Kind = AudioSourceKind.Input, Target = "wl-mix", Label = "Stream Mix (Elgato Virtual Audio)" },
+                    new() { Id = "output:realtek", Kind = AudioSourceKind.Output, Target = "realtek", Label = "Speakers (Realtek(R) Audio)" },
+                    new() { Id = "app:spotify", Kind = AudioSourceKind.App, Target = "Spotify", Label = "Spotify", Track = 4 },
+                    new() { Id = "app:wavelink", Kind = AudioSourceKind.App, Target = "WaveLink", Label = "WaveLink" },
+                    new() { Id = "other", Kind = AudioSourceKind.OtherSounds },
+                ];
+                if (voiceState == "separate-mixer-add")
+                    made.Audio.Sources.RemoveAll(r => r.Kind is AudioSourceKind.Microphone or AudioSourceKind.Output);
+                SettingsViewModel.OpenApps = () => [new("Chatterino", "chatterino"), new("Elgato Wave Link", "Elgato Wave Link"), new("Steam", "steam")];
+            }
             if (voiceState == "separate-add")
             {
                 made.Audio.SelectMic("mini-chatmic");
@@ -556,6 +590,15 @@ public static partial class SettingsApp
                         new("Monitor 1 (NVIDIA High Definition Audio)", "monitor1"), new("Monitor 2 (NVIDIA High Definition Audio)", "monitor2")],
                     DefaultSpeaker = "rode-main",
                 };
+            if (mixer)
+                caps = caps with
+                {
+                    Mics = [new("Default", "default"), new("Microphone (Elgato Wave:3)", "wave3"), new("Stream Mix (Elgato Virtual Audio)", "wl-mix"),
+                        new("Microphone (DroidCam Audio)", "droidcam")],
+                    Speakers = [new("Default", "default"), new("Speakers (Realtek(R) Audio)", "realtek"), new("Headphones (Elgato Wave:3)", "wave3-out"),
+                        new("Monitor 1 (NVIDIA High Definition Audio)", "monitor1")],
+                    DefaultSpeaker = "realtek",
+                };
             if (voiceState is "together-bluetooth" or "separate-bluetooth")
                 caps = caps with
                 {
@@ -578,7 +621,9 @@ public static partial class SettingsApp
             status = new StatusDto(new Engine.EngineStatus(true, false, 60, 0, 0, 1000, 300, 300, "obs_nvenc_av1_tex", 2560, 1440,
                 700, 600, @"D:\Clips", false, null, QuietAudioRows: voiceState == "separate-rode" ? ["game", "discord", "other"] : ["discord", "app:brave"],
                 AudioRowsHeardOn: voiceState == "separate-rode" ? new Dictionary<string, string> { ["game"] = "rode-main", ["discord"] = "rode-chat" } : null,
-                FailedAudioRows: voiceState == "separate-failed" ? ["game"] : null), null, null, false, false, AppInfo.Version);
+                FailedAudioRows: voiceState == "separate-failed" ? ["game"] : null,
+                // "Elgato Wave Link", not "WaveLink": the app row of that name takes it out of Other sounds' list
+                OtherApps: mixer ? [new("brave", true), new("chrome", true), new("Elgato Wave Link", false)] : null), null, null, false, false, AppInfo.Version);
         }
         // capture camera: the Camera card on, a round camera in a corner, its own file kept (made-up camera list).
         if (page == "capture" && voiceState == "camera")
@@ -1294,7 +1339,7 @@ public static partial class SettingsApp
             root = DropperPicture();
         // share-copysizes: Copy's sizes as they open under it; audio separate-add: "+ Add source" open (popups: drawn over
         // the page here, once it is laid out).
-        bool addSource = page == "audio" && voiceState is "separate-add" or "separate-rode-add" or "separate-full-add";
+        bool addSource = page == "audio" && voiceState is "separate-add" or "separate-rode-add" or "separate-full-add" or "separate-mixer-add";
         bool addMedia = page.StartsWith("editor", StringComparison.Ordinal) && page.Contains("-addmedia", StringComparison.Ordinal); // Simple's Add media open
         // general[-min] theme-first|theme-second: the Theme card's first or second circle with its picker open under it.
         bool themePicker = page.Replace("-min", "") == "general" && voiceState is "theme-first" or "theme-second";
@@ -1319,7 +1364,7 @@ public static partial class SettingsApp
         // The audio states are as tall as their whole page, so every row shows; <page> tall: any page's whole length.
         var size = (page.StartsWith("editor", StringComparison.Ordinal) || page is "status-990" or "status-720") && EditorScreen(page) is { } screen ? screen
             : page.EndsWith("-min", StringComparison.Ordinal) ? new Size(window.MinWidth, Environment.GetEnvironmentVariable("KAIROS_RENDER_TALL") == "1" ? 1500 : window.MinHeight) // TALL: the smallest width, the page's whole length
-            : new Size(window.Width, audioState ? 1240 : voiceState is "tall" or "cloud" or "camera" or "apps" or "apps-win10" or "disk" or "colours" ? 1500
+            : new Size(window.Width, audioState ? (voiceState is "separate-mixer" or "separate-mixer-add" ? 2600 : 1240) : voiceState is "tall" or "cloud" or "camera" or "apps" or "apps-win10" or "disk" or "colours" ? 1500
                 : voiceState == "filters" ? 2100 : voiceState == "achievements" ? 2000 : window.Height);
         for (int i = 0; i < 12; i++)
         {
@@ -1328,6 +1373,18 @@ public static partial class SettingsApp
             border.UpdateLayout();
             Pump();
             Thread.Sleep(150);
+        }
+        // audio separate-mixer: the microphone row's More open (the Expander is the page's own, nothing binds its state).
+        if (page == "audio" && voiceState == "separate-mixer" && FindChild<System.Windows.Controls.Expander>(root) is { } more)
+        {
+            more.IsExpanded = true;
+            for (int i = 0; i < 4; i++)
+            {
+                border.Measure(size);
+                border.Arrange(new Rect(size));
+                border.UpdateLayout();
+                Pump();
+            }
         }
         // The picture of a video over the picture, asked for by the first drawing above: waited for (two seconds at most), then drawn.
         if ((overArrived || Edit.OverVideo.Open > 0) && FindChild<Edit.EditCanvas>(root) is { } overCanvas)

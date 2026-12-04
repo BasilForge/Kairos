@@ -32,9 +32,10 @@ public static class GameFollow
 /// window thread and handed to <paramref name="apply"/> on it. Only made for that layout: nothing runs otherwise.
 /// </summary>
 /// <param name="captured">Apps: the chosen app's window recorded now.</param>
-/// <param name="apply">Each row's processes, the named rows heard on a device row instead (row id, device id), and the rows
-/// whose app plays on another device than Windows' default one.</param>
-public sealed class AudioWatcher(Func<AppSettings> settings, Action<IReadOnlyDictionary<string, uint[]>, IReadOnlyDictionary<string, string>, IReadOnlySet<string>> apply,
+/// <param name="apply">Each row's processes, the named rows heard on a device row instead (row id, device id), the rows
+/// whose app plays on another device than Windows' default one, and the apps Other sounds hears or leaves out.</param>
+public sealed class AudioWatcher(Func<AppSettings> settings,
+    Action<IReadOnlyDictionary<string, uint[]>, IReadOnlyDictionary<string, string>, IReadOnlySet<string>, IReadOnlyList<OtherApp>> apply,
     Func<string?> captured)
     : IDisposable
 {
@@ -88,12 +89,22 @@ public sealed class AudioWatcher(Func<AppSettings> settings, Action<IReadOnlyDic
                 : GameSound.Follow(following, filling, windowed, running.Contains);
             var onOutputs = _onOutputs.Update(onRows?.Playing, onRows?.Idle, onRows?.PlayingElsewhere, onRows?.PlayingOnMain);
             var heardOn = new Dictionary<string, string>();
-            var assignment = AudioPartition.AssignKeeping(_kept, processes, withSound, new PartitionInput(followed.Pid, s.Audio.Sources, ProcessList.SelfName, onOutputs),
-                ProcessList.StartedAt, heardOn, pid => ForegroundApp.ImagePath((int)pid));
+            var input = new PartitionInput(followed.Pid, s.Audio.Sources, ProcessList.SelfName, onOutputs, s.Audio.LeavesOut);
+            var seen = new HashSet<uint>(); // what AssignKeeping looks at, before it changes _kept
+            // Each process opened once a tick, though both partitions below ask.
+            var started = new Dictionary<uint, long?>();
+            var paths = new Dictionary<uint, string?>();
+            Func<uint, long?> startedAt = pid => started.TryGetValue(pid, out var at) ? at : started[pid] = ProcessList.StartedAt(pid);
+            Func<uint, string?> pathOf = pid => paths.TryGetValue(pid, out var path) ? path : paths[pid] = ForegroundApp.ImagePath((int)pid);
+            var assignment = AudioPartition.AssignKeeping(_kept, processes, withSound, input, startedAt, heardOn, pathOf, seen);
+            var otherId = s.Audio.Sources.FirstOrDefault(r => r.Kind == AudioSourceKind.OtherSounds)?.Id;
+            var otherApps = otherId == null ? [] // no Other sounds row: none it hears, none left out of it
+                : OtherApps.List(processes, seen, assignment.GetValueOrDefault(otherId, []),
+                    OtherApps.LeftOut(processes, seen, input, assignment, startedAt, pathOf), ProcessList.SelfName);
             if (followed.Pid != 0 && _map.Note(followed.Pid, processes, sessions, assignment, s.Audio.Sources, ProcessList.SelfName,
                     CoreAudio.DefaultRenderId(), CoreAudio.DefaultCallsId()) is { } map)
                 Engine.ObsLog.Info(map);
-            return (followed, assignment, heardOn, offDefault: RowFallback.OffDefault(assignment, processes, byDefault.OnDefault, byDefault.Elsewhere));
+            return (followed, assignment, heardOn, offDefault: RowFallback.OffDefault(assignment, processes, byDefault.OnDefault, byDefault.Elsewhere), otherApps);
         }).ContinueWith(t =>
         {
             ui?.Post(_ =>
@@ -102,7 +113,7 @@ public sealed class AudioWatcher(Func<AppSettings> settings, Action<IReadOnlyDic
                 if (t.IsCompletedSuccessfully)
                 {
                     _followed = t.Result.followed;
-                    apply(t.Result.assignment, t.Result.heardOn, t.Result.offDefault);
+                    apply(t.Result.assignment, t.Result.heardOn, t.Result.offDefault, t.Result.otherApps);
                 }
                 else if (t.Exception is { } e)
                     Engine.ObsLog.Warn($"audio watcher: {e.GetBaseException().Message}");

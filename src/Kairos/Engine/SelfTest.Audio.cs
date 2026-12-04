@@ -38,7 +38,7 @@ public static partial class SelfTest
         CoreAudio.IMMDevice device;
         Marshal.ThrowExceptionForHR(deviceId != null
             ? enumerator.GetDevice(deviceId, out device)
-            : enumerator.GetDefaultAudioEndpoint(CoreAudio.Render, CoreAudio.Multimedia, out device));
+            : enumerator.GetDefaultAudioEndpoint(CoreAudio.Render, CoreAudio.Console, out device)); // the one DefaultRenderId names
         Guid iid = typeof(CoreAudio.IAudioClient).GUID;
         Marshal.ThrowExceptionForHR(device.Activate(ref iid, CoreAudio.ClsctxAll, IntPtr.Zero, out object activated));
         var client = (CoreAudio.IAudioClient)activated;

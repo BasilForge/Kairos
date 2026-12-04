@@ -201,6 +201,9 @@
                                 Visibility="{Binding ShotView, Converter={StaticResource EqVis}, ConverterParameter=enrolling}"/>
                 <ContentControl Margin="0,14,0,0" Content="{Binding}" ContentTemplate="{StaticResource Testing}" Focusable="False"
                                 Visibility="{Binding ShotView, Converter={StaticResource EqVis}, ConverterParameter=testing}"/>
+
+                <TextBlock Text="{Binding ShotNote}" Foreground="{DynamicResource Warning}" Margin="0,12,0,0" TextWrapping="Wrap"
+                           Visibility="{Binding ShotNote, Converter={StaticResource Vis}}"/>
             </StackPanel>
         </Border>
 

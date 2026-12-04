@@ -36,6 +36,7 @@ public static class VideoMathTests
     public static void Known_monitor_id_is_used()
     {
         Assert.Equal("id-lg", VideoMath.PickMonitor(Monitors, "id-lg")!.Id, "id");
+        Assert.Equal("id-lg", VideoMath.PickMonitor(Monitors, "ID-LG")!.Id, "any case, as the displays key reads it");
     }
 
     [Test]

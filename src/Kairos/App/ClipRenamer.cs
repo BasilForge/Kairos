@@ -20,9 +20,13 @@ public static class ClipRenamer
         string stamp = ClipLibrary.StampOf(stem)
             ?? File.GetLastWriteTime(path).ToString("yyyy-MM-dd HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture);
         string target = Path.Combine(Path.GetDirectoryName(path)!, $"{name} {stamp}{Path.GetExtension(path)}");
-        if (string.Equals(target, path, StringComparison.OrdinalIgnoreCase))
+        if (target == path)
             return path;
-        string final = ClipOrganizer.Move(path, target);
+        string final = target;
+        if (string.Equals(target, path, StringComparison.OrdinalIgnoreCase))
+            HeldFile.Retry(() => File.Move(path, target)); // only its letters' case: the same file, renamed in place (never " (2)")
+        else
+            final = ClipOrganizer.Move(path, target);
         // The clip has its new name now: a camera file that stays held must not report the rename as failed (the card
         // would keep the old, gone path: review 2026-11-14).
         if (ClipLibrary.CameraFileOf(path) is { } camera)

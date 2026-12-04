@@ -96,11 +96,6 @@ public sealed class ClipIndex(string path)
     void Write(IEnumerable<string> clips)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string tmp = path + ".tmp";
-        Engine.HeldFile.Retry(() =>
-        {
-            File.WriteAllLines(tmp, clips, Utf8);
-            File.Move(tmp, path, overwrite: true);
-        });
+        Engine.WholeFile.WriteLines(path, clips);
     }
 }

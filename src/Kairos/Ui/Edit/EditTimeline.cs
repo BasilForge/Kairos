@@ -1487,17 +1487,10 @@ public sealed partial class EditTimeline : FrameworkElement
         _originals.Clear();
         _pressProject = null;
         (_pressRows, _pressTracked, _pressKey, _pressFade, _pressFlag) = (null, null, null, null, null);
-        if (was == Gesture.Flag)
-        {
-            _vm.EndAmend(); // the next drag of a flag is a step of its own
-            if (_moved && _vm.ChosenMarker is { } flag)
-                _vm.ChooseMarker(flag); // the playhead on the flag where it was let go
-        }
+        if (was == Gesture.Flag && _moved && _vm.ChosenMarker is { } flag)
+            _vm.ChooseMarker(flag); // the playhead on the flag where it was let go
         if (was == Gesture.Fade)
-        {
-            _vm.EndAmend(); // the next drag of the same dot is a step of its own
             InvalidateVisual();
-        }
         if (was == Gesture.Key && _moved && _vm.SelectedKey is { } dropped)
             _vm.ChooseKey(dropped.At); // the playhead on the key where it was let go: the properties show its values
         if (was is Gesture.Move or Gesture.Edge && tracked != null && ids.Count > 0 && (changed || (_moved && to != from)))
@@ -1530,6 +1523,7 @@ public sealed partial class EditTimeline : FrameworkElement
             _boxBase.Clear();
             InvalidateVisual();
         }
+        _vm.EndAmend(); // the drag and its drop were one step: the next change is a step of its own
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)

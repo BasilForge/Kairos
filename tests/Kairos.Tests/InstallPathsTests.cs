@@ -62,8 +62,11 @@ public static class InstallPathsTests
         var own = InstallPaths.LocalLeftovers(@"D:\Kairos", @"C:\Users\Sam\AppData\Local\Kairos").Select(Path.GetFileName);
         Assert.Equal(string.Join(",", own), kept, "the wizard's list is InstallPaths.LocalNames");
         int aside = script.IndexOf("MoveData(ChosenDir(), Aside)", StringComparison.Ordinal), setup = script.IndexOf("-win-Setup.exe'),", StringComparison.Ordinal),
-            back = script.IndexOf("MoveData(Aside, ChosenDir())", StringComparison.Ordinal);
+            back = script.LastIndexOf("MoveData(Aside, ChosenDir())", StringComparison.Ordinal);
         Assert.True(aside > 0 && aside < setup && setup < back, "aside before Setup runs, back after");
+        Assert.True(script.Contains("if not MoveData(ChosenDir(), Aside) then", StringComparison.Ordinal) && script.IndexOf("Abort;", aside, StringComparison.Ordinal) < setup,
+            "something that could not be moved aside: back, and Setup never runs (it would delete it)");
+        Assert.True(script.Contains(@"'{localappdata}\Kairos-kept-data-') + GetDateTimeString(", StringComparison.Ordinal), "a folder of its own each run: nothing moved onto an interrupted run's");
     }
 
     /// <summary>
